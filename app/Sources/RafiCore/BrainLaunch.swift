@@ -80,7 +80,7 @@ public enum BrainLaunch {
         let liveKey = [
             "gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY",
             "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY", "openai": "OPENAI_API_KEY",
-            "dashscope-live": "DASHSCOPE_API_KEY", "alibaba-live": "DASHSCOPE_API_KEY",
+            "qwen": "DASHSCOPE_API_KEY", "dashscope-live": "DASHSCOPE_API_KEY", "alibaba-live": "DASHSCOPE_API_KEY",
             "deepseek-live": "DEEPSEEK_API_KEY",
             "deepinfra-live": "DEEPINFRA_API_KEY",
             "fireworks-live": "FIREWORKS_API_KEY",

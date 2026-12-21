@@ -121,10 +121,13 @@ class OpenAIRealtimeBackend:
             proxy=ws_proxy(url),
         )
         self._ws = await self._cm.__aenter__()
-        await self._send(self.session_update(system, tools))
+        await self._configure(system, tools)
         self._images.clear()
         self._crops_since_full = 0
         self.prefers_crops = False  # no full screen in the new conversation yet
+
+    async def _configure(self, system: str, tools: Sequence[ToolSpec]) -> None:
+        await self._send(self.session_update(system, tools))
 
     async def _send(self, payload: dict) -> None:
         if self._ws is None:
@@ -197,9 +200,10 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("closed")
                 return
             kind = ev.get("type", "")
-            if kind in ("response.output_text.delta", "response.output_audio_transcript.delta"):
+            if kind in ("response.output_text.delta", "response.output_audio_transcript.delta",
+                        "response.text.delta", "response.audio_transcript.delta"):
                 yield LiveEvent("transcript_out", text=ev.get("delta", ""))
-            elif kind == "response.output_audio.delta":
+            elif kind in ("response.output_audio.delta", "response.audio.delta"):
                 yield LiveEvent("audio_out", audio=base64.b64decode(ev.get("delta", "")))
             elif kind == "conversation.item.input_audio_transcription.delta":
                 yield LiveEvent("transcript_in", text=ev.get("delta", ""))

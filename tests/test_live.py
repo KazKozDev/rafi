@@ -1407,3 +1407,48 @@ def test_live_start_error_hides_proxy_passwords_with_slash_or_at(monkeypatch, ca
     for text in (shown, log):
         assert "InvalidProxy" in text and "127.0.0.1:9" in text
         assert "Pr0xy" not in text and "S3cret" not in text, text
+
+
+def test_qwen_screen_and_audio_events():
+    async def run():
+        b = QwenOmniBackend("qwen3.8-omni-flash-realtime", api_key="test", speak=True)
+        messages = [
+            {"type": "session.created"},
+            {"type": "session.updated"},
+            {"type": "input_audio_buffer.speech_started"},
+            {"type": "input_audio_buffer.speech_stopped"},
+            {"type": "response.audio_transcript.delta", "delta": "Готово"},
+            {"type": "response.audio.delta", "delta": "AQI="},
+        ]
+        b._ws = Mock(recv=AsyncMock(side_effect=map(json.dumps, messages)), send=AsyncMock())
+        await b._configure("test", [])
+        frame = Frame(jpeg(), 1280, 831, 0)
+        assert not await b.send_frame(frame)
+        events = b.events()
+        assert (await anext(events)).active
+        assert await b.send_frame(frame)
+        assert not await b.send_frame(frame)
+        assert not (await anext(events)).active
+        assert (await anext(events)).text == "Готово"
+        assert (await anext(events)).audio == bytes([1, 2])
+
+    asyncio.run(run())
+
+
+def test_qwen_local_dictation_needs_owner_and_explicit_opt_in(monkeypatch):
+    async def run():
+        spec = "qwen:qwen3.8-omni-flash-realtime"
+        s, _ = local_session()
+        s.cfg.stt = "whisper-local"
+        s.cfg.live_provider = spec
+        monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
+        monkeypatch.setattr(QwenOmniBackend, "connect", AsyncMock())
+        for owner, consent in [(False, True), (True, False), (True, "yes")]:
+            s.owner = owner
+            with pytest.raises(ValueError, match="voice stays on this Mac"):
+                await s.live_start(spec, qwen_audio=consent)
+        await s.live_start(spec, speak=True, qwen_audio=True)
+        assert s.live.backend.speak and s.cfg.stt == "whisper-local"
+        await s.live_stop()
+
+    asyncio.run(run())

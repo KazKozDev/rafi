@@ -360,7 +360,19 @@ final class AppState: ObservableObject {
             brainSettingsChanged()
         }
     }
-    @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
+    @Published var allowQwenAudio = false {
+        didSet { if !allowQwenAudio && live && liveProvider == LiveProviders.qwenOmni { setLive(false) } }
+    }
+    var qwenAudio: Bool { liveProvider == LiveProviders.qwenOmni && allowQwenAudio }
+    @Published var liveProvider: String {
+        didSet {
+            if liveProvider != oldValue {
+                if live { setLive(false) }
+                allowQwenAudio = false
+                defaults.set(liveProvider, forKey: "liveProvider")
+            }
+        }
+    }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
     /// "Use my ChatGPT plan": is the user's Codex CLI there and signed in (category only).
@@ -585,6 +597,7 @@ final class AppState: ObservableObject {
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
     func setVoiceLocal(_ on: Bool) {
+        if on { allowQwenAudio = false }
         voiceLocal = on
         if on && live { endLive(notify: true) }
         brainSettingsChanged()
@@ -598,7 +611,7 @@ final class AppState: ObservableObject {
     func recipients(includeLive: Bool) -> [String] {
         Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
-                              voiceLocal: voiceStaysLocal, decider: deciderSpec,
+                              voiceLocal: voiceStaysLocal && !(includeLive && qwenAudio), decider: deciderSpec,
                               brainSpecs: brainReportsSpecs,
                               baseURL: { self.brainBaseURL(vendor: $0) })
     }
@@ -635,7 +648,7 @@ final class AppState: ObservableObject {
     }
 
     var disclosureText: String {
-        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, memoryOn: companion.memoryEnabled)
+        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal && !((live || wantsLive) && qwenAudio), memoryOn: companion.memoryEnabled)
     }
 
     /// The app Private mode shares, nil when none is picked.
@@ -648,7 +661,7 @@ final class AppState: ObservableObject {
     /// The streaming indicator line, while connected.
     var sendingText: String {
         Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal)
+                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal && !(live && qwenAudio))
     }
 
     /// Apps Private mode can share: running apps with a Dock icon, not Rafi.
@@ -996,7 +1009,7 @@ final class AppState: ObservableObject {
             }
             // Recheck the actual STT route after reconnecting (including mode changes).
             if self.live && self.liveRouteAllowed {
-                s.startLive(provider: LiveProviders.forApp(self.liveProvider), instructions: self.liveInstructions, earlyNavigation: self.earlyNavigation)
+                s.startLive(provider: LiveProviders.forApp(self.liveProvider), instructions: self.liveInstructions, earlyNavigation: self.earlyNavigation, qwenAudio: self.qwenAudio)
             } else if self.live {
                 self.endLive(notify: false)
             }
@@ -1332,6 +1345,7 @@ final class AppState: ObservableObject {
     /// the screen and acts through the same safety gate and modes.
     var liveRouteAllowed: Bool {
         if voiceKeptLocal && status == .connected && !voiceStaysLocal { return false }
+        if liveProvider == LiveProviders.qwenOmni { return qwenAudio }
         return !(voiceKeptLocal || voiceStaysLocal) || LiveProviders.usesLocalSTT(LiveProviders.forApp(liveProvider))
     }
 
@@ -1341,6 +1355,11 @@ final class AppState: ObservableObject {
         // Cloud-audio Live streams raw mic PCM to its model, so it stays off while
         // voice stays on this Mac. OpenAI-compatible Live backends transcribe via
         // local STT and keep raw voice on this Mac, so they stay allowed.
+        if liveProvider == LiveProviders.qwenOmni && !qwenAudio {
+            wantsLive = false
+            showProblem("Allow microphone and screen sharing with Alibaba Cloud in Models → Live input.")
+            return
+        }
         if !liveRouteAllowed {
             wantsLive = false
             notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
@@ -1364,7 +1383,7 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
-        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions, earlyNavigation: earlyNavigation) } else if status != .connecting { connect() }
+        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 

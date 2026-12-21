@@ -109,6 +109,10 @@ struct SettingsView: View {
                                 state.brainSettingsChanged()
                             }
                             Divider()
+                            Button("Qwen 3.8 Omni · voice + screen") {
+                                state.liveProvider = LiveProviders.qwenOmni
+                                state.brainSettingsChanged()
+                            }
                             Button("Gemini Duplex · voice + screen") {
                                 state.liveProvider = "gemini-duplex:gemini-live-duplex-1"
                                 state.brainSettingsChanged()
@@ -127,7 +131,15 @@ struct SettingsView: View {
             }
 
             Section(header: FormHeader("Live input")) {
-                if LiveProviders.usesLocalSTT(state.liveProvider) {
+                if state.liveProvider == LiveProviders.qwenOmni {
+                    Toggle("Allow Qwen Live to send audio and screen to Alibaba Cloud", isOn: $state.allowQwenAudio)
+                    Text("Only during Live. Dictation keeps its current settings. Permission resets on model change or app restart.")
+                        .font(.caption)
+                    Toggle("Speak replies aloud", isOn: $state.voiceOn)
+                    if !KeychainStore.has(account: "DASHSCOPE_API_KEY") {
+                        Text("Add a DashScope API key below.").foregroundStyle(.orange)
+                    }
+                } else if LiveProviders.usesLocalSTT(state.liveProvider) {
                     Toggle("Start navigation while I speak", isOn: $state.earlyNavigation)
                         .disabled(state.live)
                     Text("Two matching partial transcripts can scroll or open a known app before you finish. Other actions wait.")

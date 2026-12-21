@@ -45,8 +45,12 @@ import Testing
         #expect(try !env.encoded().contains("\"title\""))  // nil fields are omitted
     }
 
-    @Test func appNeverStartsTheQwenStubOrTheFake() {
-        #expect(LiveProviders.forApp("qwen:qwen3.8-omni-flash-realtime") == LiveProviders.appDefault)
+    @Test func appOffersQwenOmniWithDashScopeKeyAndCloudDisclosure() {
+        let omni = LiveProviders.qwenOmni
+        #expect(LiveProviders.forApp(omni) == "qwen:qwen3.8-omni-flash-realtime")
+        #expect(!LiveProviders.usesLocalSTT(omni))
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Local", liveProvider: omni).contains("DASHSCOPE_API_KEY"))
+        #expect(Disclosure.recipients(provider: "Local", liveProvider: omni, openAIKey: false).contains("Alibaba Cloud"))
         #expect(LiveProviders.forApp("dashscope:x") == LiveProviders.appDefault)
         #expect(LiveProviders.forApp("fake:fixture") == LiveProviders.appDefault)
         #expect(LiveProviders.forApp(nil) == LiveProviders.appDefault)

@@ -867,7 +867,8 @@ class Session:
                 with suppress(LiveStartError):
                     await self.live_start(d.get("provider"), speak=d.get("speak") is True,
                                           instructions=d.get("instructions"),
-                                          early_navigation=d.get("earlyNavigation") is True)
+                                          early_navigation=d.get("earlyNavigation") is True,
+                                          qwen_audio=d.get("qwenAudio") is True)
             case "live.stop":
                 await self.live_stop()
             case "ax.result":
@@ -1445,7 +1446,7 @@ class Session:
             return False
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
-    async def live_start(self, provider=None, speak=False, instructions=None, early_navigation=False):
+    async def live_start(self, provider=None, speak=False, instructions=None, early_navigation=False, qwen_audio=False):
         from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend, uses_local_stt_pipeline
 
         if self.live is not None or self.guard_tripped():
@@ -1464,7 +1465,11 @@ class Session:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
-        if voice_stays_local(cfg) and split_spec(spec)[0] != "fake" and not uses_local_stt_pipeline(spec):
+        # Only the owning app can opt into streaming this particular Live
+        # session. Keep the configured local STT for all ordinary dictation.
+        omni = spec == "qwen:qwen3.8-omni-flash-realtime"
+        allow_omni = self.owner and omni and qwen_audio is True
+        if voice_stays_local(cfg) and not allow_omni and split_spec(spec)[0] != "fake" and not uses_local_stt_pipeline(spec):
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
             # A speech model the brain runs itself does too, with that switch
@@ -1494,7 +1499,8 @@ class Session:
         for n, candidate in enumerate(candidates):
             backend = None
             try:
-                backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms)
+                options = {"speak": speak} if candidate == spec and omni else {}
+                backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms, **options)
                 grounder = None
                 if cfg.grounder:
                     try:

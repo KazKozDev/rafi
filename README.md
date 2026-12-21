@@ -31,6 +31,8 @@ open app/build/Rafi.app
 
 ## Live speech and screen
 
+- **Models → Live model → Presets → Qwen 3.8 Omni** uses the existing DashScope key. Enable microphone and screen sharing under **Live input** to send audio and screen frames to Alibaba Cloud during Live. This permission resets when you change models or restart the app. Ordinary dictation keeps its configured STT. Set **Speak replies aloud** before starting Live for voice output.
+
 - For local recognition, choose a compatible vision provider in **Models → Live model** and enable **Voice → Local Whisper GPU server**. The provider still receives the transcript and screen frames. With **Start navigation while I speak** enabled, two matching partial transcripts on an unchanged screen can trigger a short scroll or launch Safari, Mail, Finder, Notes, Calendar, or Music. Guide and custom instructions disable this shortcut. A correction can stop pending input but cannot undo an input already posted.
 - For native audio and video, **Models → Live model → Presets → Gemini Duplex** uses the Gemini API key and sends microphone audio and screen frames over one connection to Google. It requires a compatible account and local-only voice must be off. The model determines when to call tools. Use **Voice → Speak replies aloud** for playback.
 - Live timing in the HUD measures from the client's receipt of speech activity to the first successful input posting, excluding dry runs. Provider activity can arrive later than actual speech onset. The FixtureApp benchmark measures from the audio waveform to acknowledgement, so the two readings use different endpoints.

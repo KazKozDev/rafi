@@ -1,28 +1,14 @@
-"""Qwen Omni realtime backend (Alibaba Model Studio, qwen3.8-omni-flash-realtime).
-
-EXPERIMENTAL and UNTESTED against the live API: no DashScope key was
-available when this was written. The app never offers or starts it; only the
-CLI can select it with `live_provider = "qwen:..."`.
-
-The DashScope realtime endpoint follows the OpenAI Realtime event shape
-(session.update, input_audio_buffer.append, response.*), with two documented
-differences handled here:
-
-- images go in with `input_image_buffer.append` (raw base64 JPEG, at most
-  2 per second, only after some audio has been appended), not as
-  conversation items;
-- auth is `Authorization: Bearer $DASHSCOPE_API_KEY` against
-  wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime (Singapore; use
-  dashscope.aliyuncs.com for mainland China via `base_urls.dashscope`).
-
-Function calling on the realtime Omni models was not confirmed in the docs we
-read. If the model never calls tools, use Gemini Live or OpenAI Realtime.
-See the Live mode section of the README.
-"""
+"""DashScope Qwen Omni Live. Each spoken turn needs an image after speech begins."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import json
+import time
+from urllib.parse import urlencode
+
+from ..providers.base import ProviderError
 
 from ..types import Frame
 from .openai import OpenAIRealtimeBackend
@@ -31,6 +17,9 @@ DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/api-ws/v1"
 
 
 class QwenOmniBackend(OpenAIRealtimeBackend):
+    frame_on_speech = True
+    _speaking = False
+    _last_frame = -1e9
     max_fps = 1.0
     audio_rate = 16_000
     prefers_crops = False
@@ -38,7 +27,25 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
     function_call_event = "response.function_call_arguments.done"
 
     def url(self) -> str:
-        return self.base_url.replace("https://", "wss://", 1) + f"/realtime?model={self.model}"
+        return self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
+
+    async def _configure(self, system, tools):
+        async def expect(kind):
+            event = json.loads(await self._ws.recv())
+            if event.get("type") != kind:
+                code = (event.get("error") or {}).get("code", "unexpected event")
+                raise ProviderError(f"Qwen Omni: {code} while waiting for {kind}")
+
+        async with asyncio.timeout(12):
+            await expect("session.created")
+            await super()._configure(system, tools)
+            await expect("session.updated")
+
+    async def events(self):
+        async for event in super().events():
+            if event.kind == "activity":
+                self._speaking = event.active
+            yield event
 
     def session_update(self, system: str, tools) -> dict:
         session = {
@@ -63,6 +70,10 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
         )
 
     async def send_frame(self, frame: Frame, note: str = "") -> bool:
+        now = time.monotonic()
+        if not self._speaking or now - self._last_frame < 0.5:
+            return False
+        self._last_frame = now
         await self._send({"type": "input_image_buffer.append", "image": frame.b64()})
         self.frames_sent += 1
         return True

@@ -528,6 +528,11 @@ class LiveAgent:
                     self.heard_stop = False
                     await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
+            if ev.active and getattr(self.backend, "frame_on_speech", False) is True:
+                # The ordinary change gate may have skipped a static screen.
+                frame = s.ring.newest()
+                if frame is not None and not self.frame_held(frame) and await self.backend.send_frame(frame):
+                    self.metrics.frames_sent += 1
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""

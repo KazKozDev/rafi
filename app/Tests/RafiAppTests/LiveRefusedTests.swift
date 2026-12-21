@@ -7,6 +7,19 @@ import Testing
 /// this Mac" switch every time, also when that switch was off.
 @MainActor
 @Suite struct LiveRefusedTests {
+    @Test func qwenNeedsExplicitAudioPermissionWithoutChangingDictation() {
+        let state = onboardingState()
+        state.voiceLocal = true
+        state.brainReportsVoiceLocal = true
+        state.liveProvider = LiveProviders.qwenOmni
+        #expect(!state.liveRouteAllowed)
+        state.allowQwenAudio = true
+        #expect(state.liveRouteAllowed && state.voiceLocal)
+        #expect(state.recipients(includeLive: true).contains("Alibaba Cloud"))
+        state.liveProvider = "dashscope-live:test"
+        #expect(!state.allowQwenAudio && state.voiceLocal)
+    }
+
     /// Live asked for and refused: nothing opened, no consent asked.
     func refused(model: String = "", voiceLocal: Bool = false, brain: Bool? = nil) -> (short: String, full: String) {
         let state = onboardingState()

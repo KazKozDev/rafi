@@ -137,9 +137,9 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 
 // MARK: - Live mode (README: Live mode)
 
-/// Live backends the app may start. Untested ones (the Qwen Omni stub) and
-/// the offline fake stay reachable from `rafi-client` for development only.
+/// Live backends available in the app. The scripted fake remains CLI-only.
 public enum LiveProviders {
+    public static let qwenOmni = "qwen:qwen3.8-omni-flash-realtime"
     public static let appDefault = "gemini-live:gemini-live-1"
     public static let compatVendors: Set<String> = [
         "compat-live", "dashscope-live", "alibaba-live", "deepseek-live",
@@ -159,6 +159,7 @@ public enum LiveProviders {
 
     /// `spec` when the app may use it, else the default.
     public static func forApp(_ spec: String?) -> String {
+        if spec == qwenOmni { return qwenOmni }
         guard let s = spec, let vendor = s.split(separator: ":").first.map(String.init),
               appVendors.contains(vendor.lowercased()) else { return appDefault }
         return s
@@ -231,9 +232,11 @@ public struct LiveStart: Codable, Equatable, Sendable {
     /// Play the live model's voice. Spoken replies are opt-in: the brain sends
     /// no voice unless this is true.
     public var speak: Bool?
+    public var qwenAudio: Bool?
     public var earlyNavigation: Bool?
     public var instructions: String?
-    public init(provider: String? = nil, speak: Bool? = nil, instructions: String? = nil, earlyNavigation: Bool? = nil) {
+    public init(provider: String? = nil, speak: Bool? = nil, instructions: String? = nil, earlyNavigation: Bool? = nil, qwenAudio: Bool? = nil) {
+        self.qwenAudio = qwenAudio
         self.earlyNavigation = earlyNavigation
         self.instructions = instructions
         self.provider = provider
