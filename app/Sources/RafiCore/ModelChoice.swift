@@ -50,7 +50,7 @@ public enum ModelChoice {
                          note: why + " Your \(ready.name) key is already saved.")
         }
         return Offer(provider: nil, title: "Pick a real model",
-                     note: why + (p.scripted ? "" : " Paste it in Settings > Models, or pick another model."))
+                     note: why + (p.scripted ? "" : " Paste it in Settings > Connection, or pick another model."))
     }
 
     /// Saving a key while the Demo model is selected selects that key's

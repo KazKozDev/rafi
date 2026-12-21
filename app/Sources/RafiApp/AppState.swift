@@ -754,7 +754,7 @@ final class AppState: ObservableObject {
     var missingKey: String? {
         let p = BrainLaunch.provider(named: provider)
         guard let account = p.keyAccount, !KeychainStore.has(account: account) else { return nil }
-        return "\(p.name) needs a key. Paste it in Settings > Models."
+        return "\(p.name) needs a key. Paste it in Settings > Connection."
     }
 
     var current: TaskRecord? { tasks.first { $0.state == "active" } }
@@ -1357,7 +1357,7 @@ final class AppState: ObservableObject {
         // local STT and keep raw voice on this Mac, so they stay allowed.
         if liveProvider == LiveProviders.qwenOmni && !qwenAudio {
             wantsLive = false
-            showProblem("Allow microphone and screen sharing with Alibaba Cloud in Models → Live input.")
+            showProblem("Allow voice and screen sharing with Alibaba Cloud in Settings > Models.")
             return
         }
         if !liveRouteAllowed {

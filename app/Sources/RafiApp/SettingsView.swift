@@ -92,105 +92,143 @@ struct SettingsView: View {
 
     // MARK: - Models
 
+    @ViewState private var customModels = false
+    @ViewState private var editProvider = ""
+    @ViewState private var editModel = ""
+    @ViewState private var editLive = ""
+
     var modelsPane: some View {
-        Form {
-            Section(header: FormHeader("Provider")) {
-                LabeledContent("Provider") {
-                    Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.provider = name
-                        state.model = ModelChoice.preselectedModel(provider: name)
-                        state.brainSettingsChanged()
-                    })) {
-                        ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 270)
-                }
-                LabeledContent("Model") {
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 270)
-                        .onSubmit { state.brainSettingsChanged() }
-                }
-                LabeledContent("Live model") {
-                    HStack(spacing: 6) {
-                        TextField("", text: $state.liveProvider).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 302)
-                            .onSubmit { state.brainSettingsChanged() }
-                        Menu("Presets") {
-                            Button("Alibaba DashScope (DeepSeek V4.1 Flash)") {
-                                state.liveProvider = "dashscope-live:deepseek-v4.1-flash-1017"
-                                state.brainSettingsChanged()
+        let selected = state.modelProfile
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Menu {
+                    ForEach(ModelProfile.options) { option in
+                        Button {
+                            state.applyProfile(option.profile)
+                        } label: {
+                            if selected == option.profile {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
                             }
-                            Button("DeepSeek API (deepseek-flash)") {
-                                state.liveProvider = "deepseek-live:deepseek-flash"
-                                state.brainSettingsChanged()
-                            }
-                            Button("DeepInfra (DeepSeek V4.1 Flash)") {
-                                state.liveProvider = "deepinfra-live:deepseek-ai/DeepSeek-V4.1-Flash"
-                                state.brainSettingsChanged()
-                            }
-                            Button("Fireworks (DeepSeek V4.1 Flash)") {
-                                state.liveProvider = "fireworks-live:accounts/fireworks/models/deepseek-v4.1-flash"
-                                state.brainSettingsChanged()
-                            }
-                            Button("OpenRouter (DeepSeek V4.1 Flash)") {
-                                state.liveProvider = "openrouter-live:deepseek/deepseek-v4.1-flash"
-                                state.brainSettingsChanged()
-                            }
-                            Divider()
-                            Button("Qwen 3.8 Omni · voice + screen") {
-                                state.liveProvider = LiveProviders.qwenOmni
-                                state.brainSettingsChanged()
-                            }
-                            Button("Gemini Duplex · voice + screen") {
-                                state.liveProvider = "gemini-duplex:gemini-live-duplex-1"
-                                state.brainSettingsChanged()
-                            }
-                            Button("Gemini Live") {
-                                state.liveProvider = "gemini-live:gemini-live-1"
-                                state.brainSettingsChanged()
-                            }
-                            Button("OpenAI Realtime") {
-                                state.liveProvider = "openai-realtime:gpt-realtime-2.1"
-                                state.brainSettingsChanged()
-                            }
-                        }.fixedSize()
+                        }
                     }
+                    Divider()
+                    Button("Choose separately…") { customModels = true }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "cpu").font(T.command)
+                        Text(selected.title).font(T.command)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(T.label)
+                    }
+                    .padding(16).background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: 12))
                 }
-            }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+                .accessibilityLabel("Commands and Live: \(selected.title)")
 
-            Section(header: FormHeader("Live input")) {
-                if state.liveProvider == LiveProviders.qwenOmni {
-                    Toggle("Share audio and screen with Alibaba Cloud", isOn: $state.allowQwenAudio)
-                    Text("Live only. Resets on restart or model change.")
-                        .font(T.caption)
-                    Toggle("Speak replies aloud", isOn: $state.voiceOn)
-                    if !KeychainStore.has(account: "DASHSCOPE_API_KEY") {
-                        Text("Add a DashScope key in Connection.").foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Label("Commands", systemImage: "keyboard")
+                        Spacer()
+                        Text(selected.provider == "Local" ? "Ollama on this Mac" : selected.provider)
+                            .foregroundStyle(P.ink2)
                     }
-                } else if LiveProviders.usesLocalSTT(state.liveProvider) {
-                    Toggle("Start navigation while I speak", isOn: $state.earlyNavigation)
-                        .disabled(state.live)
-                    Text("Only scrolling and opening apps can start early.")
-                        .font(T.caption)
-                } else {
-                    Text("Shares audio and screen during Live.")
-                    if state.voiceKeptLocal {
-                        Text("Turn off local speech in Voice to use Live.")
-                            .foregroundStyle(.orange)
+                    Divider()
+                    HStack {
+                        Label("Live", systemImage: "waveform")
+                        Spacer()
+                        Text(selected.liveTitle).foregroundStyle(P.ink2)
                     }
+                    if selected.live == LiveProviders.qwenOmni {
+                        Toggle("Share voice and screen with Alibaba Cloud", isOn: $state.allowQwenAudio)
+                        Text("Live only · Permission resets on restart or model change.").font(T.caption).foregroundStyle(P.ink2)
+                    } else if LiveProviders.usesLocalSTT(selected.live) {
+                        Toggle("Open apps and scroll while I speak", isOn: $state.earlyNavigation)
+                            .disabled(state.live)
+                    } else {
+                        Text(state.voiceKeptLocal ? "Turn off local speech in Voice to use Live." : "Live shares your voice and screen.")
+                            .foregroundStyle(state.voiceKeptLocal ? Color.orange : P.ink2)
+                    }
+                    if let account = missingAccount {
+                        Button("Add \(account.name) key") {
+                            if let key = account.keyAccount { keyAccount = key }
+                            pane = .connection
+                        }.buttonStyle(SecondaryButton())
+                    }
+                }.font(T.headline).padding(.horizontal, 6)
+
+                Divider()
+                DisclosureGroup {
+                    TextField("How should Rafi respond?", text: $state.customInstructions, axis: .vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(2...5).padding(.top, 10)
+                    Text("Next session · 2,000 characters").font(T.caption).foregroundStyle(P.ink2)
+                } label: {
+                    Text("Live instructions").padding(.leading, 6)
+                }
+                DisclosureGroup(isExpanded: $customModels) {
+                    separateModels
+                } label: {
+                    Text("Choose separately").padding(.leading, 6)
                 }
             }
-
-            Section(header: FormHeader("Custom Instructions")) {
-                TextField("Preferences for Live", text: $state.customInstructions, axis: .vertical)
-                    .lineLimit(2...5)
-                Text("Next session · 2,000 characters").font(T.caption)
-            }
+            .font(T.headline).foregroundStyle(P.ink).padding(22)
         }
+    }
+
+    private var missingAccount: BrainLaunch.Provider? {
+        let command = BrainLaunch.provider(named: state.provider)
+        let live = ModelProfile.options.first { $0.profile.live == state.liveProvider }
+        let voice = BrainLaunch.provider(named: state.liveProvider == LiveProviders.qwenOmni
+            ? "Alibaba DashScope" : live?.profile.provider ?? state.provider)
+        return [command, voice].first { p in p.keyAccount.map { !state.keyIsSaved($0) } ?? false }
+    }
+
+    private var separateModels: some View {
+        VStack(spacing: 12) {
+            Picker("Commands", selection: Binding(get: { editProvider.isEmpty ? state.provider : editProvider }, set: { name in
+                editProvider = name
+                editModel = ModelChoice.preselectedModel(provider: name)
+            })) {
+                ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
+            }
+            TextField("Model ID", text: $editModel)
+            HStack {
+                TextField("Live ID", text: $editLive)
+                Menu("Live") {
+                    ForEach(ModelProfile.options) { option in
+                        Button(option.profile.liveTitle) {
+                            editLive = option.profile.live
+                        }
+                    }
+                }.fixedSize()
+            }
+            let model = editModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            let live = editLive.trimmingCharacters(in: .whitespacesAndNewlines)
+            let valid = LiveProviders.forApp(live) == live && live.contains(":") && !live.hasSuffix(":")
+            HStack {
+                if !valid { Text("Choose a supported Live model.").foregroundStyle(.orange) }
+                Spacer()
+                Button("Apply") {
+                    state.applyProfile(.init(provider: editProvider, model: model, live: live))
+                }.buttonStyle(PrimaryButton())
+                    .disabled(!valid || editProvider.isEmpty || model.isEmpty || (editProvider == state.provider && model == state.model && live == state.liveProvider))
+            }
+        }.textFieldStyle(.roundedBorder).padding(.top, 12)
+            .onChange(of: state.modelProfile, initial: true) { _, profile in
+                editProvider = profile.provider
+                editModel = profile.model
+                editLive = profile.live
+            }
     }
 
     var connectionPane: some View {
         Form {
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
-                    ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
+                    ForEach(BrainLaunch.providers, id: \.name) { provider in
+                        if let account = provider.keyAccount { Text(provider.name).tag(account) }
+                    }
                 }
                 .onChange(of: keyAccount) { _, _ in keyDraft = KeychainDraft() }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {

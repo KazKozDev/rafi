@@ -29,6 +29,11 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
+        case "settings-qwen":
+            state.provider = "Local"
+            state.model = BrainLaunch.provider(named: "Local").defaultModel
+            state.liveProvider = LiveProviders.qwenOmni
+            w = AppWindows.make("settings", state: state)
         case "disclosure", "disclosure-app":
             state.provider = "Local"
             state.brainReportsVoiceLocal = true
