@@ -144,29 +144,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         showCommandBox()
     }
 
-    /// The menu-bar click and the open shortcut both come here. The popover
-    /// is sized for the screen of the icon before it is shown, and checked
-    /// once shown: if any of it is outside that screen's visible frame
-    /// (under the menu bar, behind the notch, past an edge), the floating
-    /// window opens on that screen instead (public #1007, #854).
+    /// Always open the top-center Rafi-style black floating HUD pill.
     func showCommandBox() {
-        guard !popover.isShown else { return }
-        if let p = commandPanel, p.isVisible {  // already open, maybe because the popover did not fit
+        if let p = commandPanel, p.isVisible {
             p.makeKeyAndOrderFront(nil)
             return
         }
-        guard commandBoxPresentation == .popover, let b = statusItem?.button, let screen = b.window?.screen else {
-            showCommandPanel()
-            return
-        }
-        commandPanel?.close()
-        popover.contentViewController = commandView(on: screen).makeController()
-        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        showCommandPanel()
     }
 
     func commandView(on screen: NSScreen) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
                     openHistory: { [weak self] in self?.show("history") },
+                    closePanel: { [weak self] in self?.commandPanel?.close() },
                     maximumHeight: CommandBox.maxHeight(visibleFrame: screen.visibleFrame))
     }
 
@@ -222,11 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// when the window closes.
     private var panelWatch: [NSObjectProtocol] = []
 
-    /// The floating command box, on `screen` or else the screen the pointer
-    /// is on, sized for it and placed inside its visible frame. Rafi is
-    /// made the active app first, so typing and Esc go to the box even when
-    /// it opens from a menu-bar click (or the popover fallback) while
-    /// another app is in front.
+    /// Borderless top-center black HUD pill (Rafi-style), anchored at the
+    /// top center of the active screen and draggable by its background.
     func showCommandPanel(on screen: NSScreen? = nil) {
         NSApp.activate(ignoringOtherApps: true)
         popover.performClose(nil)
@@ -238,33 +225,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let screens = NSScreen.screens
         let pointer = CommandBox.visibleFrame(at: NSEvent.mouseLocation, screens: screens.map { ($0.frame, $0.visibleFrame) })
         guard let screen = screen ?? screens.first(where: { $0.visibleFrame == pointer }) ?? NSScreen.main else { return }
-        let host = NSHostingController(rootView: commandView(on: screen).background(P.surface))
+        let host = NSHostingController(rootView: commandView(on: screen))
         host.sizingOptions = [.preferredContentSize]
-        host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
-        let p = NSPanel(contentViewController: host)
-        p.styleMask = [.titled, .closable, .fullSizeContentView]
-        p.title = "Rafi"
-        p.titleVisibility = .hidden
-        p.titlebarAppearsTransparent = true
+        host.view.setFrameSize(host.preferredContentSize)
+        let p = RafiPanel(contentViewController: host)
+        p.styleMask = [.borderless, .nonactivatingPanel]
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.isMovableByWindowBackground = true
         p.level = .floating
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
-        p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.setAccessibilityLabel("Rafi command box")
-        p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
+        p.sharingType = state.letModelSeeRafi ? .readOnly : .none
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.setAccessibilityLabel("Rafi command bar")
+        let topPinY = screen.visibleFrame.maxY - 14
+        let origin = NSPoint(
+            x: round(screen.visibleFrame.midX - p.frame.width / 2),
+            y: round(topPinY - p.frame.height)
+        )
+        p.setFrameOrigin(origin)
         stopPanelWatch()
         let center = NotificationCenter.default
         panelWatch = [
             center.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak p] _ in
                 MainActor.assumeIsolated {
                     guard let p else { return }
-                    let inside = CommandBox.clamped(p.frame, to: (p.screen ?? screen).visibleFrame)
-                    if inside != p.frame { p.setFrame(inside, display: true) }
+                    let vis = (p.screen ?? screen).visibleFrame
+                    let pinned = NSPoint(
+                        x: round(vis.midX - p.frame.width / 2),
+                        y: round(vis.maxY - 14 - p.frame.height)
+                    )
+                    if abs(p.frame.origin.y - pinned.y) > 1 {
+                        p.setFrameOrigin(pinned)
+                    }
                 }
             },
             center.addObserver(forName: NSWindow.willCloseNotification, object: p, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    // Only this window's close: a replaced window's close must not drop the new one's watch.
                     guard let self, (note.object as? NSWindow) === self.commandPanel else { return }
                     self.stopPanelWatch()
                 }
@@ -365,23 +364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func statusMenu() -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
-        if let u = updates {
-            let check = NSMenuItem(title: u.menuTitle, action: #selector(UpdateController.menuAction), keyEquivalent: "")
-            check.target = u
-            check.isEnabled = u.menuEnabled
-            m.addItem(check)
-            if let old = u.installer.rollbackVersion {
-                let back = NSMenuItem(title: "Go back to Rafi \(old)…", action: #selector(UpdateController.rollbackAction),
-                                      keyEquivalent: "")
-                back.target = u
-                m.addItem(back)
-            }
-            m.addItem(.separator())
-        }
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
-        m.addItem(withTitle: "Quit Rafi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
 
@@ -460,6 +447,11 @@ enum AppWindows {
 }
 
 /// Menu-bar icon: template outline, with an orange dot during tasks or microphone capture.
+final class RafiPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
