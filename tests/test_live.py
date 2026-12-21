@@ -1452,3 +1452,27 @@ def test_qwen_local_dictation_needs_owner_and_explicit_opt_in(monkeypatch):
         await s.live_stop()
 
     asyncio.run(run())
+
+
+def test_unverified_edit_stops_queued_return(monkeypatch):
+    async def run():
+        s, sent = live_confirm_session(monkeypatch)
+        s.confirmations = False
+        await s.live_start()
+        try:
+            async with asyncio.timeout(5):
+                for cid, line in [("edit", 'type "example"'), ("submit", "press return")]:
+                    await s.live._on_event(LiveEvent("tool_call", call_id=cid, name="act", args={"lines": [line]}))
+                cmd = (await next_of(sent, "computer.commands"))["cmds"][0]
+                assert cmd["line"] == 'type "example"'
+                ack = dict(cmd_id=cmd["cmd_id"], at=1, ok=False, error="type_unverified")
+                await s.receive(json.dumps(dict(type="computer.command.results", data=dict(results=[ack]))))
+                await asyncio.gather(*s.live.tasks)
+                first, second = s.live.backend.results
+                assert not first[1]["ok"] and "type_unverified" in first[1]["error"]
+                assert second[1]["error"] == QUEUED_AFTER_DENY
+                assert all(kind != "computer.commands" for kind, _ in sent._queue)
+        finally:
+            await s.close()
+
+    asyncio.run(run())

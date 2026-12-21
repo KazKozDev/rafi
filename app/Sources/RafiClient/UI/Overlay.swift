@@ -65,6 +65,12 @@ struct OverlayRootView: View {
 
     func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
 
+    // When the buddy is hidden its last position may be offscreen. Keep
+    // required confirmations on the primary display (Quartz origin zero).
+    var standaloneConfirmation: Bool {
+        !model.visible && model.confirm != nil && origin == .zero
+    }
+
     var body: some View {
         let pose = model.pose
         let tip = local(pose.tip)
@@ -109,13 +115,17 @@ struct OverlayRootView: View {
                         .position(x: x, y: center.y)
                         .allowsHitTesting(false)
                 }
-                // Pill: centred on the body centre, its centre 22 pt + half height below it.
+            }
+            if standaloneConfirmation || (model.visible && onThisScreen) {
+                let anchor = standaloneConfirmation
+                    ? CGPoint(x: size.width / 2, y: 80)
+                    : CGPoint(x: center.x, y: center.y + Theme.Buddy.pillGap + 15)
                 PillContent(model: model, time: pose.time)
                     .background(GeometryReader { g in
                         Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
                     })
                     .frame(width: 600, height: 60)
-                    .position(x: center.x, y: center.y + Theme.Buddy.pillGap + 15)
+                    .position(anchor)
             }
         }
         .coordinateSpace(name: "overlay")

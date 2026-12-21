@@ -41,6 +41,9 @@ class ExecResult:
     opened_app: str | None = None
     # What an `open` opened, as the client reports it: app | folder | url | draft.
     opened_kind: str | None = None
+    # What a `quit` quit, as the client reports it (its display name).
+    quit_app: str | None = None
+    screen_changed: bool | None = None  # optional post-click observation
 
 
 class Executor:
@@ -65,6 +68,10 @@ class Executor:
         if cmd.verb == "open" and self.live:
             # Opening apps and folders is done by the Rafi app client.
             res.error = "open needs the Rafi app client"
+            return res
+        if cmd.verb == "quit" and self.live:
+            # Quitting apps by name needs the running-apps list of the client.
+            res.error = "quit needs the Rafi app client"
             return res
         if cmd.verb == "copy" and self.live:
             res.error = "copy needs the Rafi app client"

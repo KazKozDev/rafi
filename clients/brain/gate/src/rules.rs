@@ -103,8 +103,8 @@ const CONFIRM_COMBOS: &[&[&str]] = &[
 // Windows: Shift+Delete deletes files without the Recycle Bin.
 const WINDOWS_CONFIRM_COMBOS: &[&[&str]] = &[&["shift", "forwarddelete"]];
 // Quitting an app and closing a window or tab can lose unsaved work the
-// model cannot see: these ask at any risk score, and also with
-// confirmations off. A chord that contains one asks too (cmd+shift+q).
+// model cannot see: these ask at any risk score when confirmations are
+// enabled. A chord that contains one asks too (cmd+shift+q).
 const CLOSE_COMBOS: &[&[&str]] = &[&["cmd", "q"], &["cmd", "w"]];
 // Windows and Linux: Alt+F4 closes the window or app, Ctrl+F4 and Ctrl+W
 // close a tab or document, Ctrl+Q quits.
@@ -170,7 +170,7 @@ pub const SAFE_KEYS: &[&str] = &[
 pub const MODIFIER_KEYS: &[&str] = &["cmd", "control", "option", "shift", "fn"];
 pub const CHORD_MODIFIERS: &[&str] = &["cmd", "control", "option"];
 pub const CHECK_VERBS: &[&str] = &[
-    "click", "double", "drag", "type", "press", "el_press", "el_type", "open",
+    "click", "double", "drag", "type", "press", "el_press", "el_type", "open", "quit",
 ];
 pub const TEXT_VERBS: &[&str] = &["type", "el_type"];
 /// Characters that type as Return: line feed, carriage return, Enter
@@ -364,6 +364,14 @@ impl Rules {
 
     /// Rules 1 and 2: hard deny and always-confirm, or None.
     pub fn rule_check(&self, cmd: &Command, held: &[String]) -> Option<Verdict> {
+        if cmd.verb == "quit" {
+            // Quitting by name loses unsaved work like its cmd+q chord: it
+            // asks at any score, without the decider (see closes()).
+            return Some(Verdict::new(
+                Action::Confirm,
+                format!("quits an app: quit {:?}", cmd.text.as_deref().unwrap_or("")),
+            ));
+        }
         if TEXT_VERBS.contains(&cmd.verb.as_str()) {
             let text = cmd.text.as_deref().unwrap_or("");
             if let Some(v) = self.text_rules(text) {
@@ -407,6 +415,9 @@ impl Rules {
     /// own, not through rule_check: an earlier rule (a delete combo,
     /// multiline text) names the line first, and cmd+delete+q still quits.
     pub fn closes(&self, cmd: &Command, held: &[String]) -> Option<String> {
+        if cmd.verb == "quit" {
+            return Some(format!("quits an app: quit {:?}", cmd.text.as_deref().unwrap_or("")));
+        }
         let keys = self.keys_down(cmd, held);
         let non_modifier = keys.iter().any(|k| !MODIFIER_KEYS.contains(&k.as_str()));
         if !keys.is_empty() && (cmd.verb == "press" || !cmd.modifier.unwrap_or(false) || non_modifier) {
@@ -430,18 +441,12 @@ impl Rules {
         None
     }
 
-    /// The confirmations-off step of `ordered_verdict`: with confirmations
-    /// off a `confirm` runs, except a quit or close shortcut, which still
-    /// asks (the switch is not meant to allow losing unsaved work). Deny
-    /// and allow pass through.
-    pub fn without_confirmations(&self, cmd: &Command, v: Verdict, held: &[String]) -> Verdict {
+    /// Disabling confirmations leaves deny and allow verdicts intact.
+    pub fn without_confirmations(&self, _cmd: &Command, v: Verdict, _held: &[String]) -> Verdict {
         if v.action != Action::Confirm {
             return v;
         }
-        match self.closes(cmd, held) {
-            Some(reason) => Verdict::new(Action::Confirm, reason),
-            None => Verdict::new(Action::Allow, format!("{} (confirmations off)", v.reason)),
-        }
+        Verdict::new(Action::Allow, format!("{} (confirmations off)", v.reason))
     }
 
     /// Whether the command gets a risk score (rule 3).
@@ -611,14 +616,11 @@ mod tests {
     }
 
     #[test]
-    fn confirmations_off_still_asks_before_closing() {
+    fn confirmations_off_allows_closing() {
         let mac = Rules::new(Platform::Macos);
         let ask = Verdict::new(Action::Confirm, "risk 0.90 >= 0.5");
         let v = mac.without_confirmations(&press(&["cmd", "q"]), ask.clone(), &[]);
-        assert_eq!(
-            (v.action, v.reason.as_str()),
-            (Action::Confirm, "quits or closes: cmd+q")
-        );
+        assert_eq!(v.action, Action::Allow);
         let v = mac.without_confirmations(&press(&["cmd", "delete"]), ask.clone(), &[]);
         assert_eq!(
             (v.action, v.reason.as_str()),

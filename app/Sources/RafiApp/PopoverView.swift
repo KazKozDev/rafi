@@ -64,8 +64,8 @@ struct PopoverView: View {
                 Image(systemName: state.live ? "waveform" : "mic.fill")
             }
             .buttonStyle(PanelIcon(active: state.live, filled: true))
-            .help(state.live ? "Stop Live" : "Start Live")
-            .accessibilityLabel(state.live ? "Stop Live" : "Start Live")
+            .help(state.liveActionTitle)
+            .accessibilityLabel(state.liveActionTitle)
 
             TextField("", text: $state.draft)
                 .accessibilityLabel("Command")
@@ -109,6 +109,7 @@ struct PopoverView: View {
                     .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: 10))
             }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help(state.mode.note).accessibilityLabel("Mode: \(state.mode.title)")
+            liveProfileMenu
             icon("clock.arrow.circlepath", "History", openHistory)
             icon("gearshape", "Settings", openSettings)
             icon("xmark", "Hide panel", closePanel)
@@ -117,6 +118,31 @@ struct PopoverView: View {
         .padding(12)
         .background(P.surface, in: Capsule())
         .overlay(Capsule().stroke(Color.white.opacity(0.19), lineWidth: 1))
+    }
+
+    private var profileSelection: Binding<ModelProfile> {
+        Binding(get: { state.modelProfile }, set: { state.applyProfile($0) })
+    }
+
+    private var liveProfileMenu: some View {
+        Menu {
+            Picker("Live model", selection: profileSelection) {
+                ForEach(ModelProfile.primaryOptions) { option in
+                    Text(option.title).tag(option.profile)
+                }
+            }.pickerStyle(.inline)
+            Divider()
+            Button("All models in Settings…", action: openSettings)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "waveform").font(T.caption)
+                Text(state.modelProfile.liveTitle).font(T.label).lineLimit(1)
+                Image(systemName: "chevron.down").font(T.caption)
+            }.padding(.horizontal, 10).frame(height: 36)
+                .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: 10))
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Live model: \(state.modelProfile.title)")
+            .accessibilityLabel("Live model: \(state.modelProfile.liveTitle)")
     }
 
     private func icon(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {

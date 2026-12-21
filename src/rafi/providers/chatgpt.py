@@ -56,7 +56,7 @@ MAX_LINE_CHARS = 2000
 TOOL_DESCRIPTION = (
     "Hand Rafi the next command lines to run on the user's Mac. Each string is one command in the "
     'Rafi grammar from your instructions (for example: press cmd+t, click 412 230, type "hello", '
-    'done "summary"). Rafi checks every line with its safety gate before anything happens.'
+    'open "Safari", quit "Safari", done "summary"). Rafi checks every line with its safety gate before anything happens.'
 )
 TOOL_SPEC: dict[str, Any] = {
     "type": "function",

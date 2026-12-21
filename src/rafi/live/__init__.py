@@ -25,10 +25,15 @@ __all__ = [
     "match_ax",
     "make_backend",
     "fallbacks",
+    "is_qwen_omni",
     "DEFAULT_LIVE",
 ]
 
-DEFAULT_LIVE = "gemini-live:gemini-live-1"
+# The native full-duplex model is the default Live path: the microphone
+# streams straight to the model (any language, no local STT layer), and
+# FALLBACKS walks back to the half-duplex Gemini Live models when it cannot
+# connect. The OpenAI-compatible STT-pipeline backends stay opt-in presets.
+DEFAULT_LIVE = "gemini-duplex:gemini-live-duplex-1"
 LIVE_VENDORS = {
     "gemini-live": "gemini",
     "gemini": "gemini",
@@ -63,6 +68,17 @@ COMPAT_LIVE_PREFIXES = {
     "openai-compat-live": "openai-compatible",
     "ollama-live": "ollama",
 }
+
+
+# One model, two names: the chat-completions id and the realtime websocket
+# id are the same Omni model on every Qwen vendor spelling. The websocket
+# backend appends the suffix itself (see qwen.create).
+QWEN_OMNI_MODELS = {"qwen3.8-omni-flash", "qwen3.8-omni-flash-realtime"}
+
+
+def is_qwen_omni(spec: str | None) -> bool:
+    vendor, model = split_spec(spec or "")
+    return LIVE_VENDORS.get(vendor) == "qwen" and model in QWEN_OMNI_MODELS
 
 
 def uses_local_stt_pipeline(spec: str | None) -> bool:

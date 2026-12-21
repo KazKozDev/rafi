@@ -14,15 +14,30 @@ import Testing
     }
 }
 
-@MainActor @Test func modelProfileSwitchKeepsAudioOptIn() throws {
+@Test func primaryProfilesAreTheShortEverydayList() {
+    #expect(ModelProfile.primaryOptions.map(\.title) == [
+        "Gemini Duplex", "Qwen Omni", "Qwen · Local + Omni Live", "DeepSeek Flash · Local Voice",
+    ])
+    // The first primary profile is the default Live model, so a fresh
+    // install shows one named profile, not a composite of two choices.
+    #expect(ModelProfile.primaryOptions.first?.profile.live == LiveProviders.appDefault)
+    // Advanced keeps every other supported endpoint.
+    let advancedLives = ModelProfile.advancedOptions.map(\.profile.live)
+    #expect(advancedLives.contains("gemini-live:gemini-live-1"))
+    #expect(advancedLives.contains("openai-realtime:gpt-realtime-2.1"))
+    #expect(ModelProfile.options.count == ModelProfile.primaryOptions.count + ModelProfile.advancedOptions.count)
+    // The separate picker's Live list has one entry per endpoint.
+    #expect(Set(ModelProfile.liveChoices.map(\.live)).count == ModelProfile.liveChoices.count)
+}
+
+@MainActor @Test func modelProfileSwitchNeverStartsAudio() throws {
     let state = onboardingState()
-    let qwen = try #require(ModelProfile.options.first { $0.id == LiveProviders.qwenOmni })
-    let duplex = try #require(ModelProfile.options.first { $0.id.hasPrefix("gemini-duplex:") })
+    let qwen = try #require(ModelProfile.options.first { $0.profile.live == LiveProviders.qwenOmni })
+    let duplex = try #require(ModelProfile.options.first { $0.profile.live.hasPrefix("gemini-duplex:") })
     state.applyProfile(qwen.profile)
     #expect(state.modelProfile == qwen.profile)
-    #expect(!state.allowQwenAudio)
-    state.allowQwenAudio = true
+    #expect(!state.qwenAudio)
     state.applyProfile(duplex.profile)
     #expect(state.modelProfile == duplex.profile)
-    #expect(!state.allowQwenAudio)
+    #expect(!state.qwenAudio)
 }

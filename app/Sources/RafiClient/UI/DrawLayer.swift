@@ -5,8 +5,8 @@ import SwiftUI
 /// Sizes shared by the renderer and the click test, so a click lands on what
 /// is drawn.
 enum DrawMetrics {
-    static let labelFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-    static let textFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    static let labelFont = NSFont.systemFont(ofSize: 12.5)
+    static let textFont = NSFont.systemFont(ofSize: 15)
     static let cardFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
     static let badge: CGFloat = 26
     static let close: CGFloat = 18
@@ -315,7 +315,7 @@ enum DrawRenderer {
         let d = DrawMetrics.mark
         let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
         c.fill(Path(ellipseIn: r), with: .color(disc))
-        let f = c.resolve(Text("×").font(.system(size: 9.5, weight: .heavy, design: .rounded)).foregroundColor(ink))
+        let f = c.resolve(Text("×").font(.system(size: 9.5, weight: .medium, design: .rounded)).foregroundColor(ink))
         c.draw(f, at: p)
     }
 
@@ -330,7 +330,7 @@ enum DrawRenderer {
             l.fill(Path(ellipseIn: r), with: .color(item.color))
         }
         c.stroke(Path(ellipseIn: r), with: .color(.white), lineWidth: 2)
-        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(.system(size: 13 * s, weight: .bold, design: .rounded)).foregroundColor(.white))
+        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(.system(size: 13 * s, weight: .medium, design: .rounded)).foregroundColor(.white))
         c.draw(n, at: p)
         if let label = item.spec.text, !label.isEmpty, k > 0.5 {
             var a = DrawMetrics.labelAnchor(for: item, bounds: bounds)
@@ -495,7 +495,7 @@ struct AnswerCard: View {
     @ViewBuilder func block(_ b: AnswerBlock) -> some View {
         switch b {
         case .heading(let level, let t):
-            inline(t).font(.system(size: level == 1 ? 17 : 14, weight: .bold)).foregroundStyle(Theme.Palette.ink)
+            inline(t).font(.system(size: level == 1 ? 17 : 14)).foregroundStyle(Theme.Palette.ink)
                 .padding(.top, 2)
         case .paragraph(let t):
             inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
@@ -506,7 +506,7 @@ struct AnswerCard: View {
             }
         case .numbered(let n, let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text("\(n)").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.white)
                     .frame(width: 18, height: 18).background(Circle().fill(accent))
                 inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }

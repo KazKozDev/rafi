@@ -110,6 +110,19 @@ def test_a_held_frame_is_never_sent_even_in_the_burst(monkeypatch):
     assert all(t > 2.0 for t, _ in sent)
 
 
+def test_feed_audio_drops_the_oldest_chunk_when_the_queue_is_full():
+    # Realtime audio stays current: a full queue sheds stale audio, never
+    # the newest chunk (which would stretch the lag instead of bounding it).
+    agent = LiveAgent(Mock(), FakeLiveBackend(), None, None)
+    for i in range(agent.audio_q.maxsize):
+        agent.feed_audio(bytes([i % 256]) * 2)
+    assert agent.audio_q.qsize() == agent.audio_q.maxsize
+    agent.feed_audio(b"\xff\xff")
+    assert agent.audio_q.qsize() == agent.audio_q.maxsize
+    assert agent.audio_q._queue[0] == b"\x01\x01"  # chunk 0 was shed, chunk 1 is oldest
+    assert agent.audio_q._queue[-1] == b"\xff\xff"  # the newest chunk made it in
+
+
 def test_burst_rates_stay_within_each_api():
     assert GeminiLiveBackend.burst_fps <= GeminiLiveBackend.max_fps == 1.0  # Gemini's 1 fps cap
     assert 2.0 <= OpenAIRealtimeBackend.burst_fps <= 3.0

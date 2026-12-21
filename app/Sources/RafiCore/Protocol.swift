@@ -113,8 +113,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     public var target_app: String?
     /// "screen" (whole display) or "app" (Private mode: only target_app's windows).
     public var capture: String?
-    /// false: the user turned confirmations off; the brain asks only before
-    /// quitting an app or closing a window or tab.
+    /// False skips action confirmations. Deny rules still apply.
     public var confirmations: Bool?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
@@ -140,7 +139,11 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// Live backends available in the app. The scripted fake remains CLI-only.
 public enum LiveProviders {
     public static let qwenOmni = "qwen:qwen3.8-omni-flash-realtime"
-    public static let appDefault = "gemini-live:gemini-live-1"
+    /// The native full-duplex model: mic audio streams straight to it (no
+    /// local STT layer). The brain falls back to the half-duplex Gemini
+    /// Live models when it cannot connect; the OpenAI-compatible
+    /// STT-pipeline backends remain explicit preset choices.
+    public static let appDefault = "gemini-duplex:gemini-live-duplex-1"
     public static let compatVendors: Set<String> = [
         "compat-live", "dashscope-live", "alibaba-live", "deepseek-live",
         "deepinfra-live", "fireworks-live", "baseten-live", "openrouter-live",
@@ -157,9 +160,19 @@ public enum LiveProviders {
         return compatVendors.contains(vendor)
     }
 
-    /// `spec` when the app may use it, else the default.
+    /// `spec` when the app may use it, else the default. The Omni model has
+    /// one canonical Live spec: the chat name (`qwen3.8-omni-flash`) and the
+    /// realtime websocket name (`…-realtime`) are the same model, on any of
+    /// its vendor spellings, and both normalize to `qwenOmni` instead of
+    /// falling back to the default.
     public static func forApp(_ spec: String?) -> String {
-        if spec == qwenOmni { return qwenOmni }
+        if let s = spec {
+            let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, ["qwen", "qwen-omni", "dashscope"].contains(parts[0].lowercased()),
+               ["qwen3.8-omni-flash", "qwen3.8-omni-flash-realtime"].contains(parts[1].lowercased()) {
+                return qwenOmni
+            }
+        }
         guard let s = spec, let vendor = s.split(separator: ":").first.map(String.init),
               appVendors.contains(vendor.lowercased()) else { return appDefault }
         return s
@@ -707,6 +720,7 @@ public struct ClockReport: Codable, Equatable, Sendable {
     public var disp: Double?
     public var app: Double?
     public var fb: Double?
+    public var screen_changed: Bool?
 }
 
 public struct ErrorEvent: Codable, Equatable, Sendable {

@@ -90,7 +90,7 @@ def test_every_rule_case_gets_the_same_verdict(monkeypatch):
         got = None if v is None else [v.action, v.reason]
         r = int(_gate(p, gh, "mutating").needs_risk_check(_command(cmd), list(h)))
         o = int(_gate(p, gh, "off").needs_risk_check(_command(cmd), list(h)))
-        x = _confirmations_off(p, gh, cmd, h)
+        x = _close_reason(p, gh, cmd, h)
         if [got, r, o, x] != [c["v"], c["r"], c["o"], c.get("x")]:
             bad.append((c, got, r, o, x))
     assert not bad, f"{len(bad)} cases changed; {REGENERATE}: {bad[:5]}"
@@ -100,15 +100,13 @@ def test_every_rule_case_gets_the_same_verdict(monkeypatch):
 OFF_REASON = "risk 0.90 >= 0.5"  # the generator's confirm verdict
 
 
-def _confirmations_off(p: str, gate_held: list[str], cmd: dict, held: list[str]) -> str | None:
-    """A confirm with confirmations off: the reason when it still asks (a
-    quit or close shortcut), None when it runs."""
+def _close_reason(p: str, gate_held: list[str], cmd: dict, held: list[str]) -> str | None:
+    """Fixture x classifies close shortcuts independently of the switch."""
     gate = g.SafetyGate(platform=p, confirmations=False)
     gate.held = set(gate_held) | set(held)
     v = gate.ordered_verdict(_command(cmd), g.Verdict("confirm", OFF_REASON))
-    if v.action == "allow" and v.reason == OFF_REASON + " (confirmations off)":
-        return None
-    return v.reason if v.action == "confirm" else f"{v.action}: {v.reason}"
+    assert v.action == "allow" and v.reason == OFF_REASON + " (confirmations off)", (cmd, v)
+    return gate.closes(_command(cmd))
 
 
 def test_reported_held_names_are_unchanged(monkeypatch):

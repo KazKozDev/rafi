@@ -80,6 +80,9 @@ RAFI_ENVS = {
 MAX_CONFIG_BYTES = 1024 * 1024
 CWD_CONFIG = Path("rafi.toml")
 CONFIG_PATHS = [
+    # Before the Rafi -> Rafi rename: read-only fallback so an existing
+    # hand-written config keeps working. The Rafi path below wins over it.
+    Path.home() / ".config" / "rafi" / "config.toml",
     Path.home() / ".config" / "rafi" / "config.toml",
     CWD_CONFIG,
 ]
@@ -229,8 +232,7 @@ class Config:
     # False: every mutating command waits for the decider.
     risk_fast_path: bool = True
     # Ask before irreversible, high-risk actions (send, delete, pay,
-    # credentials). False: ask only before quit and close shortcuts; deny
-    # rules still apply. Only the app
+    # credentials). False skips prompts. Deny rules still apply. Only the app
     # that started this brain can turn it off per session (session.create
     # `confirmations: false`); other clients can only turn it on.
     confirmations: bool = True
@@ -273,7 +275,7 @@ class Config:
     stt_early: str = "auto"
 
     # live mode (README: Live mode)
-    live_provider: str = "gemini-live:gemini-live-1"
+    live_provider: str = "gemini-duplex:gemini-live-duplex-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
 
@@ -601,6 +603,15 @@ def load_config(
     # there if the user chose it explicitly (e.g. ".").
     if not cfg.data_dir.strip():
         raise ConfigError("data_dir cannot be blank (check RAFI_DATA_DIR or the config file)")
+    # Before the rename the default data folder was ~/.rafi: move it
+    # once, on first load, when the user kept the default and the new folder
+    # does not exist yet. An explicit data_dir is never touched.
+    _legacy_data = Path.home() / ".rafi"
+    if cfg.data_dir == str(Path.home() / ".rafi") and _legacy_data.is_dir() and not Path(cfg.data_dir).exists():
+        try:
+            os.rename(_legacy_data, cfg.data_dir)
+        except OSError:
+            pass
     if not cfg.runs_dir.strip():
         raise ConfigError("runs_dir cannot be blank (check --runs-dir, RAFI_RUNS_DIR or the config file)")
     # A zero-length deque silently drops every frame. A turn needs at least one.

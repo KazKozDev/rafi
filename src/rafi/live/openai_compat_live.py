@@ -79,7 +79,7 @@ def build_live_system_prompt(grid: bool, language: str = "") -> str:
         "  move X Y                   | scroll X Y DX DY\n"
         "  drag X1 Y1 X2 Y2\n"
         f'  type "text"                | press {_MOD_KEY}+l  | press enter\n'
-        '  open "AppName"             | wait 200\n'
+        '  open "AppName"             | quit "AppName" | wait 200\n'
         '  say "short reply"          (short status or answer to user)\n'
         '  circle X Y 30              | arrow X1 Y1 X2 Y2 | label X Y "hint" | clear\n'
         "  done                       (emit when the user's request is complete)\n"
@@ -300,7 +300,8 @@ class OpenAICompatLiveBackend:
             and frame is previous_frame
             and frame is self._latest_frame
             and self._speech_samples - self._preview_samples <= IN_RATE * 0.45
-            and (intent.kind == "open" or (not intent.pages and abs(intent.dy) <= 360))
+            # A partial transcript may still change the target of a forced quit.
+            and (intent.kind == "open" or (intent.kind == "scroll" and not intent.pages and abs(intent.dy) <= 360))
         ):
             line = instant.plan(intent, frame.width, frame.height)[0]
             self._committed = intent
@@ -366,9 +367,11 @@ class OpenAICompatLiveBackend:
         for prefix in ("пролистай ", "прокрути ", "листай "):
             if request.startswith(prefix):
                 request = {"вниз": "scroll down", "вверх": "scroll up"}.get(request[len(prefix) :], request)
-        for app in ("Safari", "Mail", "Finder", "Notes", "Calendar", "Music"):
-            if request in ("открой " + app.lower(), "open " + app.lower()):
-                return instant.match("open " + app)
+        # Open/quit any app by its spoken name (instant grammar, English and
+        # Russian). The same parser handles repetitions in push-to-talk.
+        intent = instant.match(text)
+        if intent is not None and intent.kind in ("open", "quit"):
+            return intent
         if request.startswith("scroll "):
             intent = instant.match(request)
             if intent and intent.kind == "scroll":
@@ -382,9 +385,20 @@ class OpenAICompatLiveBackend:
             result = await asyncio.wait_for(future, timeout=30)
             self._history.append(Message("assistant", line))
             self._history.append(Message("user", f"Result: {result.get('ok', False)}"))
+            if result.get("ok") is not True:
+                self._action_failed(line.startswith("quit "))
         except TimeoutError:
             self._emit(LiveEvent("error", text="Action timed out"))
+            self._action_failed(line.startswith("quit "))
         self._emit(LiveEvent("turn_complete"))
+
+    def _action_failed(self, quitting: bool) -> None:
+        ru = getattr(self.config, "stt_language", "").lower().startswith("ru")
+        if quitting:
+            text = "Не удалось подтвердить закрытие приложения." if ru else "Could not verify that the app quit."
+        else:
+            text = "Не удалось подтвердить результат действия." if ru else "Could not verify the action."
+        self._emit(LiveEvent("transcript_out", text=text, args={"line": True}))
 
     def _act(self, lines: list[str]):
         return self._tool("act", {"lines": lines})
@@ -426,7 +440,7 @@ class OpenAICompatLiveBackend:
         if not self._closed:
             self._events_q.put_nowait(ev)
 
-    def _dispatch_chunk(self, commands, raw_lines, dispatched) -> bool:
+    def _dispatch_chunk(self, commands, raw_lines, dispatched, replies) -> bool:
         """Batch adjacent actions without waiting for another network chunk."""
         batch = []
 
@@ -453,6 +467,11 @@ class OpenAICompatLiveBackend:
             if verb == "say":
                 text = str(cmd.args.get("text", "")).strip()
                 if not text:
+                    continue
+                # A streaming model may announce success in the same chunk as
+                # an action. Keep its reply until the client reports the outcome.
+                if dispatched:
+                    replies.append((cmd.raw, text))
                     continue
                 self._emit(LiveEvent("transcript_out", text=text, args={"line": True}))
                 call = self._tool("say", {"text": text})
@@ -498,6 +517,7 @@ class OpenAICompatLiveBackend:
 
                 dispatched: list[tuple[str, str, asyncio.Future[dict[str, Any]]]] = []
                 raw_lines: list[str] = []
+                replies: list[tuple[str, str]] = []
                 saw_done = False
                 seq_before_act = self._frame_seq
 
@@ -508,10 +528,10 @@ class OpenAICompatLiveBackend:
                     max_tokens=self.max_tokens,
                 ):
                     if not saw_done:
-                        saw_done = self._dispatch_chunk(parser.feed(chunk), raw_lines, dispatched)
+                        saw_done = self._dispatch_chunk(parser.feed(chunk), raw_lines, dispatched, replies)
 
                 if not saw_done:
-                    saw_done = self._dispatch_chunk(parser.flush(), raw_lines, dispatched)
+                    saw_done = self._dispatch_chunk(parser.flush(), raw_lines, dispatched, replies)
 
                 timing = getattr(self.provider, "timing", None)
                 if timing and (timing.input_tokens or timing.output_tokens):
@@ -535,12 +555,25 @@ class OpenAICompatLiveBackend:
                         outcomes.append(f"{line_raw} -> timeout")
                         any_failed = True
                         continue
-                    ok = bool(out.get("ok", True))
+                    ok = out.get("ok") is True
                     if not ok:
                         any_failed = True
                         outcomes.append(f"{line_raw} -> error: {out.get('error', 'failed')}")
                     else:
                         outcomes.append(f"{line_raw} -> ok")
+
+                if any_failed:
+                    for raw, _ in replies:
+                        raw_lines.remove(raw)
+                    quitting = any(line.lower().startswith(("quit ", "close ")) for line in raw_lines)
+                    if quitting or saw_done or any("_unverified" in item or " -> timeout" in item for item in outcomes):
+                        self._action_failed(quitting)
+                        saw_done = True
+                else:
+                    for _, text in replies:
+                        self._emit(LiveEvent("transcript_out", text=text, args={"line": True}))
+                        _, future = self._tool("say", {"text": text})
+                        await asyncio.wait_for(future, timeout=15.0)
 
                 if raw_lines:
                     self._history.append(Message("assistant", "\n".join(raw_lines)))

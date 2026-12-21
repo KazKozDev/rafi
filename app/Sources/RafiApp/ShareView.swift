@@ -9,7 +9,7 @@ struct SharingSummary: View {
     var body: some View {
         let recipients = state.shownRecipients
         let local = recipients.isEmpty
-        let localAudio = local || (state.voiceStaysLocal && !((state.live || state.wantsLive) && state.qwenAudio))
+        let localAudio = local || (state.voiceStaysLocal && !((state.live || state.wantsLive) && state.usesQwenLive))
         let added = state.consent.accepted == nil ? [] : state.consent.unaccepted(recipients)
         VStack(alignment: .leading, spacing: 13) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {

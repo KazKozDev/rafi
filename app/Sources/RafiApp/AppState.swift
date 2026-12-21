@@ -174,8 +174,7 @@ final class AppState: ObservableObject {
     var pickingFirstModel = false
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
     /// Ask before sending, deleting, paying or entering credentials (default
-    /// on). Off: Rafi asks only before quitting an app or closing a window
-    /// or tab. Sent to the brain in session.create.
+    /// on). Off skips prompts for all actions. Deny rules still apply.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     @Published var countdown: Int {
         didSet {
@@ -360,15 +359,18 @@ final class AppState: ObservableObject {
             brainSettingsChanged()
         }
     }
-    @Published var allowQwenAudio = false {
-        didSet { if !allowQwenAudio && live && liveProvider == LiveProviders.qwenOmni { setLive(false) } }
+    // Start Live is the user action that enables Qwen audio for this session.
+    // Choosing a profile or using push-to-talk never enables streaming.
+    var usesQwenLive: Bool { LiveProviders.forApp(liveProvider) == LiveProviders.qwenOmni }
+    var qwenAudio: Bool { live && usesQwenLive }
+    var liveActionTitle: String {
+        if live { return "Stop Live" }
+        return usesQwenLive ? "Start Live · Share voice and screen with Alibaba Cloud" : "Start Live"
     }
-    var qwenAudio: Bool { liveProvider == LiveProviders.qwenOmni && allowQwenAudio }
     @Published var liveProvider: String {
         didSet {
             if liveProvider != oldValue {
                 if live { setLive(false) }
-                allowQwenAudio = false
                 defaults.set(liveProvider, forKey: "liveProvider")
             }
         }
@@ -466,6 +468,18 @@ final class AppState: ObservableObject {
     /// The brain session task and command ids belong to (set on connect).
     var brainSession: String?
 
+    /// Before the Rafi -> Rafi rename the support folder was named
+    /// "Rafi": move it once so history, the brain install record and
+    /// the local key file carry over. Only called for the real app.
+    static func migrateSupportDirectory() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let old = base.appendingPathComponent("Rafi")
+        let new = base.appendingPathComponent("Rafi")
+        guard !FileManager.default.fileExists(atPath: new.path),
+              FileManager.default.fileExists(atPath: old.path) else { return }
+        try? FileManager.default.moveItem(at: old, to: new)
+    }
+
     /// `store`: where settings persist (default: `AppState.store`, read once here).
     init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs(),
@@ -476,6 +490,7 @@ final class AppState: ObservableObject {
         self.microphones = microphones
         self.mic = mic
         let d = store
+        if d === UserDefaults.standard { Self.migrateSupportDirectory() }
         // Not ⌃Space on a Mac where macOS switches the input source on it: the
         // default, and a saved ⌃Space once (the popover says so). Sample and
         // self-test settings keep the plain default.
@@ -521,8 +536,8 @@ final class AppState: ObservableObject {
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
-        showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
-        followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        showBuddy = d.object(forKey: "showBuddy") as? Bool ?? false
+        followCursor = d.object(forKey: "followCursor") as? Bool ?? false
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeRafi = d.bool(forKey: "seeRafi")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
@@ -597,7 +612,6 @@ final class AppState: ObservableObject {
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
     func setVoiceLocal(_ on: Bool) {
-        if on { allowQwenAudio = false }
         voiceLocal = on
         if on && live { endLive(notify: true) }
         brainSettingsChanged()
@@ -611,7 +625,7 @@ final class AppState: ObservableObject {
     func recipients(includeLive: Bool) -> [String] {
         Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
-                              voiceLocal: voiceStaysLocal && !(includeLive && qwenAudio), decider: deciderSpec,
+                              voiceLocal: voiceStaysLocal && !(includeLive && usesQwenLive), decider: deciderSpec,
                               brainSpecs: brainReportsSpecs,
                               baseURL: { self.brainBaseURL(vendor: $0) })
     }
@@ -648,7 +662,7 @@ final class AppState: ObservableObject {
     }
 
     var disclosureText: String {
-        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal && !((live || wantsLive) && qwenAudio), memoryOn: companion.memoryEnabled)
+        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal && !((live || wantsLive) && usesQwenLive), memoryOn: companion.memoryEnabled)
     }
 
     /// The app Private mode shares, nil when none is picked.
@@ -661,7 +675,7 @@ final class AppState: ObservableObject {
     /// The streaming indicator line, while connected.
     var sendingText: String {
         Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal && !(live && qwenAudio))
+                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal && !qwenAudio)
     }
 
     /// Apps Private mode can share: running apps with a Dock icon, not Rafi.
@@ -1057,7 +1071,7 @@ final class AppState: ObservableObject {
         s.microphoneOpen = { [weak self] in self.map { $0.listening || $0.live } ?? false }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
         s.events.commandDone = { [weak self] c, out in
-            if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
+            if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue, error: out.error) }
             self?.commandDone(c, out)
         }
         s.events.error = { [weak self] e in
@@ -1345,21 +1359,13 @@ final class AppState: ObservableObject {
     /// the screen and acts through the same safety gate and modes.
     var liveRouteAllowed: Bool {
         if voiceKeptLocal && status == .connected && !voiceStaysLocal { return false }
-        if liveProvider == LiveProviders.qwenOmni { return qwenAudio }
+        if usesQwenLive { return true }
         return !(voiceKeptLocal || voiceStaysLocal) || LiveProviders.usesLocalSTT(LiveProviders.forApp(liveProvider))
     }
 
     func setLive(_ on: Bool) {
         if on == live { return }
         if !on { wantsLive = false; endLive(notify: true); return }
-        // Cloud-audio Live streams raw mic PCM to its model, so it stays off while
-        // voice stays on this Mac. OpenAI-compatible Live backends transcribe via
-        // local STT and keep raw voice on this Mac, so they stay allowed.
-        if liveProvider == LiveProviders.qwenOmni && !qwenAudio {
-            wantsLive = false
-            showProblem("Allow voice and screen sharing with Alibaba Cloud in Settings > Models.")
-            return
-        }
         if !liveRouteAllowed {
             wantsLive = false
             notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
@@ -1523,9 +1529,13 @@ final class AppState: ObservableObject {
     /// An Insert waits for its `type` command or for the brain's error.
     var insertPending = false
 
-    func insertFinished(ok: Bool, dryRun: Bool) {
+    func insertFinished(ok: Bool, dryRun: Bool, error: String? = nil) {
         guard insertPending else { return }
         insertPending = false
+        if error == "type_unverified" || error == "replacement_unverified" {
+            answerNote = "Check the field before inserting again"
+            return
+        }
         answerNote = !ok ? "Insert did not run" : dryRun ? "Dry run: planned, nothing typed" : "Inserted"
     }
 
@@ -1574,12 +1584,19 @@ final class AppState: ObservableObject {
             voiceStart = nil
         }
         var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
+        if out.ok && out.observed["verify"] == "screen" {
+            s.status = .active
+            s.text = "Checking click"
+        }
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
         TaskBook.record(s, session: brainSession, in: &tasks)
     }
 
     func clock(_ c: ClockReport) {
         guard let (i, j) = TaskBook.stepIndex(cmd: c.cmd_id, session: brainSession, in: tasks) else { return }
+        if let changed = c.screen_changed {
+            tasks[i].steps[j].recordClickResponse(changed)
+        }
         tasks[i].steps[j].see = c.obs
         tasks[i].steps[j].send = c.net
         tasks[i].steps[j].think = c.inf
@@ -1591,6 +1608,12 @@ final class AppState: ObservableObject {
 }
 
 extension Step {
+    mutating func recordClickResponse(_ changed: Bool) {
+        status = changed ? .done : .failed
+        ok = changed
+        text = changed ? Self.words(for: line) : "Click sent, no visible response confirmed"
+    }
+
     /// Plain words for a command line ("click 712 116" -> "Clicked").
     static func words(for line: String) -> String {
         guard let c = CommandParser.parse(line)?.command else { return line }
@@ -1610,6 +1633,7 @@ extension Step {
         case .typeElement(_, let t): return "Typed \"\(t)\""
         case .focusElement: return "Focused"
         case .open(let name): return "Opened \(name)"
+        case .quit(let name): return "Quit \(name)"
         case .pointAt(_, _, let l), .pointElement(_, let l): return l.isEmpty ? "Pointed" : "Pointed at \"\(l)\""
         case .draw(let d): return DrawWords.done(d)
         case .clearInk: return "Cleared the drawings"

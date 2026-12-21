@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import RafiClient
@@ -160,6 +161,31 @@ import Testing
             #expect(ex.open("Autre").ok)
             #expect(ex.targetApp == nil)
             #expect(opened.map(path) == (mode == .dryRun ? [] : [real(other)]))
+        }
+    }
+
+    @Test func spokenBrandRequiresOneInstalledChannel() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let nightly = try writeApp(in: dir, file: "Brave Browser Nightly", id: "com.brave.Browser.nightly")
+        for name in ["Brave", "брейв"] {
+            #expect(path(ApplicationNames.installed(name, directories: [dir.path])) == real(nightly))
+        }
+        try writeApp(in: dir, file: "Brave Browser", id: "com.brave.Browser")
+        #expect(ApplicationNames.installed("Brave", directories: [dir.path]) == nil)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RAFI_CHECK_RUNNING_BROWSERS"] == "1"))
+    func resolveRunningBrowsersWithoutPostingInput() throws {
+        let ex = Executor(mode: .dryRun)
+        for (name, id) in [("Safari", "com.apple.Safari"), ("Сафари", "com.apple.Safari"),
+                           ("Brave", "com.brave.Browser.nightly"), ("Брейв", "com.brave.Browser.nightly")] {
+            let app = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+            guard case .app(let resolved) = ex.resolveOpen(name) else {
+                Issue.record("Unresolved browser: \(name)")
+                continue
+            }
+            #expect(ex.runningPID(resolved) == app.processIdentifier, "Browser: \(name)")
         }
     }
 }

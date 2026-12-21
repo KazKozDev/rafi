@@ -16,8 +16,7 @@ public struct SessionConfig {
     public var targetApp: String?
     /// `screen` (default): stream the whole display. `app`: Private mode.
     public var captureMode: CaptureMode = .defaultMode
-    /// Ask before sending, deleting, paying or entering credentials. Off: ask
-    /// only before quitting an app or closing a window or tab.
+    /// Off skips action confirmations. Deny rules still apply.
     public var confirmations = true
     /// How long the confirmation pill waits before answering no. The brain's
     /// countdown is a backstop (it keeps the request open longer); Settings
@@ -1283,7 +1282,10 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
-            let out = backend.execute(command, mapping: mapping)
+            let out = backend.checkedInput(command) {
+                guard self.generation == ticket else { return ExecOutcome(ok: false, error: "stopped", via: "none") }
+                return backend.execute(command, mapping: mapping)
+            }
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.finish(cmd, out)
@@ -1308,8 +1310,11 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
-            let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                             axOnly: cmd.ax_only == true)
+            let out = backend.checkedInput(command, element: entry.ref) {
+                guard self.generation == ticket else { return ExecOutcome(ok: false, error: "stopped", via: "none") }
+                return backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
+                                              axOnly: cmd.ax_only == true)
+            }
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {

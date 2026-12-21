@@ -29,6 +29,23 @@ import RafiCore
         return (m, b)
     }
 
+    @MainActor @Test func hiddenBuddyStillShowsQuitConfirmationOnPrimaryDisplay() {
+        let (m, b) = model()
+        m.visible = false
+        m.requestConfirm(id: "c1", summary: "quit \"Safari\"", countdown: 3)
+        let size = CGSize(width: 1280, height: 800)
+        let primary = OverlayRootView(model: m, origin: .zero, size: size)
+        let secondary = OverlayRootView(model: m, origin: CGPoint(x: 1280, y: 0), size: size)
+
+        #expect(primary.standaloneConfirmation)
+        #expect(!secondary.standaloneConfirmation)
+        #expect(b.answers.isEmpty)
+        b.t += 1
+        m.answerConfirm(true, source: .click)
+        #expect(!primary.standaloneConfirmation)
+        #expect(b.answers.count == 1 && b.answers.first?.1 == true)
+    }
+
     @Test func nowIgnoresTheFirstHalfSecond() {
         let (m, b) = model()
         b.t = 100.4

@@ -51,17 +51,17 @@ public enum Theme {
     }
 
     public enum Typography {
-        public static let command = Font.system(size: 17, weight: .bold)
-        public static let display = Font.system(size: 26, weight: .bold)
-        public static let title = Font.system(size: 20, weight: .bold)
-        public static let headline = Font.system(size: 14, weight: .semibold)
+        public static let command = Font.system(size: 17)
+        public static let display = Font.system(size: 26)
+        public static let title = Font.system(size: 20)
+        public static let headline = Font.system(size: 14)
         public static let body = Font.system(size: 14, weight: .medium)
-        public static let bubble = Font.system(size: 15, weight: .semibold)
-        public static let label = Font.system(size: 13, weight: .semibold)
+        public static let bubble = Font.system(size: 15)
+        public static let label = Font.system(size: 13)
         public static let callout = Font.system(size: 13)
         public static let caption = Font.system(size: 12, weight: .medium)
         public static let mono = Font.system(size: 12, design: .monospaced)
-        public static let monoStrong = Font.system(size: 12, weight: .semibold, design: .monospaced)
+        public static let monoStrong = Font.system(size: 12, design: .monospaced)
     }
 
     public enum Radius {

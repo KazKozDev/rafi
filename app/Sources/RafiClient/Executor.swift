@@ -277,6 +277,7 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
         if case .open(let name) = cmd { return open(name) }
+        if case .quit(let name) = cmd { return quit(name) }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -654,6 +655,7 @@ public final class Executor {
                 obs["value"] = after
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
+            return ExecOutcome(ok: false, error: "type_unverified", via: "ax-insert", postedAt: t, planned: planned)
         }
         // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
@@ -668,6 +670,7 @@ public final class Executor {
                 obs["value"] = after
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: obs, planned: planned)
             }
+            return ExecOutcome(ok: false, error: "type_unverified", via: "ax-value", postedAt: t, planned: planned)
         }
         return nil
     }
@@ -714,6 +717,7 @@ public final class Executor {
         cfg.activates = activate
         let done = DispatchSemaphore(value: 0)
         var failed = false
+        var launched: NSRunningApplication?
         switch target {
         case .link(let url, let browser):
             if let browser {
@@ -728,7 +732,8 @@ public final class Executor {
                 }
             }
         case .app(let path):
-            ws.openApplication(at: URL(fileURLWithPath: path), configuration: cfg) { _, e in
+            ws.openApplication(at: URL(fileURLWithPath: path), configuration: cfg) { app, e in
+                launched = app
                 failed = e != nil
                 done.signal()
             }
@@ -741,7 +746,69 @@ public final class Executor {
             }
         }
         if done.wait(timeout: .now() + 5) == .timedOut { return "open_timeout" }
-        return failed ? "open_failed" : nil
+        if failed { return "open_failed" }
+        guard case .app(let path) = target else { return nil }
+        guard let app = launched,
+              Executor.sameBundle(app.bundleURL, path)
+        else { return "open_not_running" }
+        return Executor.verifyLaunch(activate: activate && app.activationPolicy == .regular,
+                                     running: { !app.isTerminated && ProcessIdentity.of(app.processIdentifier) != nil },
+                                     active: { ws.frontmostApplication == app && !app.isTerminated },
+                                     bringForward: { _ = app.activate(options: []) })
+    }
+
+    // Safari may be installed as a link into the system Cryptex.
+    private static func sameBundle(_ url: URL?, _ path: String) -> Bool {
+        url?.resolvingSymlinksInPath().path == URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    private static func runningApp(_ path: String) -> NSRunningApplication? {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        // Workspace's full list is cached until the main run loop advances.
+        let apps = Bundle(url: url)?.bundleIdentifier.map {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0)
+        } ?? NSWorkspace.shared.runningApplications
+        return apps.first { !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == url.path }
+    }
+
+    // A just-launched app outside the standard install directories may own
+    // a window before it appears in Workspace. Only match the owning bundle,
+    // never window titles, and reject ambiguous names.
+    private static func windowOwner(_ name: String) -> OpenTarget? {
+        guard !name.contains("/"),
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                        kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let pids = Set(windows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
+        let matches = pids.compactMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
+            .filter { ApplicationNames.matches(name, url: $0) }
+        guard matches.count == 1, let url = matches.first else { return nil }
+        return .app(path: url.path)
+    }
+
+    /// Run on the session's serial execution queue. Subscribe before asking
+    /// so even an immediate exit is observed. Only the original app instance
+    /// can receive the second request, never a replacement at the same path.
+    static func terminateApp(_ path: String, request: (NSRunningApplication) -> Bool) -> String? {
+        guard let app = runningApp(path), app.processIdentifier > 0,
+              let identity = ProcessIdentity.of(app.processIdentifier) else { return "quit_not_running" }
+        let exited = DispatchSemaphore(value: 0)
+        let monitor = DispatchSource.makeProcessSource(identifier: app.processIdentifier, eventMask: .exit,
+                                                       queue: .global(qos: .userInitiated))
+        monitor.setEventHandler { exited.signal() }
+        monitor.activate()
+        defer { monitor.cancel() }
+        if request(app), exited.wait(timeout: .now() + 1.5) == .success { return nil }
+        if app.isTerminated { return nil }
+        guard ProcessIdentity.stillBound(identity, current: ProcessIdentity.of(app.processIdentifier)),
+              NSRunningApplication(processIdentifier: app.processIdentifier) == app else {
+            return "quit_still_running"
+        }
+        guard app.forceTerminate() else { return app.isTerminated ? nil : "quit_failed" }
+        return exited.wait(timeout: .now() + 4) == .success || app.isTerminated ? nil : "quit_still_running"
+    }
+
+    public var performQuit: (String) -> String? = { path in
+        Executor.terminateApp(path) { $0.terminate() }
     }
 
     /// Set by the session. Missing capture identity must never select a default browser.
@@ -751,8 +818,8 @@ public final class Executor {
     /// With a target app, `open` may only bring that app forward.
     func isTargetApp(_ path: String) -> Bool {
         guard let t = targetApp?.lowercased() else { return true }
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        if let running = Apps.find(t)?.bundleURL?.standardizedFileURL, running == url { return true }
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        if let running = Apps.find(t)?.bundleURL?.resolvingSymlinksInPath(), running.path == url.path { return true }
         if url.deletingPathExtension().lastPathComponent.lowercased() == t { return true }
         return Bundle(url: url)?.bundleIdentifier?.lowercased() == t
     }
@@ -829,9 +896,40 @@ public final class Executor {
         }
         var observed = ["open": kind]
         if mode == .drive, case .app(let path) = target, let pid = runningPID(path),
-           let app = NSRunningApplication(processIdentifier: pid), app.bundleURL?.path == path {
+           let app = NSRunningApplication(processIdentifier: pid), Executor.sameBundle(app.bundleURL, path) {
             observed["opened_app"] = app.localizedName
         }
+        return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
+    }
+
+    /// `quit "name"`: no input events. Dry-run resolves and reports only.
+    /// A session with a target app quits only that app, like `open`.
+    func quit(_ name: String) -> ExecOutcome {
+        func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
+        // execute() refuses this first in Guide; kept here too so no path quits an app.
+        if mode == .guide { return fail(Self.guideRefusal) }
+        guard let resolved = resolveOpen(name) ?? Self.windowOwner(name),
+              case .app(let path) = resolved else { return fail("quit_not_found") }
+        if !isTargetApp(path) { return fail("off_target_app") }
+        if mode == .dryRun {
+            return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["quit": "app"])
+        }
+        let t = clock.now()
+        // Before terminating: the pid names the app whose display name and
+        // input-target slots this quit reports and clears.
+        let pid = runningPID(path)
+        let app = pid.flatMap { NSRunningApplication(processIdentifier: $0) }
+        let displayName = Executor.sameBundle(app?.bundleURL, path) ? app?.localizedName : nil
+        if let err = performQuit(path) { return fail(err) }
+        // The original exited, but another instance could still be running.
+        if let current = runningPID(path), current != pid { return fail("quit_still_running") }
+        if let pid, lastPID == pid { lastPID = nil }
+        if let launchingPath {
+            let quitURL = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            if URL(fileURLWithPath: launchingPath).resolvingSymlinksInPath().path == quitURL.path { self.launchingPath = nil }
+        }
+        var observed = ["quit": "app"]
+        observed["quit_app"] = displayName
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
     }
 
@@ -865,8 +963,7 @@ public final class Executor {
 
     /// The running process for an app bundle path. Replaceable in tests.
     public var runningPID: (String) -> pid_t? = { path in
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url }?.processIdentifier
+        Executor.runningApp(path)?.processIdentifier
     }
 
     /// The app a Background `open` launched that was not in the running list

@@ -212,6 +212,12 @@ pub struct FrameMeta {
 pub struct LiveStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    #[serde(default, rename = "qwenAudio", skip_serializing_if = "Option::is_none")]
+    pub qwen_audio: Option<bool>,
+    #[serde(default, rename = "earlyNavigation", skip_serializing_if = "Option::is_none")]
+    pub early_navigation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
     /// Spoken replies are opt-in: anything but true keeps the voice silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<bool>,
@@ -532,6 +538,8 @@ pub struct ClockReport {
     pub app: Option<f64>,
     #[serde(default)]
     pub fb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_changed: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

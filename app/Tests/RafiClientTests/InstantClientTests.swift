@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -8,6 +9,7 @@ import Testing
 /// opened, posted or captured (`performOpen` is replaced).
 @Suite struct InstantClientTests {
     final class Opens { var calls: [(OpenTarget, Bool)] = [] }
+    final class Quits { var calls: [String] = [] }
 
     func executor(_ mode: InputMode, target: String? = nil, opens: Opens) -> Executor {
         let e = Executor(mode: mode, targetApp: target)
@@ -126,6 +128,55 @@ import Testing
             #expect(!miss.ok && miss.error == (mode == .guide ? Executor.guideRefusal : "open_not_found") && e.postedCount == 0)
         }
         #expect(opens.calls.count == 2)
+    }
+
+    @Test func quitFollowsTheMode() {
+        let opens = Opens()
+        let quits = Quits()
+        func ex(_ mode: InputMode, target: String? = nil) -> Executor {
+            let e = executor(mode, target: target, opens: opens)
+            e.runningPID = { _ in nil }
+            e.performQuit = { path in
+                quits.calls.append(path)
+                return nil
+            }
+            return e
+        }
+        // Dry-run resolves and reports, quits nothing.
+        var out = ex(.dryRun).execute(.quit(target: "Safari"), mapping: nil)
+        #expect(out.ok && out.via == "dry-run" && out.observed["quit"] == "app" && out.planned.isEmpty)
+        #expect(quits.calls.isEmpty)
+        // Background and drive quit the resolved app; a folder is not an app.
+        out = ex(.background).execute(.quit(target: "Safari"), mapping: nil)
+        #expect(out.ok && out.via == "workspace")
+        #expect(ex(.drive).execute(.quit(target: "downloads"), mapping: nil).error == "quit_not_found")
+        #expect(quits.calls == ["/Applications/Safari.app"])
+        // Not found / not running propagate; Guide refuses before any lookup.
+        for mode in InputMode.allCases {
+            let miss = ex(mode).execute(.quit(target: "Nonexistent"), mapping: nil)
+            #expect(!miss.ok && miss.error == (mode == .guide ? Executor.guideRefusal : "quit_not_found"))
+        }
+        let idle = ex(.drive)
+        idle.performQuit = { _ in "quit_not_running" }
+        #expect(idle.execute(.quit(target: "Safari"), mapping: nil).error == "quit_not_running")
+        // A session bound to one app quits only that app.
+        #expect(ex(.drive, target: "FixtureApp").execute(.quit(target: "Safari"), mapping: nil).error == "off_target_app")
+        #expect(ex(.drive, target: "FixtureApp").execute(.quit(target: "FixtureApp"), mapping: nil).ok)
+        // Quitting the app keys went to drops it as the input target.
+        let bg = ex(.background)
+        bg.runningPID = { $0 == "/Applications/Safari.app" ? 4242 : nil }
+        #expect(bg.execute(.open(target: "Safari"), mapping: nil).ok)
+        #expect(bg.lastPID == 4242)
+        bg.performQuit = { _ in "quit_still_running" }
+        let pending = bg.execute(.quit(target: "Safari"), mapping: nil)
+        #expect(!pending.ok && pending.error == "quit_still_running")
+        #expect(bg.lastPID == 4242 && pending.observed.isEmpty)
+        bg.performQuit = { [weak bg] _ in
+            bg?.runningPID = { _ in nil }
+            return nil
+        }
+        #expect(bg.execute(.quit(target: "Safari"), mapping: nil).ok)
+        #expect(bg.lastPID == nil)
     }
 
     /// Background mode stopped on step 1 with `no_target_app`: `open "Safari"`
@@ -282,4 +333,41 @@ import Testing
         let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
         #expect(UserInputTap.observe(.keyDown, key, time: 1)?.x == nil)
     }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RAFI_TEST_QUIT_FIXTURE"] == "1"))
+func quitFixtureAppChecksProcessExit() async throws {
+    let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build/FixtureApp.app")
+    let executor = Executor(mode: .background)
+    try #require(executor.runningPID(bundle.path) == nil)
+    for shouldForce in [false, true] {
+        let process = Process()
+        process.executableURL = bundle.appendingPathComponent("Contents/MacOS/FixtureApp")
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        for _ in 0..<100 {
+            if executor.runningPID(bundle.path) == process.processIdentifier { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let actual = NSRunningApplication(processIdentifier: process.processIdentifier)?.bundleURL?.path
+        try #require(executor.runningPID(bundle.path) == process.processIdentifier, "expected \(bundle.path), actual \(actual ?? "nil")")
+        try await Task.sleep(for: .milliseconds(500))
+        if shouldForce {
+            // Simulate an accepted quit that leaves the real test process running.
+            executor.performQuit = { path in Executor.terminateApp(path) { _ in true } }
+        }
+        let outcome = executor.execute(.quit(target: "FixtureApp"), mapping: nil)
+        #expect(outcome.ok, "Quit failed: \(outcome.error ?? "no detail")")
+        for _ in 0..<20 where process.isRunning { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!process.isRunning)
+    }
+
+    // Launch through the production NSWorkspace callback and verify its PID.
+    try #require(executor.runningPID(bundle.path) == nil)
+    let error = executor.performOpen(.app(path: bundle.path), false)
+    defer { _ = Executor.terminateApp(bundle.path) { $0.terminate() } }
+    #expect(error == nil)
+    let pid = try #require(executor.runningPID(bundle.path))
+    #expect(ProcessIdentity.of(pid) != nil)
 }

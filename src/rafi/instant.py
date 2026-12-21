@@ -1,6 +1,7 @@
-"""Instant commands: a small English grammar matched before any model call.
+"""Instant commands: a small English/Russian grammar matched before any model call.
 
-    open <app or folder>       -> open "<name>"
+    open <app or folder>       -> open "<name>"   (открой/открыть/запусти <приложение>)
+    close|quit <app>           -> quit "<name>"   (закрой/закрыть/заверши <приложение>)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
     scroll down a [full] page | page down | scroll up 2 pages | half a page
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
@@ -51,12 +52,23 @@ MAX_PAGES = 10
 _TASKY = re.compile(
     r"\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]", re.I
 )
+_TASKY_RU = re.compile(r"\b(и|а|потом|затем|чтобы|если|когда|нажми|кликни)\b|[,;:!?]", re.I)
+# App verbs: the name after the verb goes to the client as spoken; it resolves
+# filenames, bundle ids and localized names. A bare "close the window" names
+# no app and stays a model task (press cmd+w in the frontmost app).
+_OPEN_VERBS_RU = {"открой", "открыть", "открывай", "запусти", "запустить", "запускай"}
+_QUIT_VERBS = {"close", "quit"}
+_QUIT_VERBS_RU = {"закрой", "закрыть", "закрывай", "заверши", "завершить", "завершай"}
+_APP_VERBS = {"open"} | _OPEN_VERBS_RU | _QUIT_VERBS | _QUIT_VERBS_RU
+_APP_STOP_RU = {"окно", "окна", "вкладку", "вкладка", "это", "то", "его", "её", "поиск", "меню"}
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+rafi[,\s]+|rafi[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(
+    r"^(?:please\s+|hey\s+rafi[,\s]+|rafi[,\s]+|can you\s+|could you\s+|пожалуйста[,\s]+)+", re.I
+)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
-_PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
+_PLEASE_SUFFIX = re.compile(r"\s(?:please|пожалуйста)[.!]*$", re.I)
 _SCROLL = re.compile(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
@@ -165,9 +177,34 @@ class InstantError(ValueError):
     """A matched command that cannot run here; the message is for the user."""
 
 
+def _app_command(kind: str, rest: str, *, russian: bool) -> Intent | None:
+    """`open`/`quit` plus the spoken app name, or None (a model task)."""
+    if russian:
+        name = re.sub(r"^(приложение|программу|программа)\s+", "", rest, flags=re.I).strip()
+        name = re.sub(r"\s(приложение|программа)$", "", name, flags=re.I).strip()
+        tasky, stop = _TASKY_RU, _APP_STOP_RU
+    else:
+        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
+        name = re.sub(r"\sfolder$", "", name, flags=re.I).strip()
+        tasky = _TASKY
+        stop = {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+    if (
+        not name
+        or len(name) > MAX_OPEN_CHARS
+        or len(name.split()) > 4
+        or not _OPEN_NAME.match(name)
+        or _ARTICLE.match(name)
+        or tasky.search(name)
+        or name.lower() in stop
+    ):
+        return None
+    return Intent(kind, text=name)
+
+
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | quit | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -211,6 +248,15 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
+    # Local Whisper can emit the same sentence several times. Only collapse
+    # identical app commands. Preserve the original case and literal dictation.
+    words = request.split(maxsplit=1)
+    if words and words[0].lower() in _APP_VERBS:
+        parts = re.split(r"[.!?]+\s+", request.rstrip(" .!?"))
+        if len(parts) > 1 and all(part.casefold() == parts[0].casefold() for part in parts[1:]):
+            request = parts[0]
+        elif any(part.split(maxsplit=1)[0].lower() in _APP_VERBS for part in parts[1:] if part.strip()):
+            return None
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
@@ -275,21 +321,14 @@ def match(
             return None
         return Intent("type", text=body)
 
+    if rest and verb in _QUIT_VERBS:
+        return _app_command("quit", rest, russian=False)
+    if rest and verb in _QUIT_VERBS_RU:
+        return _app_command("quit", rest, russian=True)
+    if rest and verb in _OPEN_VERBS_RU:
+        return _app_command("open", rest, russian=True)
     if verb == "open" and rest:
-        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
-        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
-        name = re.sub(r"\sfolder$", "", name, flags=re.I).strip()
-        if (
-            not name
-            or len(name) > MAX_OPEN_CHARS
-            or len(name.split()) > 4
-            or not _OPEN_NAME.match(name)
-            or _ARTICLE.match(name)
-            or _TASKY.search(name)
-            or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
-        ):
-            return None
-        return Intent("open", text=name)
+        return _app_command("open", rest, russian=False)
 
     m = _SCROLL.match(low)
     if m:
@@ -397,12 +436,12 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["press " + "+".join(intent.keys)]
     if k == "type":
         return ["type " + quote(intent.text)]
-    if k == "open":
+    if k in ("open", "quit"):
         if error := link_error(intent.text):
             raise InstantError(error)
         if len(intent.text) > MAX_LINK_CHARS:
-            raise InstantError(f"open address exceeds {MAX_LINK_CHARS} characters")
-        return ["open " + quote(intent.text)]
+            raise InstantError(f"{k} address exceeds {MAX_LINK_CHARS} characters")
+        return [k + " " + quote(intent.text)]
     if k == "click":
         if pointer is None:
             raise InstantError(

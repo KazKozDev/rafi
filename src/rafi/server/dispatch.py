@@ -1,5 +1,6 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
@@ -177,15 +178,32 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
+        request = asyncio.ensure_future(
+            s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
+                countdown_s=60,
+            )
         )
+        # A steering correction (or a takeover) stops the turn: withdraw the
+        # ask instead of waiting out the pill. The client may still answer
+        # the stale confirm_id afterwards; its pending entry is gone by
+        # then, so the late reply resolves nothing.
+        interrupt = getattr(getattr(s, "planning", None), "interrupted", None)
+        if interrupt is None:
+            approved = await request
+        else:
+            wait = asyncio.ensure_future(interrupt.wait())
+            done, pending = await asyncio.wait({request, wait}, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            approved = request.result() if request in done else None
         await s.label("Working")
         return approved is True
 
@@ -354,12 +372,29 @@ class WireSink(Executor):
         )
         result = ExecResult(cmd, posted_t=s.clock.now(), posted_client_t=client_t)
         observed = reply.get("observed")
+        if (
+            cmd.verb in {"click", "double", "el_press"}
+            and s.mode in {"drive", "background"}
+            and isinstance(observed, dict)
+            and observed.get("verify") == "screen"
+        ):
+            # The client posted the event but could not verify the effect via AX.
+            # Use capture timestamps so frames from before the click cannot count.
+            changed = await s.ring.wait_change_after(result.posted_t, s.cfg.app_response_timeout_s, client_t=client_t)
+            result.screen_changed = changed is not None
+            if changed is None:
+                result.error = "click_unverified"
+                return result
         if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
             result.opened_kind = observed["open"]
         if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        if cmd.verb == "quit" and isinstance(observed, dict):
+            display = observed.get("quit_app")
+            if isinstance(display, str) and display.isprintable() and len(display) <= 256:
+                result.quit_app = display
         return result
 
 
@@ -375,6 +410,11 @@ RECOVERY_HINTS = {
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
     "in an app that is already open.",
+    "quit_failed": "macOS refused the quit request. Tell the user the app did not quit.",
+    "quit_still_running": "the app is still running after the quit attempt. Report that it did not close.",
+    "quit_not_found": "no app has that name on this computer. Use the exact app name (the client also "
+    "resolves localized names); only a running app can be quit.",
+    "quit_not_running": "that app is installed but not running, so there is nothing to quit. Tell the user.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
@@ -631,6 +671,7 @@ class SessionBrain(Brain):
             disp=c["dispatch"],
             app=c["app_response"],
             fb=c["feedback"],
+            **({"screen_changed": timing.extra["screen_changed"]} if "screen_changed" in timing.extra else {}),
         )
 
     async def report_updates(self):

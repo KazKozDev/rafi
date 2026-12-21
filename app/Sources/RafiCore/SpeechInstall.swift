@@ -4,6 +4,15 @@ extension LocalSpeechModel {
     /// The model onboarding suggests (local_speech.DEFAULT in the brain).
     public static let defaultID = "parakeet:v3"
     public var isDefault: Bool { id == Self.defaultID }
+
+    /// The model to suggest for a dictation language: the default Parakeet
+    /// for the European languages it covers, Whisper Small (99 languages)
+    /// for the rest. The user can still pick another under Advanced.
+    public static func recommended(language: String) -> LocalSpeechModel {
+        let wide = ["ar", "hi", "zh", "ja", "ko"]
+        if wide.contains(language.lowercased()) { return named("whisper:small") ?? all[0] }
+        return named(defaultID) ?? all[0]
+    }
 }
 
 /// The on-device speech model installer as a pure state machine: one model

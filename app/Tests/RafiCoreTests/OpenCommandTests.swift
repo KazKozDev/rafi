@@ -16,6 +16,17 @@ import Testing
         #expect(try EventPlanner.plan(c, mapping: nil, held: &held).isEmpty)  // no input events
     }
 
+    @Test func parsesQuit() throws {
+        #expect(CommandParser.parse("quit \"Safari\"")?.command == .quit(target: "Safari"))
+        #expect(CommandParser.parse("close \"Chrome\"")?.command == .quit(target: "Chrome"))  // alias
+        #expect(CommandParser.parse("quit \"\"")?.command == nil)
+        #expect(CommandParser.parse("quit https://example.com")?.command == nil)
+        let q = Command.quit(target: "Safari")
+        #expect(q.verb == "quit" && q.isMutating && !q.isGuideSafe && q.point == nil)
+        var held = HeldState()
+        #expect(try EventPlanner.plan(q, mapping: nil, held: &held).isEmpty)
+    }
+
     let home = "/Homes/me"
     let folders: Set<String> = ["/Homes/me", "/Homes/me/Downloads", "/Homes/me/Desktop", "/Homes/me/Projects", "/Applications"]
     let apps: [String: [String]] = [

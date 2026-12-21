@@ -96,3 +96,11 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!tasks.contains { $0.id == "stale" })
     #expect(tasks.contains { $0.title == "B" && $0.state == "active" })
 }
+
+@Test func clickHistoryShowsTheObservedResponse() {
+    var click = step("c1", "click 35 25")
+    click.recordClickResponse(false)
+    #expect(!click.ok && click.status == .failed && click.text.contains("no visible response"))
+    click.recordClickResponse(true)
+    #expect(click.ok && click.status == .done && click.text == "Clicked")
+}

@@ -142,11 +142,19 @@ class FakeGitHub:
                 outer.requests.append(("GET", self.path, dict(self.headers.items()), n))
                 if outer.delay:
                     time.sleep(outer.delay)
-                path = urlsplit(self.path).path
-                if path == f"/api/repos/{REPO}/releases":
+                # REPO is blank in local builds, so the client's paths carry
+                # a doubled slash (and http.server collapses a leading one):
+                # collapse every run of slashes on both sides before routing.
+                def norm(p):
+                    while "//" in p:
+                        p = p.replace("//", "/")
+                    return p
+
+                path = norm(urlsplit(self.path).path)
+                if path == norm(f"/api/repos/{REPO}/releases"):
                     f = outer.root / "releases.json"
                     return self._send(f.read_bytes() if f.exists() else b"[]", "application/json")
-                prefix = f"/{REPO}/releases/download/"
+                prefix = norm(f"/{REPO}/releases/download/")
                 if path.startswith(prefix):
                     tag, _, name = path[len(prefix) :].partition("/")
                     if name in outer.redirects:

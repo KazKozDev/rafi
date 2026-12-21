@@ -69,10 +69,20 @@ extension OnboardingView {
                     .font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
-                ForEach(Array(LocalSpeechModel.all.enumerated()), id: \.element.id) { i, m in
-                    if i > 0 { Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14) }
-                    speechRow(m)
+                // One recommended model for the chosen language; every other
+                // speech model lives under Advanced.
+                let recommended = LocalSpeechModel.recommended(language: state.voiceLanguage)
+                speechRow(recommended, recommended: true)
+                DisclosureGroup("Advanced — other speech models") {
+                    VStack(spacing: 0) {
+                        ForEach(LocalSpeechModel.all.filter { $0.id != recommended.id }) { m in
+                            Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
+                            speechRow(m)
+                        }
+                    }.padding(.top, 4)
                 }
+                .font(T.callout).foregroundStyle(OB.ink2)
+                .padding(.horizontal, 12).padding(.vertical, 6)
                 Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
                 cloudRow
             }
@@ -88,7 +98,7 @@ extension OnboardingView {
             : "Local dictation sends only the transcript to your model."
     }
 
-    func speechRow(_ m: LocalSpeechModel) -> some View {
+    func speechRow(_ m: LocalSpeechModel, recommended: Bool = false) -> some View {
         let s = speech.state(m.id)
         let inUse = state.speechModel == m.id && s == .ready
         return HStack(spacing: 12) {
@@ -99,7 +109,7 @@ extension OnboardingView {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(m.name).font(T.headline).foregroundStyle(OB.ink)
-                    Text(m.isDefault ? "Recommended · \(m.size)" : m.size).font(T.callout).foregroundStyle(OB.ink2)
+                    Text(recommended ? "Recommended · \(m.size)" : m.size).font(T.callout).foregroundStyle(OB.ink2)
                 }
                 if case .downloading(let p) = s {
                     HStack(spacing: 8) {

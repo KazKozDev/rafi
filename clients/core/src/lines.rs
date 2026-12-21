@@ -6,7 +6,7 @@
 //! drag X1 Y1 X2 Y2    scroll X Y DX DY                       type "text"
 //! press KEY[+KEY]     hold KEY | release KEY                 wait MS
 //! press #N            type #N "text"                         focus #N
-//! open "App or folder"
+//! open "App or folder"     quit "App" (close is an alias)
 //! inspect/say/done/note/task/point ...   (no input: acknowledged as noop)
 //! ```
 //!
@@ -84,6 +84,10 @@ pub enum Line {
     /// Open or bring forward an app, or open a folder, by name. Posts no input
     /// events, but it acts.
     Open {
+        target: String,
+    },
+    /// Quit a running app by name. Posts no input events, but it acts.
+    Quit {
         target: String,
     },
     /// say, done, note, task, inspect, point: nothing is posted.
@@ -235,6 +239,7 @@ fn canonical(verb: &str) -> &str {
         "sleep" => "wait",
         "finish" => "done",
         "write" => "type",
+        "close" => "quit",
         v => v,
     }
 }
@@ -334,6 +339,16 @@ pub fn parse(line: &str) -> Result<Line, String> {
                 return Err("open needs an app or folder name".into());
             }
             Line::Open { target }
+        }
+        "quit" => {
+            let target = unquote(quoted)?;
+            if target.trim().is_empty()
+                || target.chars().count() > MAX_OPEN_CHARS
+                || target.chars().any(char::is_control)
+            {
+                return Err("quit needs an app name".into());
+            }
+            Line::Quit { target }
         }
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
@@ -474,6 +489,16 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+        let quit = parse(r#"quit "Notepad""#).unwrap();
+        assert_eq!(
+            quit,
+            Line::Quit {
+                target: "Notepad".into()
+            }
+        );
+        assert_eq!(parse(r#"close "Notepad""#).unwrap(), quit); // alias
+        assert!(quit.posts_input(), "quit acts, so the mode gate applies");
+        assert!(parse(r#"quit """#).is_err());
     }
 
     #[test]

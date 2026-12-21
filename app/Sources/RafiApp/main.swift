@@ -366,6 +366,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let m = NSMenu()
         m.autoenablesItems = false
         m.appearance = NSAppearance(named: .darkAqua)
+        let live = NSMenuItem(title: state.live ? "Stop Live" : "Start Live", action: #selector(toggleLiveFromMenu), keyEquivalent: "")
+        live.target = self
+        live.toolTip = state.liveActionTitle
+        live.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
+        m.addItem(live)
+        let profiles = NSMenu()
+        profiles.autoenablesItems = false
+        for (i, option) in ModelProfile.primaryOptions.enumerated() {
+            let item = NSMenuItem(title: option.title, action: #selector(applyProfileFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = NSNumber(value: i)
+            item.state = state.modelProfile == option.profile ? .on : .off
+            profiles.addItem(item)
+        }
+        let profileItem = NSMenuItem(title: "Profile: \(state.modelProfile.liveTitle)", action: nil, keyEquivalent: "")
+        profileItem.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
+        profileItem.submenu = profiles
+        m.addItem(profileItem)
+        let voice = NSMenuItem(title: "Local Whisper", action: #selector(toggleLocalVoiceFromMenu), keyEquivalent: "")
+        voice.target = self
+        voice.state = state.voiceLocal ? .on : .off
+        voice.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)
+        m.addItem(voice)
+        m.addItem(.separator())
         let history = m.addItem(withTitle: "History", action: #selector(openHistoryWindow), keyEquivalent: "")
         history.target = self
         history.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
@@ -376,6 +400,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         m.addItem(.separator())
         m.addItem(withTitle: "Quit Rafi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         return m
+    }
+
+    @objc func toggleLiveFromMenu() { state.setLive(!state.live) }
+
+    @objc func toggleLocalVoiceFromMenu() { state.setVoiceLocal(!state.voiceLocal) }
+
+    @objc func applyProfileFromMenu(_ sender: NSMenuItem) {
+        guard let n = sender.representedObject as? NSNumber,
+              ModelProfile.primaryOptions.indices.contains(n.intValue)
+        else { return }
+        state.applyProfile(ModelProfile.primaryOptions[n.intValue].profile)
     }
 
     @objc func openHistoryWindow() { show("history") }

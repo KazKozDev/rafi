@@ -20,7 +20,7 @@ use crate::links::link_error;
 
 pub const VERBS: &[&str] = &[
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait", "inspect", "say", "done",
-    "task", "note", "point", "focus", "open", "ink", "copy",
+    "task", "note", "point", "focus", "open", "quit", "ink", "copy",
 ];
 pub const VERB_ALIASES: &[(&str, &str)] = &[
     ("doubleclick", "double"),
@@ -36,11 +36,12 @@ pub const VERB_ALIASES: &[(&str, &str)] = &[
     ("sleep", "wait"),
     ("finish", "done"),
     ("write", "type"),
+    ("close", "quit"),
 ];
 pub const ELEMENT_VERBS: &[&str] = &["el_press", "el_type", "el_focus"];
 pub const POINTER: &[&str] = &["move", "click", "double", "drag", "scroll", "inspect"];
 pub const RECT_VERBS: &[&str] = &["inspect", "highlight", "copy"];
-pub const STRING_VERBS: &[&str] = &["type", "say", "done", "note", "point", "open"];
+pub const STRING_VERBS: &[&str] = &["type", "say", "done", "note", "point", "open", "quit"];
 pub const MAX_WAIT_MS: i64 = 10_000;
 pub const MIN_COPY_PX: i64 = 8;
 pub const MAX_TYPE_CHARS: usize = 2_000;
@@ -201,6 +202,28 @@ pub fn quote(text: &str) -> String {
         .replace('\n', "\\n")
         .replace('\t', "\\t");
     format!("\"{s}\"")
+}
+
+/// `^[A-Za-z][A-Za-z0-9+.-]*:` or a `://` anywhere: a link, not an app name
+/// (the Python parser's quit check).
+fn has_scheme(s: &str) -> bool {
+    if s.contains("://") {
+        return true;
+    }
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    for c in chars {
+        if c == ':' {
+            return true;
+        }
+        if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')) {
+            return false;
+        }
+    }
+    false
 }
 
 fn quoted(s: &str) -> bool {
@@ -558,6 +581,14 @@ pub fn parse_line(
             }
             if let Some(error) = link_error(&t) {
                 return bad(error.to_string());
+            }
+        }
+        if verb == "quit" {
+            if !(!strip(&t).is_empty() && len(&t) <= MAX_OPEN_CHARS && is_printable(&t)) {
+                return bad(format!("quit needs an app name (1-{MAX_OPEN_CHARS} printable chars)"));
+            }
+            if has_scheme(strip(&t)) {
+                return bad("quit needs an app name, not a link".into());
             }
         }
         return Some(Parsed::Command(Command::new(&verb, args! {"text" => t}, raw, index)));

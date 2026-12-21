@@ -78,6 +78,20 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("open the Downloads folder", "open", dict(text="Downloads")),
         ("open System Settings", "open", dict(text="System Settings")),
         ("open ~/Projects", "open", dict(text="~/Projects")),
+        # Russian and English app verbs, any app: the name goes to the client
+        # as spoken (it resolves filenames, bundle ids and localized names).
+        ("открой Safari", "open", dict(text="Safari")),
+        ("открой Chrome", "open", dict(text="Chrome")),
+        ("открой Заметки", "open", dict(text="Заметки")),
+        ("открыть Telegram", "open", dict(text="Telegram")),
+        ("запусти Finder", "open", dict(text="Finder")),
+        ("пожалуйста, открой Safari", "open", dict(text="Safari")),
+        ("открой Safari, пожалуйста.", "open", dict(text="Safari")),
+        ("close Safari", "quit", dict(text="Safari")),
+        ("quit Chrome", "quit", dict(text="Chrome")),
+        ("закрой Chrome", "quit", dict(text="Chrome")),
+        ("закрыть Сафари", "quit", dict(text="Сафари")),
+        ("заверши Telegram", "quit", dict(text="Telegram")),
     ],
 )
 def test_grammar_matches(text, kind, extra):
@@ -105,6 +119,13 @@ def test_grammar_matches(text, kind, extra):
         "   ",
         "type",
         "open",
+        "открой",
+        "закрой",
+        "закрой окно",  # no app named: closing a window goes to the model
+        "close the window",
+        "close it",
+        "открой Chrome и нажми кнопку",  # a task for the model, not one instant step
+        "закрой Chrome и открой Safari",
     ],
 )
 def test_everything_else_goes_to_the_model(text):
@@ -609,3 +630,73 @@ def test_open_refusals_stay_instant_and_never_call_planner(
 
     asyncio.run(run())
     assert net.calls == []
+
+
+@pytest.mark.parametrize("mode", ["drive", "background"])
+def test_quit_without_confirmations_reaches_client_immediately(monkeypatch, mode):
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client(mode, decider="fake", confirmations=False) as (ws, s):
+            await send(ws, "input.text.append", text="закрой Safari")
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            assert command["line"] == 'quit "Safari"'
+            await ack(ws, command)
+            await asyncio.wait_for(s.job, 3)
+            assert not s.stopped
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["drive", "background"])
+@pytest.mark.parametrize("response", ["changed", "unchanged", "missing"])
+def test_click_verification_uses_a_post_action_frame(monkeypatch, mode, response):
+    as_brain_host(monkeypatch, "macos")
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client(mode, decider="fake", confirmations=False) as (ws, s):
+            s.cfg.app_response_timeout_s = 0.35
+            await send(ws, "input.text.append", text="click", pointer=dict(x=110, y=60))
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            result = dict(cmd_id=cmd["cmd_id"], at=1, ok=True, observed={"verify": "screen"})
+            await send(ws, "computer.command.results", results=[result])
+            if response != "missing":
+                await page_moved(ws, s, "gray" if response == "changed" else "white")
+            clock = await until(ws, "clock.report", cmd_id=cmd["cmd_id"])
+            assert clock["screen_changed"] is (response == "changed")
+            if response == "changed":
+                await until(ws, "task.updated", title="click", state="done")
+            else:
+                error = await until(ws, "error", code="instant")
+                assert "no visible response" in error["message"]
+            await asyncio.wait_for(s.job, 2)
+            assert bool(s.stopped) == (response != "changed")
+            assert len(s.acted) == 1
+
+    asyncio.run(run())
+
+
+def test_repeated_app_command_preserves_target_and_separates_distinct_requests():
+    assert instant.match("Закрой Safari. Закрой Safari.") == instant.Intent("quit", text="Safari")
+    assert instant.match("Закрой Сафари! закрой сафари. Закрой Сафари.") == instant.Intent("quit", text="Сафари")
+    assert instant.match("Закрой Safari. Закрой Chrome.") is None
+    assert instant.match("Открой Safari. Закрой Safari.") is None
+    assert instant.match('type "Hello. Hello."') == instant.Intent("type", text="Hello. Hello.")
+
+
+def test_whisper_repeated_quit_reaches_the_client_once(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client("drive", stt="fake:Закрой Safari. Закрой Safari.", decider="fake", confirmations=False) as (ws, s):
+            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)
+            await send(ws, "input.audio.end")
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            assert command["line"] == 'quit "Safari"'
+            await ack(ws, command)
+            await until(ws, "task.updated", state="done")
+            assert len(s.acted) == 1
+
+    asyncio.run(run())

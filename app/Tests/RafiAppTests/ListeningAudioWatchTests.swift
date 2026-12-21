@@ -347,3 +347,18 @@ private func runOverlayErrorReset(_ state: AppState) {
     #expect(state.overlay.model.state == .waiting && state.overlay.model.confirm != nil)
     state.endLive(notify: false)
 }
+
+@MainActor @Test func qwenLiveStartsFromMicButtonAndEndsWithSession() {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    state.liveProvider = LiveProviders.qwenOmni
+    state.brainReportsVoiceLocal = true
+    state.consent = Disclosure.Consent(accepted: Set(state.recipients(includeLive: false)))
+    state.setLive(true)
+    #expect(state.wantsLive && !state.qwenAudio && mic.starts == 0)
+    #expect(state.shownRecipients.contains("Alibaba Cloud"))
+    state.acceptDisclosure()
+    #expect(state.live && state.qwenAudio && mic.starts == 1)
+    state.setLive(false)
+    #expect(!state.live && !state.qwenAudio && state.voiceStaysLocal)
+}

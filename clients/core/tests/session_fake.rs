@@ -827,6 +827,20 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
 }
 
 #[test]
+fn quit_is_planned_in_dry_run_and_never_leaves_the_target() {
+    let quit = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("quit \"{name}\""), "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, quit("Notepad", "dry-run"));
+    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["quit"]}));
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    let r = command(&mut brain, &mut c, quit("Notepad", "background"));
+    assert_eq!(r[0]["error"], json!("off_target_app"));
+    let r = command(&mut brain, &mut c, quit("fixtureapp.exe", "background"));
+    assert_eq!(r[0]["error"], json!("bad_command: this client cannot quit apps yet"));
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
 fn client_state_never_names_another_app() {
     let (mut c, mut brain, _) = session(Mode::DryRun, true);
     let other = TargetBinding { pid: 7, start_time: 7 };

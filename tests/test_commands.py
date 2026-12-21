@@ -56,6 +56,15 @@ def test_lenient_forms():
     assert cmd("doubleclick 3 4").verb == "double"
 
 
+def test_quit_app_by_name():
+    assert cmd('quit "Safari"').verb == "quit"
+    assert cmd('quit "Safari"').args == {"text": "Safari"}
+    assert cmd('close "Chrome"').verb == "quit"  # alias, like write -> type
+    assert isinstance(parse_line('quit ""'), Rejected)
+    assert isinstance(parse_line("quit https://example.com"), Rejected)
+    assert parse_line("Quit the app and save everything") is None  # prose
+
+
 def test_prose_is_ignored():
     assert parse_line("I will open the browser now.") is None
     assert parse_line("Move the mouse to the search box") is None

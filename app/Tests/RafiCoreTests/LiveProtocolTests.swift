@@ -49,6 +49,11 @@ import Testing
         let omni = LiveProviders.qwenOmni
         #expect(LiveProviders.forApp(omni) == "qwen:qwen3.8-omni-flash-realtime")
         #expect(!LiveProviders.usesLocalSTT(omni))
+        // One model, two names: the chat id and every vendor spelling
+        // normalize to the canonical realtime spec, never to the default.
+        #expect(LiveProviders.forApp("qwen:qwen3.8-omni-flash") == omni)
+        #expect(LiveProviders.forApp("qwen-omni:qwen3.8-omni-flash-realtime") == omni)
+        #expect(LiveProviders.forApp("dashscope:qwen3.8-omni-flash") == omni)
         #expect(BrainLaunch.brainKeyAccounts(provider: "Local", liveProvider: omni).contains("DASHSCOPE_API_KEY"))
         #expect(Disclosure.recipients(provider: "Local", liveProvider: omni, openAIKey: false).contains("Alibaba Cloud"))
         #expect(LiveProviders.forApp("dashscope:x") == LiveProviders.appDefault)
@@ -58,8 +63,9 @@ import Testing
         #expect(LiveProviders.forApp("gemini-live:gemini-4-live") == "gemini-live:gemini-4-live")
     }
 
-    @Test func defaultIsGeminiLive1AndDuplexIsAChoice() {
-        #expect(LiveProviders.appDefault == "gemini-live:gemini-live-1")
+    @Test func defaultIsTheNativeDuplex() {
+        #expect(LiveProviders.appDefault == "gemini-duplex:gemini-live-duplex-1")
+        #expect(!LiveProviders.usesLocalSTT(LiveProviders.appDefault))
         #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
         // The full-duplex model goes to Google like the other Gemini Live models.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-duplex:gemini-live-duplex-1", openAIKey: false)

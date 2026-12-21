@@ -477,73 +477,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
-name = "rafi-client-core"
-version = "0.3.0"
-dependencies = [
- "rafi-protocol",
- "getrandom",
- "serde",
- "serde_json",
- "tungstenite",
-]
-
-[[package]]
-name = "rafi-gate"
-version = "0.3.0"
-dependencies = [
- "fancy-regex",
- "rafi-lines",
- "rafi-pycompat",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rafi-lines"
-version = "0.3.0"
-dependencies = [
- "rafi-pycompat",
- "serde_json",
-]
-
-[[package]]
-name = "rafi-linux"
-version = "0.3.0"
-dependencies = [
- "rafi-client-core",
- "jpeg-encoder",
- "pipewire",
- "serde",
- "serde_json",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "rafi-protocol"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rafi-pycompat"
-version = "0.3.0"
-dependencies = [
- "fancy-regex",
-]
-
-[[package]]
-name = "rafi-windows"
-version = "0.3.0"
-dependencies = [
- "rafi-client-core",
- "windows",
-]
-
-[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -932,6 +865,73 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rafi-client-core"
+version = "0.3.0"
+dependencies = [
+ "getrandom",
+ "rafi-protocol",
+ "serde",
+ "serde_json",
+ "tungstenite",
+]
+
+[[package]]
+name = "rafi-gate"
+version = "0.3.0"
+dependencies = [
+ "fancy-regex",
+ "rafi-lines",
+ "rafi-pycompat",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rafi-lines"
+version = "0.3.0"
+dependencies = [
+ "rafi-pycompat",
+ "serde_json",
+]
+
+[[package]]
+name = "rafi-linux"
+version = "0.3.0"
+dependencies = [
+ "jpeg-encoder",
+ "pipewire",
+ "rafi-client-core",
+ "serde",
+ "serde_json",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "rafi-protocol"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rafi-pycompat"
+version = "0.3.0"
+dependencies = [
+ "fancy-regex",
+]
+
+[[package]]
+name = "rafi-windows"
+version = "0.3.0"
+dependencies = [
+ "rafi-client-core",
+ "windows",
+]
 
 [[package]]
 name = "rand"

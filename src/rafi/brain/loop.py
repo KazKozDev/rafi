@@ -475,6 +475,7 @@ class Brain:
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
+        self._run_active = False  # a run() is in flight: later finals steer it
         # A terminal confirmation is open, and when the last one opened and
         # closed (time.monotonic): see ANSWER_KEY and _answers_prompt.
         self._answering = False
@@ -570,14 +571,32 @@ class Brain:
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
-    def add_utterance(self, text: str) -> None:
-        """Final transcript. If the task started from a partial, upgrade it."""
+    def steer(self, text: str) -> None:
+        """User correction while a task runs (mid-turn steering, as in Live):
+        the current turn stops at its next check and the correction reaches
+        the planner as feedback on the next turn. Steps already done stay
+        done; the task itself is not restarted."""
         self.transcript.append(text)
+        self.feedback.append(
+            f"User correction while you work: {text!r}. Adjust course from the "
+            "current screen; steps already done stay done."
+        )
+        self.interrupt("steering")
+
+    def add_utterance(self, text: str) -> None:
+        """Final transcript. If the task started from a partial, upgrade it;
+        a later final during a run is a correction: steer the run with it."""
         if self.task_from_partial and getattr(self, "task", None):
+            self.transcript.append(text)
             self.task_from_partial = False
             if text.strip() != self.task.strip():
                 self.feedback.append(f"The user finished speaking; full request: {text!r}")
                 self.task = text
+            return
+        if self._run_active:
+            self.steer(text)
+            return
+        self.transcript.append(text)
 
     def _cursor_px(self, frame: Frame) -> tuple[int, int] | None:
         if not self.cursor or frame.display is None:
@@ -1492,6 +1511,8 @@ class Brain:
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._seq_at_mutation = seq0
                 self._last_posted_client_t = res.posted_client_t
+        if res.screen_changed is not None:
+            timing.extra["screen_changed"] = res.screen_changed
         status = "ok" if res.error is None else f"error: {res.error}"
         if self.cfg.dry_run and res.events:
             status = "ok, simulated"
@@ -1513,6 +1534,16 @@ class Brain:
                 # model opened the app again and again ("switch to safari"
                 # repeated for 23 s, public benchmark).
                 self.feedback.append(BACKGROUND_OPENED.format(line=cmd.as_written))
+        if cmd.verb == "quit" and res.error is None:
+            quit_name = (res.quit_app or cmd.args.get("text", "")).strip()
+            # The app input went to is gone: the next keys must not be
+            # checked against it as if it were still in front.
+            if (
+                self._opened
+                and quit_name
+                and (self._opened.strip().lower().removesuffix(".app") == quit_name.lower().removesuffix(".app"))
+            ):
+                self._opened = None
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)
@@ -1604,7 +1635,9 @@ class Brain:
     def _report(self, cmd: Command, events: list[OSEvent], verdict: Verdict, timing: ActionTiming) -> None:
         gate = verdict.action
         if verdict.risk is not None:
-            gate += f" risk={verdict.risk:.2f} ({verdict.backend}, {verdict.decision_ms:.0f} ms)"
+            gate += f" risk={verdict.risk:.2f}"
+            if verdict.decision_ms is not None:
+                gate += f" ({verdict.backend}, {verdict.decision_ms:.0f} ms)"
         if verdict.fast or verdict.action == "confirm":
             gate += f" [{verdict.reason}]"
         evs = " ".join(e.describe() for e in events if e.kind != "sleep")
@@ -2329,6 +2362,7 @@ class Brain:
         """Run a task. Held keys and buttons are released however it ends,
         including a cancel (user stop, session closed) or an unexpected error.
         A run that acts holds the acting lock (safety/acting.py) throughout."""
+        self._run_active = True
         with self.acting():
             try:
                 return await self._run(task)
@@ -2341,6 +2375,8 @@ class Brain:
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
                 raise
+            finally:
+                self._run_active = False
 
     def acting(self):
         """The acting lock when this brain posts real input (not Dry-run or

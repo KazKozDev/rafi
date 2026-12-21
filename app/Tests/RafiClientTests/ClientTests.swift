@@ -1123,15 +1123,15 @@ import Testing
         #expect(secureOut?.observed["value"] == nil)
         #expect(secureSets == 1)
 
-        // Genuine AX no-op still returns nil so pid-events fallback remains available.
+        // An accepted write may land late. Do not submit it a second time.
         var noopSets = 0
         let noopField = Executor.AXTextField(
             readValue: { "" },
             isSettable: { $0 == kAXSelectedTextAttribute || $0 == kAXValueAttribute },
             set: { _, _ in noopSets += 1; return true }
         )
-        #expect(ex.axType("hello", field: noopField, planned: []) == nil)
-        #expect(noopSets == 2)
+        #expect(ex.axType("hello", field: noopField, planned: [])?.error == "type_unverified")
+        #expect(noopSets == 1)
     }
 
     @Test func axTypeRequiresCountIncreaseWhenAppendingDuplicateTextViaAXValue() {
@@ -1146,7 +1146,7 @@ import Testing
             isSettable: { $0 == kAXValueAttribute },
             set: { _, _ in changed = true; return true }
         )
-        #expect(ex.axType("hello", field: field, planned: []) == nil)
+        #expect(ex.axType("hello", field: field, planned: [])?.error == "type_unverified")
 
         // When it truly appends a second "hello", accept it.
         var appended = false

@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case models = "Models"
-        case connection = "Connection"
+        case connection = "Keys"
         case voice = "Voice"
         case controls = "Controls"
         case system = "System"
@@ -30,8 +30,6 @@ struct SettingsView: View {
     @ViewState var keyAccount = "DASHSCOPE_API_KEY"
     @ViewState var microphoneList: [AudioInputDevice] = []
     @ViewState var launchAtLogin = false
-    @ViewState var showAdvancedBrain = false
-    @ViewState var showVisualOptions = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -102,15 +100,13 @@ struct SettingsView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Menu {
-                    ForEach(ModelProfile.options) { option in
-                        Button {
-                            state.applyProfile(option.profile)
-                        } label: {
-                            if selected == option.profile {
-                                Label(option.title, systemImage: "checkmark")
-                            } else {
-                                Text(option.title)
-                            }
+                    ForEach(ModelProfile.primaryOptions) { option in
+                        profileButton(option, selected: selected)
+                    }
+                    Divider()
+                    Menu("Advanced profiles") {
+                        ForEach(ModelProfile.advancedOptions) { option in
+                            profileButton(option, selected: selected)
                         }
                     }
                     Divider()
@@ -140,19 +136,16 @@ struct SettingsView: View {
                         Spacer()
                         Text(selected.liveTitle).foregroundStyle(P.ink2)
                     }
-                    if selected.live == LiveProviders.qwenOmni {
-                        Toggle("Share voice and screen with Alibaba Cloud", isOn: $state.allowQwenAudio)
-                        Text("Live only · Permission resets on restart or model change.").font(T.caption).foregroundStyle(P.ink2)
-                    } else if LiveProviders.usesLocalSTT(selected.live) {
+                    if LiveProviders.usesLocalSTT(selected.live) {
                         Toggle("Open apps and scroll while I speak", isOn: $state.earlyNavigation)
                             .disabled(state.live)
-                    } else {
+                    } else if selected.live != LiveProviders.qwenOmni {
                         Text(state.voiceKeptLocal ? "Turn off local speech in Voice to use Live." : "Live shares your voice and screen.")
                             .foregroundStyle(state.voiceKeptLocal ? Color.orange : P.ink2)
                     }
                     if let account = missingAccount {
                         Button("Add \(account.name) key") {
-                            if let key = account.keyAccount { keyAccount = key }
+                            if let key = account.keyAccount { selectKey(key) }
                             pane = .connection
                         }.buttonStyle(SecondaryButton())
                     }
@@ -176,6 +169,18 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder private func profileButton(_ option: ModelProfile.Option, selected: ModelProfile) -> some View {
+        Button {
+            state.applyProfile(option.profile)
+        } label: {
+            if selected == option.profile {
+                Label(option.title, systemImage: "checkmark")
+            } else {
+                Text(option.title)
+            }
+        }
+    }
+
     private var missingAccount: BrainLaunch.Provider? {
         let command = BrainLaunch.provider(named: state.provider)
         let live = ModelProfile.options.first { $0.profile.live == state.liveProvider }
@@ -186,7 +191,7 @@ struct SettingsView: View {
 
     private var separateModels: some View {
         VStack(spacing: 12) {
-            Picker("Commands", selection: Binding(get: { editProvider.isEmpty ? state.provider : editProvider }, set: { name in
+            Picker("Commands model", selection: Binding(get: { editProvider.isEmpty ? state.provider : editProvider }, set: { name in
                 editProvider = name
                 editModel = ModelChoice.preselectedModel(provider: name)
             })) {
@@ -194,23 +199,30 @@ struct SettingsView: View {
             }
             TextField("Model ID", text: $editModel)
             HStack {
-                TextField("Live ID", text: $editLive)
-                Menu("Live") {
-                    ForEach(ModelProfile.options) { option in
-                        Button(option.profile.liveTitle) {
-                            editLive = option.profile.live
+                Menu("Live model") {
+                    ForEach(ModelProfile.liveChoices, id: \.live) { choice in
+                        Button {
+                            editLive = choice.live
+                        } label: {
+                            if editLive == choice.live {
+                                Label(choice.title, systemImage: "checkmark")
+                            } else {
+                                Text(choice.title)
+                            }
                         }
                     }
                 }.fixedSize()
+                TextField("Live model ID", text: $editLive)
             }
             let model = editModel.trimmingCharacters(in: .whitespacesAndNewlines)
             let live = editLive.trimmingCharacters(in: .whitespacesAndNewlines)
-            let valid = LiveProviders.forApp(live) == live && live.contains(":") && !live.hasSuffix(":")
+            let normalizedLive = LiveProviders.forApp(live)
+            let valid = (normalizedLive == live || normalizedLive == LiveProviders.qwenOmni) && live.contains(":") && !live.hasSuffix(":")
             HStack {
                 if !valid { Text("Choose a supported Live model.").foregroundStyle(.orange) }
                 Spacer()
                 Button("Apply") {
-                    state.applyProfile(.init(provider: editProvider, model: model, live: live))
+                    state.applyProfile(.init(provider: editProvider, model: model, live: normalizedLive))
                 }.buttonStyle(PrimaryButton())
                     .disabled(!valid || editProvider.isEmpty || model.isEmpty || (editProvider == state.provider && model == state.model && live == state.liveProvider))
             }
@@ -222,15 +234,34 @@ struct SettingsView: View {
             }
     }
 
+    /// Picks the key being edited and clears any half-typed draft for the
+    /// previous one, so a paste can never land on the wrong account.
+    private func selectKey(_ account: String, replacing: Bool = false) {
+        keyAccount = account
+        keyDraft = KeychainDraft()
+        if replacing { keyDraft.beginReplacement() }
+    }
+
     var connectionPane: some View {
         Form {
             Section(header: FormHeader("API keys")) {
-                Picker("Key", selection: $keyAccount) {
-                    ForEach(BrainLaunch.providers, id: \.name) { provider in
-                        if let account = provider.keyAccount { Text(provider.name).tag(account) }
+                // No provider picker to choose a model from: this tab only
+                // stores keys. Each row says whether its key is saved; Add
+                // or Replace opens the field for that row's account below.
+                // Which provider the app uses is decided in Models.
+                ForEach(BrainLaunch.providers.filter { $0.keyAccount != nil }, id: \.name) { provider in
+                    let account = provider.keyAccount ?? ""
+                    let saved = KeychainStore.has(account: account)
+                    HStack {
+                        Text(provider.name)
+                        Spacer()
+                        Text(saved ? "Saved" : "Not saved")
+                            .foregroundStyle(saved ? P.landed : P.ink3).font(T.caption)
+                        if account != keyAccount {
+                            Button(saved ? "Replace" : "Add") { selectKey(account, replacing: saved) }
+                        }
                     }
                 }
-                .onChange(of: keyAccount) { _, _ in keyDraft = KeychainDraft() }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
                     LabeledContent("Status") {
                         HStack(spacing: 10) {
@@ -250,17 +281,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
-                DisclosureGroup("Advanced connection", isExpanded: $showAdvancedBrain) {
-                    LabeledContent("Server URL") {
-                        HStack(spacing: 8) {
-                            TextField("", text: $state.brainURL).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 210)
-                            if case .unreachable = state.status { Button("Retry") { state.connect() } }
-                        }
-                    }
-                    Toggle("Start server automatically", isOn: $state.autoStartBrain)
-                }
-            }
+            // The brain server itself lives in System: this tab is keys only.
         }
     }
 
@@ -283,6 +304,8 @@ struct SettingsView: View {
                 Toggle("Local Whisper", isOn: Binding(get: { state.voiceLocal }, set: { state.setVoiceLocal($0) }))
             }
 
+            SpeechRecognitionSection(state: state)
+
             Section(header: FormHeader("Spoken Replies")) {
                 Toggle("Speak replies aloud", isOn: $state.voiceOn)
             }
@@ -294,7 +317,7 @@ struct SettingsView: View {
 
     var controlsPane: some View {
         Form {
-            Section(header: FormHeader("Mode & Safety")) {
+            Section(header: FormHeader("How Rafi acts")) {
                 LabeledContent("Input mode") {
                     ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 376)
                 }
@@ -360,17 +383,25 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
-                DisclosureGroup("Visual & Startup", isExpanded: $showVisualOptions) {
-                    Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
-                        state.loginItem.set(on)
-                        launchAtLogin = state.loginItem.isOn
-                    }))
-                    Toggle("Show Rafi cursor", isOn: $state.showBuddy)
-                    Toggle("Follow cursor when idle", isOn: $state.followCursor)
-                    Toggle("Show drawings", isOn: $state.drawingOn)
-                    Button("Clear memory") { state.clearMemory() }
+            Section(header: FormHeader("Brain server")) {
+                LabeledContent("Server URL") {
+                    HStack(spacing: 8) {
+                        TextField("", text: $state.brainURL).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 210)
+                        if case .unreachable = state.status { Button("Retry") { state.connect() } }
+                    }
                 }
+                Toggle("Start server automatically", isOn: $state.autoStartBrain)
+            }
+
+            Section(header: FormHeader("App")) {
+                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+                    state.loginItem.set(on)
+                    launchAtLogin = state.loginItem.isOn
+                }))
+                Toggle("Show Rafi cursor", isOn: $state.showBuddy)
+                Toggle("Follow cursor when idle", isOn: $state.followCursor)
+                Toggle("Show drawings", isOn: $state.drawingOn)
+                Button("Clear memory") { state.clearMemory() }
             }
         }
         .onAppear { launchAtLogin = state.loginItem.isOn }

@@ -41,6 +41,9 @@ Tools:
 - act(lines): run Rafi command lines in order, one per item:
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
+    open "AppName"     quit "AppName"      (open or quit an app by name, in any language the user speaks; never Spotlight or cmd+q for that)
+  Wait for the action result before saying it succeeded. If verification fails, do not repeat a click or text entry. Inspect the result or report uncertainty.
+  To close an app, call act with quit "AppName". Wait for its successful result before saying it closed. If it failed, report the failure. The Mac client handles forced exit.
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Rafi locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
@@ -66,7 +69,7 @@ HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 TOOLS = [
     ToolSpec(
         "act",
-        'Run Rafi command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
+        'Run Rafi command lines in order (click @"target", type "text", press KEY, scroll, wait, open "AppName", quit "AppName"). Use @"description" or a find ref instead of coordinates.',
         {
             "type": "object",
             "properties": {
@@ -176,7 +179,7 @@ def diff_box(
     return frac, full
 
 
-QUEUED_AFTER_DENY = "skipped: an earlier action was denied, so this one did not run"
+QUEUED_AFTER_DENY = "skipped: an earlier action was denied or unverified, so this one did not run"
 
 # Outcome words that mean the line did not run. They also appear inside text
 # the user asked to type, so only the outcome is inspected, never the command.
@@ -362,11 +365,20 @@ class LiveAgent:
         return cancelled
 
     def feed_audio(self, pcm: bytes) -> None:
-        """Client mic PCM16 24 kHz. Never blocks the receive loop."""
+        """Client mic PCM16 24 kHz. Never blocks the receive loop. A full
+        queue drops the oldest chunk, not the newest: realtime audio must
+        stay current, however far behind a slow backend has fallen."""
         try:
             self.audio_q.put_nowait(pcm)
         except asyncio.QueueFull:
-            pass
+            try:
+                self.audio_q.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            try:
+                self.audio_q.put_nowait(pcm)
+            except asyncio.QueueFull:
+                pass
 
     # ------------------------------------------------------------------- pumps
     async def _audio(self) -> None:
@@ -728,7 +740,9 @@ class LiveAgent:
                     done.append(status)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
-                        if act_denied(status):
+                        # A queued click or Return may depend on an unverified
+                        # field edit. Invalidate those queued calls as well.
+                        if act_denied(status) or "_unverified" in (_trailing_group(status) or ""):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
         return {"ok": True, "done": done}

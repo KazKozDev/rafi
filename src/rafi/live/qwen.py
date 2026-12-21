@@ -80,6 +80,10 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
 
 
 def create(model: str, config, **kw) -> QwenOmniBackend:
+    # One Omni model, two names: the realtime websocket is addressed by the
+    # `-realtime` id even when the spec named the chat id.
+    if model == "qwen3.8-omni-flash":
+        model = "qwen3.8-omni-flash-realtime"
     configured = config.base_url("dashscope") or ""
     # DashScope's default base_url is compatible-mode/v1 (HTTP chat completions);
     # realtime WebSocket lives on api-ws/v1 unless explicitly overridden.

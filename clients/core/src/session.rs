@@ -544,6 +544,9 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
+        if let Line::Quit { target } = &line {
+            return self.quit(target);
+        }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
             .frames
@@ -643,6 +646,22 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
         Err("bad_command: this client cannot open apps or folders yet".into())
+    }
+
+    /// `quit "name"`: no input events. A session with a target app quits only
+    /// that app, like `open`. Dry-run plans it; acting says the client cannot
+    /// quit apps yet, as `open` does for launching them.
+    fn quit(&self, name: &str) -> Result<Value, String> {
+        let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
+        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
+            && app(name) != app(target)
+        {
+            return Err("off_target_app".into());
+        }
+        if self.cfg.mode == Mode::DryRun {
+            return Ok(json!({ "via": "dry-run", "planned": ["quit"] }));
+        }
+        Err("bad_command: this client cannot quit apps yet".into())
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {

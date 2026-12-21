@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 
 from rafi.config import Config
-from rafi.live import DEFAULT_LIVE, FALLBACKS, TOOLS, fallbacks, make_backend
+from rafi.live import DEFAULT_LIVE, FALLBACKS, TOOLS, fallbacks, make_backend, uses_local_stt_pipeline
 from rafi.live import interactions as ia
 from rafi.live.fake import FakeLiveBackend
 from rafi.providers.base import ProviderError
@@ -83,9 +83,10 @@ def pcm(n, value=1000):
     return array.array("h", [value] * n).tobytes()
 
 
-def test_default_live_model_is_gemini_live_1():
-    assert DEFAULT_LIVE == "gemini-live:gemini-live-1"
-    assert Config().live_provider == "gemini-live:gemini-live-1"
+def test_default_live_model_is_the_native_duplex():
+    assert DEFAULT_LIVE == "gemini-duplex:gemini-live-duplex-1"
+    assert Config().live_provider == "gemini-duplex:gemini-live-duplex-1"
+    assert not uses_local_stt_pipeline(DEFAULT_LIVE)
 
 
 def test_fallbacks_stay_with_the_same_company():

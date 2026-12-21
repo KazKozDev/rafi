@@ -15,6 +15,9 @@ public enum KeychainWrite {
 /// When `RAFI_KEYCHAIN_SERVICE` is set (unit tests), uses Keychain as before.
 public enum KeychainStore {
     public static var service = ProcessInfo.processInfo.environment["RAFI_KEYCHAIN_SERVICE"] ?? "ai.rafi.app"
+    /// Before the rename keys lived under this service (and in ~/.rafi):
+    /// reads fall back to it, saves always write the new store.
+    static let legacyService = "ai.rafi.app"
 
     private static var useSystemKeychain: Bool {
         ProcessInfo.processInfo.environment["RAFI_KEYCHAIN_SERVICE"] != nil
@@ -50,13 +53,30 @@ public enum KeychainStore {
         return dict
     }
 
+    private static var legacyStoreURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".rafi", isDirectory: true)
+            .appendingPathComponent("keys.json")
+    }
+
+    private static func readLegacyFileDict() -> [String: String] {
+        guard let data = try? Data(contentsOf: legacyStoreURL),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        else { return [:] }
+        return dict
+    }
+
     private static func writeFileDict(_ dict: [String: String]) -> Bool {
+        writeFileDict(dict, to: storeURL)
+    }
+
+    private static func writeFileDict(_ dict: [String: String], to url: URL) -> Bool {
         do {
-            let dir = storeURL.deletingLastPathComponent()
+            let dir = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: storeURL, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
+            try data.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             return true
         } catch {
             return false
@@ -82,10 +102,28 @@ public enum KeychainStore {
 
     private static func allLocalKeys() -> [String: String] {
         var merged = readPiKeys()
+        for (k, v) in readLegacyFileDict() where !v.isEmpty {
+            merged[k] = v
+        }
         for (k, v) in readFileDict() where !v.isEmpty {
             merged[k] = v
         }
         return merged
+    }
+
+    private static func systemValue(service: String, account: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: account, kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    private static func systemHas(service: String, account: String) -> Bool {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: account, kSecReturnAttributes as String: true]
+        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
     }
 
     @discardableResult
@@ -108,21 +146,16 @@ public enum KeychainStore {
     /// Only for handing the key to the brain process the app starts; never shown in the UI.
     public static func read(account: String) -> String? {
         if useSystemKeychain {
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecAttrAccount as String: account, kSecReturnData as String: true,
-                                    kSecMatchLimit as String: kSecMatchLimitOne]
-            var out: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-            return String(data: d, encoding: .utf8)
+            return systemValue(service: service, account: account)
+                ?? systemValue(service: legacyService, account: account)
         }
         return allLocalKeys()[account]
     }
 
     public static func has(account: String) -> Bool {
         if useSystemKeychain {
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecAttrAccount as String: account, kSecReturnAttributes as String: true]
-            return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
+            return systemHas(service: service, account: account)
+                || systemHas(service: legacyService, account: account)
         }
         return !(allLocalKeys()[account] ?? "").isEmpty
     }
@@ -130,24 +163,37 @@ public enum KeychainStore {
     @discardableResult
     public static func delete(account: String) -> Bool {
         if useSystemKeychain {
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecAttrAccount as String: account]
-            return SecItemDelete(q as CFDictionary) == errSecSuccess
+            func deleteOne(_ svc: String) -> Bool {
+                let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc,
+                                        kSecAttrAccount as String: account]
+                return SecItemDelete(q as CFDictionary) == errSecSuccess
+            }
+            let ours = deleteOne(service)
+            let legacy = deleteOne(legacyService)
+            return ours || legacy
         }
         var dict = readFileDict()
         let existed = dict.removeValue(forKey: account) != nil
-        return existed ? writeFileDict(dict) : true
+        // The pre-rename file is a read fallback: deleting must remove the
+        // account there too, or the merge in allLocalKeys() resurrects it.
+        var legacy = readLegacyFileDict()
+        let legacyExisted = legacy.removeValue(forKey: account) != nil
+        if legacyExisted { _ = writeFileDict(legacy, to: legacyStoreURL) }
+        return existed || legacyExisted ? writeFileDict(dict) : true
     }
 
     /// The account names saved under this app's service (never the values).
     public static func accounts() -> [String] {
         if useSystemKeychain {
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
-            var out: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-                  let items = out as? [[String: Any]] else { return [] }
-            return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+            func names(_ svc: String) -> [String] {
+                let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc,
+                                        kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+                var out: CFTypeRef?
+                guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+                      let items = out as? [[String: Any]] else { return [] }
+                return items.compactMap { $0[kSecAttrAccount as String] as? String }
+            }
+            return Array(Set(names(service) + names(legacyService))).sorted()
         }
         return allLocalKeys().keys.sorted()
     }

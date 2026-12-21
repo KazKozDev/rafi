@@ -669,7 +669,7 @@ class Session:
             failure = "Speech recognized. Task did not start."
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
-                # a task runs (a new task would only be refused as busy).
+                # a task runs (any other correction steers it in place).
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
@@ -1100,9 +1100,23 @@ class Session:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
-        self.idle()
         if not text.strip():
             raise ValueError("empty task")
+        if self.turn_busy() and user and self.planning is not None:
+            # Mid-turn steering: a spoken or typed correction from the user
+            # adjusts the running planner task in place (as a Live barge-in
+            # does), instead of refusing as busy. Starts that are not the
+            # user's own (delegation, MCP) keep the refusal below.
+            b = self.planning
+            b.steer(text.strip())
+            t = self.tasks.get(self.current) if self.current is not None else None
+            if t is not None:
+                self.tasks.note(f"steered: {text.strip()[:160]}", t.id)
+                if self.telemetry:
+                    self.telemetry.event("task_steer", task_id=t.id)
+                await self.publish_tasks(t.id)
+                return self.describe(t)
+        self.idle()
         self.validate_mode(mode or self.mode)
         routine = None
         if user and key is None and provider is None:
@@ -1313,10 +1327,23 @@ class Session:
         await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
+    UNVERIFIED = {
+        "click_unverified": "click sent, but no visible response was confirmed",
+        "focus_unverified": "could not verify that the field received focus",
+        "type_unverified": "could not verify the text. Check the field before typing again",
+        "replacement_unverified": "could not verify the replacement. Check the field before typing again",
+        "switch_unverified": "could not confirm the window switch",
+        "open_not_running": "could not verify that the app started",
+        "open_not_frontmost": "the app started but did not come to the front",
+    }
     INSTANT_ERRORS = {
         "open_scheme_refused": "only HTTP, HTTPS and mailto drafts are supported",
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
+        "quit_not_found": "no app by that name",
+        "quit_not_running": "that app is not running",
+        "quit_failed": "the app did not quit",
+        "quit_still_running": "the app is still running. Check for a save dialog.",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
@@ -1395,8 +1422,13 @@ class Session:
                         else "stopped"
                     )
                 )
-                why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+                code = why.split(":")[0]
+                if code in self.UNVERIFIED:
+                    status = "unchecked"
+                    message = self.UNVERIFIED[code]
+                else:
+                    message = f"“{t.title[:80]}” did not run: {self.INSTANT_ERRORS.get(code, why)}"
+                await self.emit("error", code="instant", message=message[:300])
             else:
                 status = "done"
         except AgentActing as exc:
@@ -1447,7 +1479,15 @@ class Session:
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
     async def live_start(self, provider=None, speak=False, instructions=None, early_navigation=False, qwen_audio=False):
-        from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend, uses_local_stt_pipeline
+        from ..live import (
+            LiveAgent,
+            ProviderGrounder,
+            Resolver,
+            fallbacks,
+            is_qwen_omni,
+            make_backend,
+            uses_local_stt_pipeline,
+        )
 
         if self.live is not None or self.guard_tripped():
             return
@@ -1467,7 +1507,7 @@ class Session:
                 raise LiveStartError(str(exc)) from None
         # Only the owning app can opt into streaming this particular Live
         # session. Keep the configured local STT for all ordinary dictation.
-        omni = spec == "qwen:qwen3.8-omni-flash-realtime"
+        omni = is_qwen_omni(spec)
         allow_omni = self.owner and omni and qwen_audio is True
         if voice_stays_local(cfg) and not allow_omni and split_spec(spec)[0] != "fake" and not uses_local_stt_pipeline(spec):
             # Live streams the microphone to its model; "voice stays on this

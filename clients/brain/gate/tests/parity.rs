@@ -6,8 +6,7 @@
 //! layer, every string literal in tests/, mutations of the denied texts,
 //! sweeps of key combinations and of code points in deny templates, and
 //! Python's case-insensitive matching of every letter. Each rule case also
-//! holds what a confirm turns into with confirmations off (`closes`: quit
-//! and close shortcuts still ask), and `reported` holds how the gate names
+//! records close shortcuts in `x`, and `reported` holds how the gate names
 //! the client's held keys (`_reported_name`). Any difference fails.
 //! `tests/test_gate_parity_fixture.py` (Python) checks the fixture still
 //! matches the Python gate.
@@ -102,8 +101,7 @@ const OFF_REASON: &str = "risk 0.90 >= 0.5";
 
 /// The Rust gate's answers for one rule case: rule_check's [action,
 /// reason], needs_risk_check with mode mutating and with mode off, and the
-/// [action, reason] a confirm turns into with confirmations off (a quit or
-/// close shortcut still asks).
+/// [action, reason] a confirm turns into with confirmations off.
 type RuleOut = (Option<(String, String)>, bool, bool, (String, String));
 
 fn rust_rule(c: &Value) -> RuleOut {
@@ -121,12 +119,10 @@ fn rust_rule(c: &Value) -> RuleOut {
         reason: OFF_REASON.into(),
     };
     let off = rules.without_confirmations(&cmd, ask, &held);
-    // without_confirmations asks exactly when closes() names the line.
-    let closes = rules.closes(&cmd, &held);
     assert_eq!(
-        closes.as_deref(),
-        (off.action == Action::Confirm).then_some(off.reason.as_str()),
-        "closes and without_confirmations disagree on {c}"
+        rules.closes(&cmd, &held).as_deref(),
+        c["x"].as_str(),
+        "close classification on {c}"
     );
     let off = (off.action.as_str().to_string(), off.reason);
     rules.mode = "off".into();
@@ -137,10 +133,7 @@ fn python_rule(c: &Value) -> RuleOut {
     let v = c["v"]
         .as_array()
         .map(|v| (v[0].as_str().unwrap().to_string(), v[1].as_str().unwrap().to_string()));
-    let off = match c.get("x").and_then(Value::as_str) {
-        Some(reason) => ("confirm".to_string(), reason.to_string()),
-        None => ("allow".to_string(), format!("{OFF_REASON} (confirmations off)")),
-    };
+    let off = ("allow".to_string(), format!("{OFF_REASON} (confirmations off)"));
     (v, c["r"] == 1, c["o"] == 1, off)
 }
 
@@ -1026,15 +1019,14 @@ fn reported_held_names_match_python() {
     );
 }
 
-/// The fixture holds the quit and close keys (#230) on every platform, and
-/// cases where a confirm still asks with confirmations off.
+/// The fixture holds the quit and close keys on every platform.
 #[test]
 fn close_cases_are_in_the_fixture() {
     let f = fixture();
     let cases = f["cases"].as_array().unwrap();
     for p in ["macos", "windows", "linux"] {
-        let asks = cases.iter().filter(|c| c["p"] == p && c.get("x").is_some()).count();
-        assert!(asks > 100, "{p}: only {asks} cases still ask with confirmations off");
+        let closes = cases.iter().filter(|c| c["p"] == p && c.get("x").is_some()).count();
+        assert!(closes > 100, "{p}: only {closes} close cases");
     }
     for (p, keys) in [
         ("macos", json!(["cmd", "q"])),

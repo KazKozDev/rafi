@@ -74,4 +74,15 @@ private func ended(_ s: inout SpeechInstall) -> String? { s.ended() }
         #expect(LocalSpeechModel.named(LocalSpeechModel.defaultID)?.isDefault == true)
         #expect(LocalSpeechModel.all.filter(\.isDefault).count == 1)
     }
+
+    @Test func recommendedFollowsTheLanguage() {
+        // European languages and automatic detection get the default model;
+        // the rest get the 99-language Whisper.
+        #expect(LocalSpeechModel.recommended(language: "").id == "parakeet:v3")
+        #expect(LocalSpeechModel.recommended(language: "ru").id == "parakeet:v3")
+        #expect(LocalSpeechModel.recommended(language: "en").id == "parakeet:v3")
+        #expect(LocalSpeechModel.recommended(language: "zh").id == "whisper:small")
+        #expect(LocalSpeechModel.recommended(language: "JA").id == "whisper:small")
+        #expect(LocalSpeechModel.recommended(language: "ar").id == "whisper:small")
+    }
 }

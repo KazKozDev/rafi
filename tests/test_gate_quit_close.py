@@ -1,4 +1,4 @@
-"""Quitting an app and closing a window or tab always ask, even at risk 0,
+"""Quitting an app and closing a window or tab ask by default, even at risk 0,
 like deleting: cmd+q and cmd+w on macOS; alt+f4, ctrl+f4, ctrl+w and ctrl+q
 on Windows and Linux. Before, the gate allowed them in every acting mode
 whenever the decider scored them low."""
@@ -45,11 +45,19 @@ def test_quit_and_close_confirm_at_risk_zero_without_asking_the_decider(monkeypa
     v = asyncio.run(SafetyGate(decider, platform=platform).check(parse_line(f"press {combo}")))
     assert v.action == "confirm" and v.reason.startswith("quits or closes:"), (combo, v)
     assert not decider.calls  # a rule, not a score
-    # Losing unsaved work is not something the confirmations switch allows:
-    # with confirmations off these still ask.
     off = SafetyGate(FakeDecider({"risk": 0}), platform=platform, confirmations=False)
     v = asyncio.run(off.check(parse_line(f"press {combo}")))
-    assert v.action == "confirm" and v.reason.startswith("quits or closes:"), (combo, v)
+    assert v.action == "allow" and "confirmations off" in v.reason, (combo, v)
+
+
+@pytest.mark.parametrize("enabled, expected", [(True, "confirm"), (False, "allow")])
+def test_quit_by_name_respects_confirmations(monkeypatch, enabled, expected):
+    as_brain_host(monkeypatch, "macos")
+    decider = FakeDecider({"risk": 0})
+    gate = SafetyGate(decider, platform="macos", confirmations=enabled)
+    v = asyncio.run(gate.check(parse_line('quit "Safari"')))
+    assert v.action == expected and "quit" in v.reason, v
+    assert not decider.calls
 
 
 @pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
@@ -138,11 +146,10 @@ def test_reported_names_map_to_the_gate_names(monkeypatch):
 
 
 @pytest.mark.parametrize("platform, reported, line", [("windows", ["alt"], "press f4"), ("linux", ["ctrl"], "press w")])
-def test_a_reported_close_still_asks_with_confirmations_off(monkeypatch, platform, reported, line):
+def test_a_reported_close_runs_with_confirmations_off(monkeypatch, platform, reported, line):
     as_brain_host(monkeypatch, platform)
     verdicts, asked = wire_check(reported, [line], confirmations=False, platform=platform)
-    assert verdicts[0].action == "deny" and verdicts[0].reason.startswith("quits or closes:")
-    assert asked and asked[0][0] == line
+    assert verdicts[0].action == "allow" and not asked
 
 
 @pytest.mark.parametrize(
@@ -157,20 +164,14 @@ def test_a_reported_close_still_asks_with_confirmations_off(monkeypatch, platfor
         ("linux", ["hold ctrl", "hold delete", "press w"]),
     ],
 )
-def test_a_close_named_after_another_rule_still_asks_with_confirmations_off(monkeypatch, platform, lines):
-    """Another rule (multiline text, a delete combo) reads the line first;
-    the close inside it must still ask with confirmations off. Nobody answers
-    here, so asking ends in a refusal."""
+def test_a_close_named_after_another_rule_runs_with_confirmations_off(monkeypatch, platform, lines):
     as_brain_host(monkeypatch, platform)
     verdicts = asyncio.run(in_order(gate(platform, confirmations=False), lines))
-    *before, last = verdicts
-    assert all(v.action == "allow" for v in before), [(v.action, v.reason) for v in before]
-    assert last.action == "deny" and last.reason.startswith("quits or closes:"), (lines, last)
+    assert all(v.action == "allow" for v in verdicts), (lines, verdicts)
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux"])
 def test_a_reported_ctrl_send_does_not_ask_with_confirmations_off(monkeypatch, platform):
-    # Only quit and close override the switch; a send shortcut follows it.
     as_brain_host(monkeypatch, platform)
     verdicts, asked = wire_check(["ctrl"], ["press enter"], confirmations=False, platform=platform)
     assert verdicts[0].action == "allow" and verdicts[0].reason.startswith("sends:") and asked == []

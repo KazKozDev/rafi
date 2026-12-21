@@ -97,6 +97,26 @@ def test_qwen_realtime_keeps_ws_url_when_dashscope_is_compatible_mode(monkeypatc
     assert "compatible-mode" not in backend.url()
 
 
+def test_qwen_omni_chat_and_realtime_names_are_one_model(monkeypatch):
+    from rafi.live import is_qwen_omni
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-dashscope")
+    cfg = Config()
+    for spec in (
+        "qwen:qwen3.8-omni-flash",
+        "qwen:qwen3.8-omni-flash-realtime",
+        "qwen-omni:qwen3.8-omni-flash",
+        "dashscope:qwen3.8-omni-flash-realtime",
+    ):
+        assert is_qwen_omni(spec), spec
+        # The websocket is always addressed by the realtime id.
+        assert "model=qwen3.8-omni-flash-realtime" in make_backend(spec, cfg).url(), spec
+    assert is_qwen_omni("qwen:qwen3.8-omni-flash-realtime")
+    assert not is_qwen_omni("dashscope-live:qwen3.8-omni-flash")
+    assert not is_qwen_omni("qwen:qwen3.5-omni-flash")
+    assert not is_qwen_omni(None)
+
+
 def test_cyrillic_ax_matching():
     candidates = [
         {"role": "AXTextField", "title": "Поиск", "x": 100, "y": 40, "w": 200, "h": 30},
@@ -306,6 +326,29 @@ def test_early_navigation_requires_stable_audio_and_screen_and_never_repeats():
         asyncio.run(run(**options))
 
 
+def test_navigation_opens_and_quits_any_app_by_spoken_name():
+    """No app whitelist: Russian or English open/quit of any app is an
+    instant intent. Guide mode and custom instructions still opt out."""
+    from rafi import instant
+
+    for guide, extra in ((False, ""), (True, ""), (False, "Use Mail")):
+        backend = OpenAICompatLiveBackend("fake:test", Config(), provider=FakeStreamingProvider([]), stt=FakeSTT([]))
+        backend.configure_session(guide, extra)
+        try:
+            if guide or extra:
+                assert backend._navigation("открой Chrome") is None
+                assert backend._navigation("закрой Chrome") is None
+            else:
+                assert backend._navigation("открой Chrome") == instant.Intent("open", text="Chrome")
+                assert backend._navigation("открой Сафари") == instant.Intent("open", text="Сафари")
+                assert backend._navigation("open Telegram") == instant.Intent("open", text="Telegram")
+                assert backend._navigation("закрой Chrome") == instant.Intent("quit", text="Chrome")
+                assert backend._navigation("quit Safari") == instant.Intent("quit", text="Safari")
+                assert backend._navigation("открой Chrome и нажми кнопку") is None
+        finally:
+            asyncio.run(backend.close())
+
+
 def test_live_symbolic_click_is_kept_before_typing():
     from rafi.live.openai_compat_live import LiveLineParser
 
@@ -313,3 +356,33 @@ def test_live_symbolic_click_is_kept_before_typing():
     assert not parser.feed('click @"sea')
     commands = parser.feed('rch field"\ntype "Jev"\npress enter\n')
     assert [c.raw for c in commands] == ['click @"search field"', 'type "Jev"', "press enter"]
+
+
+def test_streamed_quit_waits_for_client_before_saying_closed():
+    async def run(ok):
+        provider = FakeStreamingProvider([['quit "Safari"\n', 'say "Закрыто"\ndone\n']])
+        backend = OpenAICompatLiveBackend(
+            "fake:test", Config(stt_language="ru"), provider=provider, stt=FakeSTT([])
+        )
+        await backend.connect("", [])
+        await backend.send_frame(Frame(b"a", 1000, 800, 1.0))
+        await backend.send_text("Заверши работу Safari и сообщи результат")
+        replies = []
+        async for event in backend.events():
+            if event.kind == "tool_call" and event.name == "act":
+                assert event.args["lines"] == ['quit "Safari"']
+                await asyncio.sleep(0)
+                assert backend._events_q.empty()
+                await backend.send_tool_result(event.call_id, event.name, {"ok": ok})
+            elif event.kind == "tool_call":
+                assert ok and event.name == "say"
+                await backend.send_tool_result(event.call_id, event.name, {"ok": True})
+            elif event.kind == "transcript_out":
+                replies.append(event.text)
+            elif event.kind == "turn_complete":
+                break
+        await backend.close()
+        assert replies == (["Закрыто"] if ok else ["Не удалось подтвердить закрытие приложения."])
+
+    for ok in (False, True):
+        asyncio.run(asyncio.wait_for(run(ok), 4))
