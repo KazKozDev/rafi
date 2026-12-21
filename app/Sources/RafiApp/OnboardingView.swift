@@ -65,7 +65,8 @@ struct OnboardingView: View {
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: isStatic ? Self.size.height :
+            min((NSScreen.main?.visibleFrame.height ?? 800) - 44, flow.step == .practice || flow.step == .agent ? 800 : Self.size.height))
         .ignoresSafeArea()
         .onAppear {
             perms.poll()
@@ -191,7 +192,10 @@ struct OnboardingView: View {
         if isStatic {
             content().frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
         } else {
-            ScrollView { content() }.frame(maxHeight: .infinity)
+            ViewThatFits(in: .vertical) {
+                content().fixedSize(horizontal: false, vertical: true)
+                ScrollView { content() }.scrollBounceBehavior(.basedOnSize)
+            }.frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -529,7 +533,7 @@ struct OnboardingView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let open { OBKeycap(text: open.display) }
-                Text(open == nil ? fallback : "opens Rafi from any app, even when its menu-bar icon is hidden.")
+                Text(open == nil ? fallback : "opens Rafi from any app.")
                     .font(T.headline).foregroundStyle(OB.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }

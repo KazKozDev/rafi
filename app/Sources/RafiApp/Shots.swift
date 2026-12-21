@@ -54,10 +54,7 @@ enum Shots {
                 state.chatgptSignIn = .chatgpt
                 state.keyIsSaved = { _ in false }
             }
-            let host = NSHostingView(rootView: PopoverView(state: state)
-                .background(P.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5)))
+            let host = NSHostingView(rootView: PopoverView(state: state))
             let size = host.fittingSize
             w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             w.isOpaque = false

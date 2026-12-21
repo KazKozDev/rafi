@@ -29,19 +29,20 @@ struct ModeSegments: View {
                 let disabled = m == .drive && !driveAllowed
                 Button { if !disabled { mode = m } } label: {
                     Text(m.title)
-                        .font(.system(size: 12, weight: mode == m ? .semibold : .regular))
-                        .foregroundStyle(disabled ? P.ink3 : P.ink)
+                        .font(T.label)
+                        .foregroundStyle(disabled ? P.ink3 : mode == m ? Color.black : P.ink)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 24)
+                        .frame(height: 32)
                         .background {
                             if mode == m {
-                                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(P.surface)
+                                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(.white)
                                     .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
                             }
                         }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(disabled)
                 .help(disabled ? "Turn on Allow Drive mode in Settings first" : m.note)
                 .accessibilityLabel(m.title)
                 .accessibilityAddTraits(mode == m ? .isSelected : [])
@@ -123,11 +124,13 @@ struct PrimaryButton: ButtonStyle {
 }
 
 struct SecondaryButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(T.headline).foregroundStyle(P.ink)
             .padding(.horizontal, 16).frame(minHeight: 36)
             .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairlineStrong))
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
 }
 

@@ -18,172 +18,110 @@ struct PopoverView: View {
         return host
     }
 
-    private var isActive: Bool {
-        state.live || state.listening || state.current != nil || state.menuBarActivity.isActive
-    }
-
-    private var modeShortLabel: String {
-        switch state.mode {
-        case .drive: return "DRIVE"
-        case .background: return "BG"
-        case .guide: return "GUIDE"
-        case .dryRun: return "DRY"
-        }
-    }
-
-    private func cycleMode() {
-        let order: [InputMode] = state.driveConsent ? [.drive, .background, .guide, .dryRun] : [.background, .guide, .dryRun]
-        if let idx = order.firstIndex(of: state.mode) {
-            state.mode = order[(idx + 1) % order.count]
-        } else {
-            state.mode = order.first ?? .background
-        }
-    }
+    static let width: CGFloat = 620
+    private var running: Bool { state.current != nil || state.live }
+    private var canSend: Bool { !state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             mainPill
+            ViewThatFits(in: .vertical) {
+                activity.fixedSize(horizontal: false, vertical: true)
+                ScrollView { activity }.scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .padding(6)
+        .frame(width: Self.width)
+        .frame(maxHeight: maximumHeight ?? 700, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(\.colorScheme, .dark)
+        .onAppear { askFocused = true }
+    }
+
+    private var activity: some View {
+        VStack(spacing: 8) {
+            Color.clear.frame(height: 0)
             HUDConfirmation(model: state.overlay.model)
             if state.live && !state.liveCaption.isEmpty {
-                Text(state.liveCaption)
-                    .font(T.command)
-                    .foregroundStyle(.white).lineLimit(5).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    .background(.black, in: RoundedRectangle(cornerRadius: 18))
-            }
-            if state.live && !state.liveTiming.isEmpty {
-                Text(state.liveTiming)
-                    .font(T.label).monospacedDigit()
-                    .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(.black, in: Capsule())
+                Text(state.liveCaption).font(T.command).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(state.liveTiming)
+                    .panelCard()
             }
             if let note = state.brainNote, state.status != .connected {
                 noticeBar(note, isError: true)
             }
-            if let t = state.current {
-                activeTaskBar(t)
-            }
+            if let t = state.current { activeTaskBar(t).id(t.id) }
             if let a = state.answer, !state.live || state.liveCaption.isEmpty || state.answerIsProblem {
                 answerBar(a)
             }
         }
-        .padding(6)
-        .frame(width: 560)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Color.clear)
-        .preferredColorScheme(.dark)
     }
 
-    /// Top-center obsidian black pill bar (Rafi-style, big & bold).
     private var mainPill: some View {
-        HStack(spacing: 12) {
-            // Live / Voice primary button
-            Button {
-                state.setLive(!state.live)
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(state.live ? Color(.sRGB, red: 1.0, green: 0.27, blue: 0.23, opacity: 1) : Color.white.opacity(0.14))
-                    Image(systemName: state.live ? "waveform" : "mic.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 36, height: 36)
+        HStack(spacing: 6) {
+            Button { state.setLive(!state.live) } label: {
+                Image(systemName: state.live ? "waveform" : "mic.fill")
             }
-            .buttonStyle(.plain)
-            .help(state.live ? "Выключить Live" : "Включить Live (видео + голос + действия)")
+            .buttonStyle(PanelIcon(active: state.live, filled: true))
+            .help(state.live ? "Stop Live" : "Start Live")
+            .accessibilityLabel(state.live ? "Stop Live" : "Start Live")
 
-            // Big bold text input / live status
             TextField("", text: $state.draft)
-            .accessibilityLabel("Команда Rafi")
-            .overlay(alignment: .leading) {
-                if state.draft.isEmpty {
-                    Text(state.live ? (state.liveDetail ?? "Слушаю…") : "Управлять компьютером…")
-                        .font(T.command)
-                        .foregroundStyle(Color.white.opacity(state.live ? 1 : 0.72))
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
+                .accessibilityLabel("Command")
+                .textFieldStyle(.plain).font(T.command).foregroundStyle(.white)
+                .overlay(alignment: .leading) {
+                    if state.draft.isEmpty {
+                        Text(state.live ? (state.liveDetail ?? "Listening…") : "Ask Rafi…")
+                            .font(T.command).foregroundStyle(state.live ? P.ink : P.ink2)
+                            .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                    }
                 }
-            }
-            .textFieldStyle(.plain)
-            .font(T.command)
-            .foregroundStyle(.white)
-            .focused($askFocused)
-            .onSubmit {
-                let text = state.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { state.ask(text) }
-            }
+                .padding(.horizontal, 6).focused($askFocused)
+                .onSubmit { state.ask(state.draft) }
 
-            // Prominent Stop button while running or Live
-            if state.current != nil || state.live {
+            if running {
                 Button {
                     if state.current != nil { state.stop() }
                     if state.live { state.setLive(false) }
                 } label: {
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: 9, height: 9)
-                        Text("STOP").font(.system(size: 12, weight: .heavy)).foregroundStyle(.white)
+                    Label("Stop", systemImage: "stop.fill").font(T.label)
+                        .padding(.horizontal, 12).frame(height: 36)
+                        .background(Color(red: 0.82, green: 0.15, blue: 0.14), in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).help("Stop · Esc twice")
+            } else if canSend {
+                Button { state.ask(state.draft) } label: { Image(systemName: "arrow.up") }
+                    .buttonStyle(PanelIcon(active: true)).help("Send · Return").accessibilityLabel("Send")
+            }
+
+            Divider().frame(height: 22).padding(.horizontal, 6)
+            Menu {
+                Picker("Mode", selection: $state.mode) {
+                    ForEach(InputMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode).disabled(mode == .drive && !state.driveConsent)
                     }
-                    .padding(.horizontal, 11).frame(height: 30)
-                    .background(Capsule().fill(Color(.sRGB, red: 0.92, green: 0.22, blue: 0.2, opacity: 1)))
-                }
-                .buttonStyle(.plain)
-                .help("Остановить (Esc × 2)")
-            }
-
-            if state.mode != .guide {
-                Button { state.mode = .guide } label: {
-                    Image(systemName: "graduationcap.fill").foregroundStyle(.white)
-                }.buttonStyle(.plain).help("GUIDE · показать без кликов")
-            }
-
-            // Compact mode pill button
-            Button(action: cycleMode) {
-                Text(modeShortLabel)
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(state.mode == .drive ? .black : .white)
-                    .padding(.horizontal, 9).frame(height: 26)
-                    .background(Capsule().fill(state.mode == .drive ? Color.white : Color.white.opacity(0.16)))
-            }
-            .buttonStyle(.plain)
-            .help("Переключить режим: \(state.mode.title)")
-
-            // Settings button
-            Button(action: openSettings) {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.plain)
-            .help("Настройки")
-
-            // Close pill button
-            Button(action: closePanel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(Color.white.opacity(0.65))
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.plain)
-            .help("Скрыть панель")
+                }.pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 7) {
+                    Text(state.mode.title).font(T.label)
+                    Image(systemName: "chevron.down").font(T.caption)
+                }.padding(.horizontal, 12).frame(height: 36)
+                    .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: 10))
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help(state.mode.note).accessibilityLabel("Mode: \(state.mode.title)")
+            icon("clock.arrow.circlepath", "History", openHistory)
+            icon("gearshape", "Settings", openSettings)
+            icon("xmark", "Hide panel", closePanel)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 54)
-        .background(
-            Capsule()
-                .fill(Color(.sRGB, red: 0.05, green: 0.05, blue: 0.06, opacity: 0.96))
-        )
-        .overlay(
-            Capsule()
-                .stroke(
-                    state.live
-                        ? Color(.sRGB, red: 1.0, green: 0.35, blue: 0.25, opacity: 0.75)
-                        : Color.white.opacity(0.16),
-                    lineWidth: state.live ? 1.5 : 1
-                )
-        )
-        .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 8)
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(P.surface, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.19), lineWidth: 1))
+    }
+
+    private func icon(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol) }
+            .buttonStyle(PanelIcon()).help(title).accessibilityLabel(title)
     }
 
     private func noticeBar(_ text: String, isError: Bool) -> some View {
@@ -196,17 +134,17 @@ struct PopoverView: View {
             Spacer(minLength: 0)
             if case .unreachable = state.status {
                 Button("Retry") { state.connect() }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
-                    .buttonStyle(.plain)
+                    .buttonStyle(SecondaryButton())
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(.sRGB, red: 0.07, green: 0.07, blue: 0.08, opacity: 0.96)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
+        .panelCard()
+    }
+
+    private func stepRow(_ step: Step) -> some View {
+        HStack(spacing: 10) {
+            StepGlyph(status: step.status)
+            Text(step.text).font(T.body).foregroundStyle(step.status == .active ? P.ink : P.ink2)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func activeTaskBar(_ t: TaskRecord) -> some View {
@@ -223,17 +161,13 @@ struct PopoverView: View {
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.white.opacity(0.7))
                 }
-                if let activeStep = t.steps.last(where: { $0.status == .active }) ?? t.steps.last {
-                    Text(activeStep.text)
-                        .font(T.headline)
-                        .foregroundStyle(Color.white.opacity(0.85))
-                        .lineLimit(2)
+                if t.steps.count > 3 {
+                    DisclosureGroup("\(t.steps.count - 3) earlier steps") {
+                        ForEach(t.steps.dropLast(3)) { stepRow($0) }
+                    }.font(T.label).foregroundStyle(P.ink2)
                 }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Color(.sRGB, red: 0.06, green: 0.06, blue: 0.07, opacity: 0.96)))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.14), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
+                ForEach(t.steps.suffix(3)) { stepRow($0) }
+            }.panelCard()
         }
     }
 
@@ -242,35 +176,17 @@ struct PopoverView: View {
             Text(text)
                 .font(T.command)
                 .foregroundStyle(.white)
-                .lineLimit(6)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 10) {
-                Button("Copy") { state.copyAnswer() }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11).padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.16)))
-                    .buttonStyle(.plain)
+            HStack(spacing: 8) {
+                Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
                 if !state.answerIsProblem {
-                    Button("Insert") { state.insertAnswer() }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.white.opacity(0.16)))
-                        .buttonStyle(.plain)
+                    Button("Insert") { state.insertAnswer() }.buttonStyle(SecondaryButton())
                 }
                 Spacer()
-                Button("OK") { state.answer = nil }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                    .buttonStyle(.plain)
+                Button("Done") { state.answer = nil }.buttonStyle(PrimaryButton())
             }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(.sRGB, red: 0.06, green: 0.06, blue: 0.07, opacity: 0.96)))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.14), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
+        }.panelCard()
     }
 
     private func elapsed(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
@@ -287,15 +203,35 @@ private struct HUDConfirmation: View {
                     HStack {
                         Text("\(Int(ceil(c.remaining(at: BuddyModel.now)))) s")
                         Spacer()
-                        Button("Отмена") { model.answerConfirm(false) }
-                        Button("Подтвердить") {
+                        Button("Cancel") { model.answerConfirm(false) }.buttonStyle(SecondaryButton())
+                        Button("Confirm") {
                             guard model.confirm?.id == c.id else { return }
                             model.answerConfirm(true, source: .click)
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(PrimaryButton())
                     }
-                }.padding(16).foregroundStyle(.white)
-                    .background(.black, in: RoundedRectangle(cornerRadius: 18))
+                }.foregroundStyle(.white).panelCard()
             }
         }
+    }
+}
+
+private extension View {
+    func panelCard() -> some View {
+        padding(16).background(P.surface, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(P.hairline, lineWidth: 1))
+    }
+}
+
+private struct PanelIcon: ButtonStyle {
+    var active = false
+    var filled = false
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(T.command)
+            .foregroundStyle(active ? Color.black : hovered ? P.ink : P.ink2)
+            .frame(width: 36, height: 36)
+            .background(active ? Color.white : hovered || filled ? P.surfaceSunken : .clear, in: Circle())
+            .contentShape(Circle()).opacity(configuration.isPressed ? 0.55 : 1)
+            .onHover { hovered = $0 }
     }
 }

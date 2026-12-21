@@ -2,10 +2,11 @@ import RafiClient
 import RafiCore
 import SwiftUI
 
-/// Simplified Settings: 4 clean panes, 708 x 546.
+/// Keep connection management separate from everyday model choices.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case models = "Models"
+        case connection = "Connection"
         case voice = "Voice"
         case controls = "Controls"
         case system = "System"
@@ -14,6 +15,7 @@ struct SettingsView: View {
         var icon: String {
             switch self {
             case .models: return "cpu"
+            case .connection: return "key"
             case .voice: return "mic.fill"
             case .controls: return "slider.horizontal.3"
             case .system: return "gearshape"
@@ -63,12 +65,15 @@ struct SettingsView: View {
             Group {
                 switch pane ?? .models {
                 case .models: modelsPane
+                case .connection: connectionPane
                 case .voice: voicePane
                 case .controls: controlsPane
                 case .system: systemPane
                 }
             }
             .formStyle(.grouped)
+            .scrollBounceBehavior(.basedOnSize)
+            .buttonStyle(SecondaryButton())
             .font(T.body)
             .scrollContentBackground(.hidden)
             .background(P.surface)
@@ -82,14 +87,14 @@ struct SettingsView: View {
         }
         .background(P.surface)
         .tint(.gray)
-        .frame(width: 708, height: 546)
+        .frame(width: 760, height: min(610, (NSScreen.main?.visibleFrame.height ?? 750) - 64))
     }
 
     // MARK: - Models
 
     var modelsPane: some View {
         Form {
-            Section(header: FormHeader("Connection")) {
+            Section(header: FormHeader("Provider")) {
                 LabeledContent("Provider") {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
                         state.provider = name
@@ -105,7 +110,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Live model") {
                     HStack(spacing: 6) {
-                        TextField("", text: $state.liveProvider).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 220)
+                        TextField("", text: $state.liveProvider).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 302)
                             .onSubmit { state.brainSettingsChanged() }
                         Menu("Presets") {
                             Button("Alibaba DashScope (DeepSeek V4.1 Flash)") {
@@ -157,7 +162,7 @@ struct SettingsView: View {
                         .font(T.caption)
                     Toggle("Speak replies aloud", isOn: $state.voiceOn)
                     if !KeychainStore.has(account: "DASHSCOPE_API_KEY") {
-                        Text("Add a DashScope API key below.").foregroundStyle(.orange)
+                        Text("Add a DashScope key in Connection.").foregroundStyle(.orange)
                     }
                 } else if LiveProviders.usesLocalSTT(state.liveProvider) {
                     Toggle("Start navigation while I speak", isOn: $state.earlyNavigation)
@@ -165,7 +170,7 @@ struct SettingsView: View {
                     Text("Only scrolling and opening apps can start early.")
                         .font(T.caption)
                 } else {
-                    Text("Live shares audio and screen with this provider.")
+                    Text("Shares audio and screen during Live.")
                     if state.voiceKeptLocal {
                         Text("Turn off local speech in Voice to use Live.")
                             .foregroundStyle(.orange)
@@ -176,11 +181,14 @@ struct SettingsView: View {
             Section(header: FormHeader("Custom Instructions")) {
                 TextField("Preferences for Live", text: $state.customInstructions, axis: .vertical)
                     .lineLimit(2...5)
-                Text("Next Live session · 2,000 characters max").font(T.caption)
-                Button("Reset memory") { state.clearMemory() }
+                Text("Next session · 2,000 characters").font(T.caption)
             }
+        }
+    }
 
-            Section(header: FormHeader("API Keys")) {
+    var connectionPane: some View {
+        Form {
+            Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
                 }
@@ -250,7 +258,7 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Mode & Safety")) {
                 LabeledContent("Input mode") {
-                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
+                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 376)
                 }
                 Toggle("Allow mouse and keyboard control", isOn: $state.driveConsent)
                 Toggle("Confirm risky actions", isOn: $state.confirmRisky)

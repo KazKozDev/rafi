@@ -117,34 +117,8 @@ extension View {
 
 // MARK: - Buttons
 
-struct OBPrimaryButton: ButtonStyle {
-    @Environment(\.isEnabled) var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.body, weight: .bold))
-            .foregroundStyle(OB.actionText)
-            .padding(.horizontal, 20)
-            .frame(minHeight: 38)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.action))
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-struct OBSecondaryButton: ButtonStyle {
-    @Environment(\.isEnabled) var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(T.headline)
-            .foregroundStyle(OB.ink)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 36)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(OB.line, lineWidth: 1))
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-    }
-}
+typealias OBPrimaryButton = PrimaryButton
+typealias OBSecondaryButton = SecondaryButton
 
 /// Quiet text button (Back, Skip, links). Underlined when it is a link.
 struct OBTextButton: ButtonStyle {

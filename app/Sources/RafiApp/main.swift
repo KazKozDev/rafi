@@ -239,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.isReleasedWhenClosed = false
         p.sharingType = state.letModelSeeRafi ? .readOnly : .none
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.appearance = NSAppearance(named: .darkAqua)
         p.setAccessibilityLabel("Rafi command bar")
         let topPinY = screen.visibleFrame.maxY - 14
         let origin = NSPoint(
@@ -364,14 +365,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func statusMenu() -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
+        m.appearance = NSAppearance(named: .darkAqua)
+        let history = m.addItem(withTitle: "History", action: #selector(openHistoryWindow), keyEquivalent: "")
+        history.target = self
+        history.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
+        settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         m.addItem(settings)
         m.addItem(.separator())
-        m.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(withTitle: "Quit Rafi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         return m
     }
 
+    @objc func openHistoryWindow() { show("history") }
     @objc func openSettingsWindow() { show("settings") }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
