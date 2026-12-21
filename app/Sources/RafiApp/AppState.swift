@@ -337,6 +337,14 @@ final class AppState: ObservableObject {
     @Published var listening = false
     @Published var live = false
     @Published var liveDetail: String?
+    @Published var liveCaption = ""
+    @Published var customInstructions = "" {
+        didSet { defaults.set(customInstructions, forKey: "customInstructions") }
+    }
+    var liveInstructions: String? {
+        let text = customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : String(text.unicodeScalars.prefix(2000))
+    }
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
     @Published var speechModel: String {
         didSet {
@@ -507,6 +515,7 @@ final class AppState: ObservableObject {
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        customInstructions = d.string(forKey: "customInstructions") ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
@@ -978,9 +987,9 @@ final class AppState: ObservableObject {
                 self.reconnectAttempt = 0
                 self.notify(.reconnected, state: .done)
             }
-            // A reconnect keeps Live on, unless the voice now stays on this Mac.
-            if self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
-                s.startLive(provider: LiveProviders.forApp(self.liveProvider))
+            // Recheck the actual STT route after reconnecting (including mode changes).
+            if self.live && self.liveRouteAllowed {
+                s.startLive(provider: LiveProviders.forApp(self.liveProvider), instructions: self.liveInstructions)
             } else if self.live {
                 self.endLive(notify: false)
             }
@@ -996,6 +1005,14 @@ final class AppState: ObservableObject {
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
             if lost { self.recover(after: why) }
+        }
+        s.events.liveTranscript = { [weak self, weak s] t in
+            guard let self, self.session === s, self.live else { return }
+            self.liveCaption = (t.role == "user" ? "Вы · " : "") + t.text
+        }
+        s.events.liveActivity = { [weak self, weak s] a in
+            guard let self, self.session === s, self.live else { return }
+            if a.who == "user" && a.active { self.liveCaption = "Слушаю…" }
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
@@ -1298,13 +1315,18 @@ final class AppState: ObservableObject {
 
     /// Live on: the mic streams continuously to the live model, which watches
     /// the screen and acts through the same safety gate and modes.
+    var liveRouteAllowed: Bool {
+        if voiceKeptLocal && status == .connected && !voiceStaysLocal { return false }
+        return !(voiceKeptLocal || voiceStaysLocal) || LiveProviders.usesLocalSTT(LiveProviders.forApp(liveProvider))
+    }
+
     func setLive(_ on: Bool) {
         if on == live { return }
         if !on { wantsLive = false; endLive(notify: true); return }
         // Cloud-audio Live streams raw mic PCM to its model, so it stays off while
         // voice stays on this Mac. OpenAI-compatible Live backends transcribe via
         // local STT and keep raw voice on this Mac, so they stay allowed.
-        if (voiceKeptLocal || voiceStaysLocal) && !LiveProviders.usesLocalSTT(LiveProviders.forApp(liveProvider)) {
+        if !liveRouteAllowed {
             wantsLive = false
             notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
             return
@@ -1327,7 +1349,7 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
-        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
+        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 
@@ -1335,6 +1357,7 @@ final class AppState: ObservableObject {
         guard live else { return }
         live = false
         liveDetail = nil
+        liveCaption = ""
         mic.stop()
         endAudioCapture()
         if notify { session?.stopLive() }

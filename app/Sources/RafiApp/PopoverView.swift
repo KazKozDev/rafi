@@ -43,6 +43,14 @@ struct PopoverView: View {
     var body: some View {
         VStack(spacing: 8) {
             mainPill
+            HUDConfirmation(model: state.overlay.model)
+            if state.live && !state.liveCaption.isEmpty {
+                Text(state.liveCaption)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white).lineLimit(5).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                    .background(.black, in: RoundedRectangle(cornerRadius: 18))
+            }
             if let note = state.brainNote, state.status != .connected {
                 noticeBar(note, isError: true)
             }
@@ -111,6 +119,12 @@ struct PopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Остановить (Esc × 2)")
+            }
+
+            if state.mode != .guide {
+                Button { state.mode = .guide } label: {
+                    Image(systemName: "graduationcap.fill").foregroundStyle(.white)
+                }.buttonStyle(.plain).help("GUIDE · показать без кликов")
             }
 
             // Compact mode pill button
@@ -250,4 +264,28 @@ struct PopoverView: View {
     }
 
     private func elapsed(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+}
+
+private struct HUDConfirmation: View {
+    @ObservedObject var model: BuddyModel
+
+    var body: some View {
+        if let c = model.confirm {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(c.summary).font(.system(size: 17, weight: .bold))
+                    HStack {
+                        Text("\(Int(ceil(c.remaining(at: BuddyModel.now)))) s")
+                        Spacer()
+                        Button("Отмена") { model.answerConfirm(false) }
+                        Button("Подтвердить") {
+                            guard model.confirm?.id == c.id else { return }
+                            model.answerConfirm(true, source: .click)
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }.padding(16).foregroundStyle(.white)
+                    .background(.black, in: RoundedRectangle(cornerRadius: 18))
+            }
+        }
+    }
 }

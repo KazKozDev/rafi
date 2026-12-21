@@ -3,6 +3,18 @@ import Testing
 @testable import RafiCore
 
 @Suite struct LiveProtocolTests {
+    @Test func livePreferencesRoundTrip() throws {
+        let start = LiveStart(speak: true, instructions: "Почту открывай в Mail")
+        let data = try JSONEncoder().encode(start)
+        #expect(try JSONDecoder().decode(LiveStart.self, from: data) == start)
+    }
+
+    @Test func localSpeechStillDisclosesLiveScreenRecipient() {
+        let companies = Disclosure.recipients(provider: "Local", liveProvider: "dashscope-live:test",
+                                              openAIKey: false, voiceLocal: true)
+        #expect(companies.contains("Alibaba Cloud"))
+    }
+
     func envelope(_ json: String) throws -> Envelope { try Envelope.decode(json) }
 
     @Test func liveEventsDecodeFromTheBrain() throws {

@@ -7,7 +7,6 @@ import asyncio
 import struct
 from typing import AsyncIterator, Sequence
 
-import pytest
 
 from rafi.commands import NORM1000
 from rafi.config import Config
@@ -135,7 +134,7 @@ def test_compat_live_streams_norm1000_actions_and_handles_barge_in():
         cfg = Config()
         provider = FakeStreamingProvider(
             turns=[
-                ['click 500 250\n', 'type "hello"\n', 'done\n'],
+                ["click 500 250\n", 'type "hello"\n', "done\n"],
             ]
         )
         stt = FakeSTT(["открой поиск"])
@@ -178,8 +177,8 @@ def test_compat_live_barge_in_cancels_inflight_stream():
         cfg = Config()
         provider = FakeStreamingProvider(
             turns=[
-                ['click 100 100\n', 'click 200 200\n', 'done\n'],
-                ['say "Понял"\n', 'done\n'],
+                ["click 100 100\n", "click 200 200\n", "done\n"],
+                ['say "Понял"\n', "done\n"],
             ],
             delay_s=0.25,
         )
@@ -214,3 +213,55 @@ def test_compat_live_barge_in_cancels_inflight_stream():
         assert any(ev.kind == "transcript_out" and ev.text == "Понял" for ev in collected)
 
     asyncio.run(_run())
+
+
+def test_live_preview_reused_only_for_unchanged_speech():
+    async def run():
+        cfg = Config()
+        cfg.stt_early = "on"
+        for more in (False, True):
+            stt = FakeSTT(["Пролистай вниз. Пролистай вниз.", "стоп"])
+            provider = FakeStreamingProvider([])
+            backend = OpenAICompatLiveBackend("fake:test", cfg, provider=provider, stt=stt, silence_ms=150)
+            await backend.connect("", [])
+            await backend.send_frame(Frame(b"frame", 1000, 800, 1.0))
+            await backend.send_audio(_tone_pcm(12000, 600), 16000)
+            await asyncio.sleep(0)
+            assert stt.calls == 1 and not backend._pending_tools
+            if more:
+                await backend.send_audio(_tone_pcm(12000, 180), 16000)
+            await backend.send_audio(_tone_pcm(0, 210), 16000)
+            await asyncio.gather(*backend._stt_tasks)
+            await asyncio.sleep(0)
+            assert stt.calls == 1 + int(more)
+            assert len(backend._pending_tools) == int(not more)
+            assert not provider.calls
+            await backend.close()
+
+    asyncio.run(run())
+
+
+def test_live_batch_and_guide_filter():
+    async def run():
+        for guide in (True, False):
+            provider = FakeStreamingProvider([["click 500 250\nclick 500 300\ncircle 500 500 30\ndone\n"]])
+            backend = OpenAICompatLiveBackend("fake:test", Config(), provider=provider, stt=FakeSTT([]))
+            backend.configure_session(guide, "Use Mail")
+            await backend.connect("", [])
+            await backend.send_frame(Frame(b"frame", 1000, 800, 1.0))
+            await backend.send_text("show me")
+            calls = []
+            async with asyncio.timeout(2):
+                async for ev in backend.events():
+                    if ev.kind == "tool_call":
+                        calls.append(ev)
+                        await backend.send_tool_result(ev.call_id, ev.name, {"ok": True})
+                    if ev.kind == "turn_complete":
+                        break
+            assert "Use Mail" in backend._system_prompt
+            assert [c.name for c in calls] == (["draw"] if guide else ["act", "draw"])
+            if not guide:
+                assert len(calls[0].args["lines"]) == 2
+            await backend.close()
+
+    asyncio.run(run())

@@ -25,7 +25,8 @@ import uuid
 from collections import deque
 from typing import Any, AsyncIterator, Sequence
 
-from .. import draw
+from .. import draw, instant
+from ..audio.early import early_enabled
 from ..audio.stt import STT, make_stt
 from ..audio.utterance import clean_transcript, is_stop
 from ..audio.vad import rms_dbfs
@@ -33,7 +34,6 @@ from ..commands import (
     GRID,
     NORM1000,
     PIXELS,
-    POINTER,
     Command,
     LineParser,
     Rejected,
@@ -43,7 +43,7 @@ from ..config import Config
 from ..providers import Provider, ProviderError, get_provider
 from ..providers.base import Message
 from ..types import Frame, ToolSpec
-from .agent import REF
+from .agent import ACT_LINE_LIMIT, REF
 from .base import LiveEvent, Usage, resample_pcm16
 
 IN_RATE = 16_000
@@ -76,7 +76,7 @@ def build_live_system_prompt(grid: bool, language: str = "") -> str:
         "Commands:\n"
         '  click X Y                  | click @"target"\n'
         '  double X Y                 | double @"target"\n'
-        '  move X Y                   | scroll X Y DX DY\n'
+        "  move X Y                   | scroll X Y DX DY\n"
         "  drag X1 Y1 X2 Y2\n"
         f'  type "text"                | press {_MOD_KEY}+l  | press enter\n'
         '  open "AppName"             | wait 200\n'
@@ -133,6 +133,13 @@ class OpenAICompatLiveBackend:
         self._speech_samples = 0
         self._silent_samples = 0
         self._utterance = bytearray()
+        self._early = early_enabled(config)
+        self._preview = None
+        self._preview_text = ""
+        self._preview_intent = None
+        self._preview_samples = 0
+        self._guide = False
+        self._extra = ""
 
         # Continuous video frame state
         self._latest_frame: Frame | None = None
@@ -162,9 +169,14 @@ class OpenAICompatLiveBackend:
             return 0.0
         return max(0.0, time.monotonic() - self.last_send_at)
 
+    def configure_session(self, guide: bool, extra: str) -> None:
+        self._guide = guide
+        self._extra = extra
+
     async def connect(self, system: str, tools: Sequence[ToolSpec]) -> None:
         self._use_grid = coordinate_space(self.provider, self.config.coordinate_space) == NORM1000
         self._system_prompt = build_live_system_prompt(self._use_grid, getattr(self.config, "stt_language", ""))
+        self._system_prompt += self._extra
         self._closed = False
         self.last_send_at = time.monotonic()
 
@@ -196,6 +208,10 @@ class OpenAICompatLiveBackend:
 
             if is_voice:
                 if not self._speaking:
+                    for pending in self._stt_tasks:
+                        pending.cancel()
+                    self._preview = None
+                    self._preview_samples = 0
                     self._speaking = True
                     self._speech_samples = 0
                     self._silent_samples = 0
@@ -214,12 +230,48 @@ class OpenAICompatLiveBackend:
                     self._silent_samples += samples
                     if len(self._utterance) < max_bytes:
                         self._utterance.extend(window)
+                    if (
+                        self._early
+                        and self._silent_samples == samples
+                        and self._speech_samples >= IN_RATE * MIN_SPEECH_MS // 1000
+                    ):
+                        self._start_preview()
                     if self._silent_samples * 1000 >= self.silence_ms * IN_RATE:
                         self._finish_utterance()
+
+            if (
+                self._early
+                and is_voice
+                and self._speech_samples >= IN_RATE * 0.6
+                and self._speech_samples - self._preview_samples >= IN_RATE * 0.3
+            ):
+                self._start_preview()
+
+    def _start_preview(self) -> None:
+        if self._preview and (not self._preview.done() or self._preview_samples == self._speech_samples):
+            return
+        self._preview_samples = self._speech_samples
+        self._preview = asyncio.create_task(self._recognize(bytes(self._utterance)))
+        self._stt_tasks.add(self._preview)
+        self._preview.add_done_callback(self._stt_tasks.discard)
+
+    async def _recognize(self, pcm: bytes) -> str:
+        try:
+            text = clean_transcript(await self.stt.transcribe(pcm, IN_RATE) or "")
+        except Exception:
+            return ""
+        if text and self._speaking and asyncio.current_task() is self._preview:
+            self._preview_text = text
+            self._preview_intent = self._navigation(text)
+            self._emit(LiveEvent("transcript_in", text=text, args={"snapshot": True}))
+        return text
 
     def _finish_utterance(self) -> None:
         self._speaking = False
         self._emit(LiveEvent("activity", active=False))
+        preview = self._preview if self._preview_samples == self._speech_samples else None
+        if self._preview and not preview:
+            self._preview.cancel()
         voiced_ms = self._speech_samples * 1000 / IN_RATE
         audio_bytes = bytes(self._utterance)
         self._utterance.clear()
@@ -227,13 +279,13 @@ class OpenAICompatLiveBackend:
         self._silent_samples = 0
         if voiced_ms < MIN_SPEECH_MS or not audio_bytes:
             return
-        task = asyncio.create_task(self._transcribe_and_dispatch(audio_bytes))
+        task = asyncio.create_task(self._transcribe_and_dispatch(audio_bytes, preview))
         self._stt_tasks.add(task)
         task.add_done_callback(self._stt_tasks.discard)
 
-    async def _transcribe_and_dispatch(self, pcm: bytes) -> None:
+    async def _transcribe_and_dispatch(self, pcm: bytes, preview=None) -> None:
         try:
-            raw = await self.stt.transcribe(pcm, IN_RATE)
+            raw = (await preview if preview else "") or await self.stt.transcribe(pcm, IN_RATE)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -246,7 +298,56 @@ class OpenAICompatLiveBackend:
         if is_stop(text):
             self._interrupt_active_turn()
             return
+        frame = self._latest_frame
+        intent = self._preview_intent if preview and self._preview_text == text else self._navigation(text)
+        if intent and frame:
+            line = instant.plan(intent, frame.width, frame.height)[0]
+            self._turn_task = asyncio.create_task(self._quick_action(text, line))
+            return
         await self.send_text(text)
+
+    def _navigation(self, text: str):
+        """Prepare local navigation early. Only the final transcript may commit it."""
+        if self._guide or self._extra:
+            return None
+        request = text.casefold().rstrip(".!?")
+        # Loopback Whisper sometimes repeats a short sentence on trailing silence.
+        first, sep, second = request.partition(". ")
+        if sep and first == second:
+            request = first
+        for prefix in ("пролистай ", "прокрути ", "листай "):
+            if request.startswith(prefix):
+                request = {"вниз": "scroll down", "вверх": "scroll up"}.get(request[len(prefix) :], request)
+        for app in ("Safari", "Mail", "Finder", "Notes", "Calendar", "Music"):
+            if request in ("открой " + app.lower(), "open " + app.lower()):
+                return instant.match("open " + app)
+        if request.startswith("scroll "):
+            intent = instant.match(request)
+            if intent and intent.kind == "scroll":
+                return intent
+        return None
+
+    async def _quick_action(self, text: str, line: str) -> None:
+        self._history.append(Message("user", text))
+        _, future = self._act([line])
+        try:
+            result = await asyncio.wait_for(future, timeout=30)
+            self._history.append(Message("assistant", line))
+            self._history.append(Message("user", f"Result: {result.get('ok', False)}"))
+        except TimeoutError:
+            self._emit(LiveEvent("error", text="Action timed out"))
+        self._emit(LiveEvent("turn_complete"))
+
+    def _act(self, lines: list[str]):
+        return self._tool("act", {"lines": lines})
+
+    def _tool(self, name: str, args: dict):
+        call_id = f"cl_{uuid.uuid4().hex[:10]}"
+        fut = asyncio.get_running_loop().create_future()
+        self._pending_tools[call_id] = fut
+        self._active_call_ids.add(call_id)
+        self._emit(LiveEvent("tool_call", call_id=call_id, name=name, args=args))
+        return call_id, fut
 
     async def send_text(self, text: str) -> None:
         if self._closed or not text.strip():
@@ -277,38 +378,41 @@ class OpenAICompatLiveBackend:
         if not self._closed:
             self._events_q.put_nowait(ev)
 
-    def _dispatch_line(self, cmd: Command | str) -> tuple[str, asyncio.Future[dict[str, Any]]] | None:
-        """Convert one parsed command line into an immediate non-blocking LiveEvent tool call."""
-        if isinstance(cmd, str):
-            call_id = f"cl_{uuid.uuid4().hex[:10]}"
-            fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-            self._pending_tools[call_id] = fut
-            self._active_call_ids.add(call_id)
-            self._emit(LiveEvent("tool_call", call_id=call_id, name="act", args={"lines": [cmd]}))
-            return call_id, fut
+    def _dispatch_chunk(self, commands, raw_lines, dispatched) -> bool:
+        """Batch adjacent actions without waiting for another network chunk."""
+        batch = []
 
-        verb = cmd.verb
-        if verb == "done":
-            return None
-        if verb == "say":
-            text = str(cmd.args.get("text", "")).strip()
-            if not text:
-                return None
-            self._emit(LiveEvent("transcript_out", text=text))
-            call_id = f"cl_{uuid.uuid4().hex[:10]}"
-            fut = asyncio.get_running_loop().create_future()
-            self._pending_tools[call_id] = fut
-            self._active_call_ids.add(call_id)
-            self._emit(LiveEvent("tool_call", call_id=call_id, name="say", args={"text": text}))
-            return call_id, fut
+        def flush():
+            if batch:
+                dispatched.append(("\n".join(batch), *self._act(batch.copy())))
+                batch.clear()
 
-        tool_name = "draw" if verb in draw.ALL_DRAW_VERBS else "act"
-        call_id = f"cl_{uuid.uuid4().hex[:10]}"
-        fut = asyncio.get_running_loop().create_future()
-        self._pending_tools[call_id] = fut
-        self._active_call_ids.add(call_id)
-        self._emit(LiveEvent("tool_call", call_id=call_id, name=tool_name, args={"lines": [cmd.raw]}))
-        return call_id, fut
+        for cmd in commands:
+            if isinstance(cmd, Rejected) and not REF.search(cmd.raw):
+                continue
+            verb = cmd.verb if isinstance(cmd, Command) else "act"
+            if verb not in draw.ALL_DRAW_VERBS and verb not in ("say", "done"):
+                if not self._guide:
+                    raw_lines.append(cmd.raw)
+                    batch.append(cmd.raw)
+                    if len(batch) == ACT_LINE_LIMIT:
+                        flush()
+                continue
+            flush()
+            raw_lines.append(cmd.raw)
+            if verb == "done":
+                return True
+            if verb == "say":
+                text = str(cmd.args.get("text", "")).strip()
+                if not text:
+                    continue
+                self._emit(LiveEvent("transcript_out", text=text, args={"line": True}))
+                call = self._tool("say", {"text": text})
+            else:
+                call = self._tool("draw", {"lines": [cmd.raw]})
+            dispatched.append((cmd.raw, *call))
+        flush()
+        return False
 
     async def _wait_for_fresh_frame(self, after_seq: int, timeout: float) -> Frame | None:
         if self._frame_seq > after_seq and self._latest_frame is not None:
@@ -349,37 +453,17 @@ class OpenAICompatLiveBackend:
                 saw_done = False
                 seq_before_act = self._frame_seq
 
-                def _handle_parsed(parsed: Command | Rejected) -> None:
-                    nonlocal saw_done
-                    if isinstance(parsed, Rejected):
-                        # Symbolic @"target" lines are resolved downstream by LiveAgent.
-                        if REF.search(parsed.raw):
-                            raw_lines.append(parsed.raw)
-                            res = self._dispatch_line(parsed.raw)
-                            if res is not None:
-                                cid, fut = res
-                                dispatched.append((parsed.raw, cid, fut))
-                        return
-                    raw_lines.append(parsed.raw)
-                    if parsed.verb == "done":
-                        saw_done = True
-                        return
-                    res = self._dispatch_line(parsed)
-                    if res is not None:
-                        cid, fut = res
-                        dispatched.append((parsed.raw, cid, fut))
-
                 self.last_send_at = time.monotonic()
                 async for chunk in self.provider.stream(
                     messages,
                     images=[frame],
                     max_tokens=self.max_tokens,
                 ):
-                    for parsed in parser.feed(chunk):
-                        _handle_parsed(parsed)
+                    if not saw_done:
+                        saw_done = self._dispatch_chunk(parser.feed(chunk), raw_lines, dispatched)
 
-                for parsed in parser.flush():
-                    _handle_parsed(parsed)
+                if not saw_done:
+                    saw_done = self._dispatch_chunk(parser.flush(), raw_lines, dispatched)
 
                 timing = getattr(self.provider, "timing", None)
                 if timing and (timing.input_tokens or timing.output_tokens):

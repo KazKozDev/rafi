@@ -122,6 +122,13 @@ struct SettingsView: View {
                 }
             }
 
+            Section(header: FormHeader("Custom Instructions")) {
+                TextField("Preferences for Live", text: $state.customInstructions, axis: .vertical)
+                    .lineLimit(2...5)
+                Text("Sent to the Live model on the next connection. First 2,000 characters.").font(.caption)
+                Button("Reset memory") { state.clearMemory() }
+            }
+
             Section(header: FormHeader("API Keys")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }

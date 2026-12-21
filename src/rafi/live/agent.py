@@ -265,6 +265,7 @@ class LiveAgent:
         burst_s: float = 2.0,
         speak: bool = False,
     ):
+        self.instructions = ""
         self.s = session
         self.backend = backend
         self.resolver = resolver
@@ -316,7 +317,17 @@ class LiveAgent:
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        guide = getattr(self.s, "mode", None) == "guide"
+        extra = ""
+        if self.instructions:
+            extra += "\nUser preferences (subject to safety and mode restrictions): " + self.instructions
+        if guide:
+            extra += ("\nGUIDE ONLY: never act or delegate. Use circle, arrow, label and say "
+                      "to teach one step at a time. Wait for the user to act.")
+        configure = getattr(self.backend, "configure_session", None)
+        if configure:
+            configure(guide, extra)
+        await self.backend.connect(LIVE_PROMPT + extra, TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -486,7 +497,7 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
-            self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
+            self.user_text = ev.text if ev.final or ev.args.get("snapshot") else self.user_text + ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
             if ev.final and self.duplex and is_stop(ev.text):
@@ -494,6 +505,8 @@ class LiveAgent:
         elif ev.kind == "transcript_out":
             if self.heard_stop:
                 return
+            if self.agent_text and ev.args.get("line"):
+                self.agent_text += " "
             self.agent_text += ev.text
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
@@ -669,6 +682,8 @@ class LiveAgent:
         return resolved, None
 
     async def tool_act(self, lines: list[str] | str = ()) -> dict:
+        if getattr(self.s, "mode", None) == "guide":
+            return {"ok": False, "error": "Guide only: use draw and say"}
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:

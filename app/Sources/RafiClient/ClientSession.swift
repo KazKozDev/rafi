@@ -122,7 +122,7 @@ public final class ClientSession {
     public var confirmCountdown: Double
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
-    public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush() } } }
+    public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush(); stopSpeaking() } } }
     public var events = SessionEvents()
     public let clock = SessionClock()
     public let executor: Executor
@@ -319,6 +319,7 @@ public final class ClientSession {
     }
 
     public func close() {
+        stopSpeaking()
         stopped = true
         connection.onEvent = nil
         connection.onOpen = nil
@@ -634,13 +635,14 @@ public final class ClientSession {
 
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
-    public func startLive(provider: String? = nil) {
+    public func startLive(provider: String? = nil, instructions: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
-        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive))
+        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive, instructions: instructions))
     }
 
     public func stopLive() {
+        stopSpeaking()
         send(EventType.liveStop, [String: String]())
         voice.flush()
     }
@@ -952,7 +954,7 @@ public final class ClientSession {
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
                 live = l.on ? l : nil
-                if !l.on { voice.flush() }
+                if !l.on { voice.flush(); stopSpeaking() }
                 overlay?.model.set(state: l.on && config.sendsMicrophone ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
@@ -964,7 +966,10 @@ public final class ClientSession {
             }
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
-                if a.interrupted == true { voice.flush() }
+                if a.interrupted == true || (a.who == "user" && a.active) {
+                    voice.flush()
+                    stopSpeaking()
+                }
                 if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
@@ -1042,7 +1047,9 @@ public final class ClientSession {
     /// A `say` line: the bubble, and the voice unless Live is talking itself.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if live == nil, !stopped { speaker?.speak(text) }
+        if !stopped, live == nil || (speakLive && live?.provider?.hasPrefix("compat-live:") == true) {
+            speaker?.speak(text)
+        }
         events.say(text)
     }
 
@@ -1370,6 +1377,7 @@ public final class ClientSession {
         queue.removeAll()
         insertPending = false
         if scope == .escape {
+            stopSpeaking()
             voice.flush()
             escapePressed()
         }
