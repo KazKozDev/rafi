@@ -362,3 +362,43 @@ private func runOverlayErrorReset(_ state: AppState) {
     state.setLive(false)
     #expect(!state.live && !state.qwenAudio && state.voiceStaysLocal)
 }
+
+@MainActor @Test func autoLiveStartsLiveAtLaunchWhenConsentCovers() {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    #expect(state.autoLive)  // immediate sending is on by default
+    #expect(state.startAutoLiveAtLaunch())
+    #expect(state.live && mic.starts == 1)
+}
+
+@MainActor @Test func stopLiveTurnsAutoLiveOffForTheNextLaunch() {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    state.setLive(true)
+    state.setLive(false)
+    #expect(!state.autoLive)
+    let mic2 = FakeMic()
+    let relaunched = AppState(store: UserDefaults(suiteName: "ai.rafi.app.listening-watch-tests")!, mic: mic2)
+    #expect(!relaunched.autoLive)
+    #expect(!relaunched.startAutoLiveAtLaunch())
+    #expect(!relaunched.live && mic2.starts == 0)
+}
+
+@MainActor @Test func startLiveTurnsAutoLiveOnForTheNextLaunch() {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    state.autoLive = false
+    state.setLive(true)
+    #expect(state.autoLive)
+    let relaunched = AppState(store: UserDefaults(suiteName: "ai.rafi.app.listening-watch-tests")!, mic: FakeMic())
+    #expect(relaunched.autoLive)
+}
+
+@MainActor @Test func autoLiveSkipsLaunchWhenVoiceStaysLocal() {
+    let mic = FakeMic()
+    let state = watchState(mic)
+    state.voiceLocal = true
+    state.liveProvider = "dashscope-live:test"
+    #expect(!state.startAutoLiveAtLaunch())
+    #expect(!state.live && mic.starts == 0)
+}

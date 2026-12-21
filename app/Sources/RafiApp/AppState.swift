@@ -222,6 +222,10 @@ final class AppState: ObservableObject {
     /// Live was asked for, but its company is not accepted yet: the
     /// disclosure names it, and accepting turns Live on.
     @Published var wantsLive = false
+    /// Start Live by itself at launch, sending to the already-approved
+    /// cloud providers without re-asking each time. On by default; the
+    /// Start/Stop Live buttons are the choice, and they persist it.
+    @Published var autoLive: Bool { didSet { defaults.set(autoLive, forKey: "autoLive") } }
     /// Who receives data right now (with the Live model while Live is on or asked for).
     var shownRecipients: [String] { recipients(includeLive: live || wantsLive) }
     /// Accepted, and the acceptance covers everyone who would receive data now.
@@ -359,8 +363,9 @@ final class AppState: ObservableObject {
             brainSettingsChanged()
         }
     }
-    // Start Live is the user action that enables Qwen audio for this session.
-    // Choosing a profile or using push-to-talk never enables streaming.
+    // Start Live enables Qwen audio and persists it (autoLive), so later
+    // launches start Live by themselves. Choosing a profile or using
+    // push-to-talk never enables streaming.
     var usesQwenLive: Bool { LiveProviders.forApp(liveProvider) == LiveProviders.qwenOmni }
     var qwenAudio: Bool { live && usesQwenLive }
     var liveActionTitle: String {
@@ -551,6 +556,7 @@ final class AppState: ObservableObject {
         earlyNavigation = d.object(forKey: "earlyNavigation") as? Bool ?? true
         customInstructions = d.string(forKey: "customInstructions") ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
+        autoLive = d.object(forKey: "autoLive") as? Bool ?? true  // immediate sending, unless Stop Live turned it off
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
@@ -1365,7 +1371,7 @@ final class AppState: ObservableObject {
 
     func setLive(_ on: Bool) {
         if on == live { return }
-        if !on { wantsLive = false; endLive(notify: true); return }
+        if !on { wantsLive = false; autoLive = false; endLive(notify: true); return }
         if !liveRouteAllowed {
             wantsLive = false
             notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
@@ -1388,6 +1394,7 @@ final class AppState: ObservableObject {
             return
         }
         live = true
+        autoLive = true
         liveDetail = "Starting"
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
@@ -1406,6 +1413,16 @@ final class AppState: ObservableObject {
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
+    }
+
+    /// At launch, when immediate sending is on, start Live exactly like the
+    /// Start Live button (the route and consent gates in setLive still
+    /// apply). True when startup is handled here, so the caller does not
+    /// also connect: Live is on, waiting on the disclosure, or connecting.
+    func startAutoLiveAtLaunch() -> Bool {
+        guard autoLive, liveRouteAllowed else { return false }
+        setLive(true)
+        return live || wantsLive || status == .connecting
     }
 
     /// Push to talk: hold ⌃Space. In Live mode the mic is already open.
