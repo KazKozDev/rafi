@@ -1,0 +1,216 @@
+"""Tests for OpenAI-compatible providers (DashScope/Alibaba, DeepInfra, Fireworks,
+Baseten), Cyrillic AX resolution, and full-duplex OpenAICompatLiveBackend."""
+
+from __future__ import annotations
+
+import asyncio
+import struct
+from typing import AsyncIterator, Sequence
+
+import pytest
+
+from rafi.commands import NORM1000
+from rafi.config import Config
+from rafi.live import LiveEvent, make_backend, match_ax, uses_local_stt_pipeline
+from rafi.live.openai_compat_live import OpenAICompatLiveBackend
+from rafi.providers import get_provider
+from rafi.providers.base import Frame, Message, StreamTiming, ToolSpec
+
+
+class FakeStreamingProvider:
+    vendor = "dashscope"
+    model = "deepseek-v4.1-flash-1017"
+    name = "dashscope:deepseek-v4.1-flash-1017"
+    coordinate_space = NORM1000
+
+    def __init__(self, turns: list[list[str]], *, delay_s: float = 0.0):
+        self.turns = list(turns)
+        self.delay_s = delay_s
+        self.calls: list[list[Message]] = []
+        self.timing = StreamTiming()
+
+    async def stream(
+        self,
+        messages: list[Message],
+        *,
+        images: Sequence[Frame] = (),
+        tools: Sequence[ToolSpec] = (),
+        max_tokens: int = 800,
+    ) -> AsyncIterator[str]:
+        self.calls.append(list(messages))
+        self.timing = StreamTiming()
+        chunks = self.turns.pop(0) if self.turns else ["done\n"]
+        for ch in chunks:
+            if self.delay_s:
+                await asyncio.sleep(self.delay_s)
+            yield ch
+
+
+class FakeSTT:
+    name = "fake:stt"
+
+    def __init__(self, replies: list[str]):
+        self.replies = list(replies)
+        self.calls = 0
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        self.calls += 1
+        return self.replies.pop(0) if self.replies else ""
+
+
+def _tone_pcm(amplitude: int, ms: int, rate: int = 16_000) -> bytes:
+    n = int(rate * ms / 1000)
+    return struct.pack(f"<{n}h", *([amplitude] * n))
+
+
+def test_openai_compatible_vendors_and_deepseek_flash_optimizations(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-dashscope")
+    monkeypatch.setenv("DEEPINFRA_API_KEY", "test-deepinfra")
+    monkeypatch.setenv("FIREWORKS_API_KEY", "test-fireworks")
+    monkeypatch.setenv("BASETEN_API_KEY", "test-baseten")
+    cfg = Config()
+
+    dash = get_provider("dashscope:deepseek-v4.1-flash-1017", cfg)
+    assert dash.coordinate_space == NORM1000
+    assert "dashscope-intl.aliyuncs.com/compatible-mode/v1" in dash.base_url
+    payload_dash = dash.payload([Message("user", "hi")], [], 200)
+    assert payload_dash.get("enable_thinking") is False
+
+    ali = get_provider("alibaba:deepseek-v4.1-flash-1017", cfg)
+    assert ali.coordinate_space == NORM1000
+    assert ali.payload([Message("user", "hi")], [], 200).get("enable_thinking") is False
+
+    for spec in (
+        "deepinfra:deepseek-ai/DeepSeek-V4.1-Flash",
+        "fireworks:accounts/fireworks/models/deepseek-v4.1-flash",
+        "baseten:deepseek-v4.1-flash",
+    ):
+        prov = get_provider(spec, cfg)
+        assert prov.coordinate_space == NORM1000
+        assert prov.payload([Message("user", "hi")], [], 200).get("thinking") == {"type": "disabled"}
+
+
+def test_qwen_realtime_keeps_ws_url_when_dashscope_is_compatible_mode(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-dashscope")
+    cfg = Config()
+    backend = make_backend("qwen:qwen3.8-omni-flash-realtime", cfg)
+    assert "api-ws/v1" in backend.url()
+    assert "compatible-mode" not in backend.url()
+
+
+def test_cyrillic_ax_matching():
+    candidates = [
+        {"role": "AXTextField", "title": "Поиск", "x": 100, "y": 40, "w": 200, "h": 30},
+        {"role": "AXButton", "title": "Отправить", "x": 320, "y": 40, "w": 80, "h": 30},
+        {"role": "AXRow", "title": "Результат Альфа", "x": 100, "y": 100, "w": 300, "h": 24},
+        {"role": "AXRow", "title": "Результат Бета", "x": 100, "y": 140, "w": 300, "h": 24},
+    ]
+    found_btn = match_ax("нажми кнопку Отправить", candidates)
+    assert found_btn is not None and found_btn[0]["title"] == "Отправить"
+
+    found_field = match_ax("поле Поиск", candidates)
+    assert found_field is not None and found_field[0]["title"] == "Поиск"
+
+    found_second = match_ax("второй результат", candidates)
+    assert found_second is not None and found_second[0]["title"] == "Результат Бета"
+
+
+def test_live_vendor_registration_and_local_stt_flag(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-dashscope")
+    cfg = Config()
+    cfg.stt = "fake:hello"
+    assert uses_local_stt_pipeline("dashscope-live:deepseek-v4.1-flash-1017")
+    assert uses_local_stt_pipeline("compat-live:deepseek:deepseek-flash")
+    assert not uses_local_stt_pipeline("gemini-live:gemini-live-1")
+
+    backend = make_backend("dashscope-live:deepseek-v4.1-flash-1017", cfg)
+    assert isinstance(backend, OpenAICompatLiveBackend)
+    assert backend.provider_spec == "dashscope:deepseek-v4.1-flash-1017"
+    assert backend.direct_coordinates is True
+    assert backend.full_duplex is True
+
+
+def test_compat_live_streams_norm1000_actions_and_handles_barge_in():
+    async def _run():
+        cfg = Config()
+        provider = FakeStreamingProvider(
+            turns=[
+                ['click 500 250\n', 'type "hello"\n', 'done\n'],
+            ]
+        )
+        stt = FakeSTT(["открой поиск"])
+        backend = OpenAICompatLiveBackend(
+            "dashscope:deepseek-v4.1-flash-1017", cfg, provider=provider, stt=stt, silence_ms=150
+        )
+        await backend.connect("", [])
+        await backend.send_frame(Frame(b"\xff\xd8\xff", 1000, 800, 1.0))
+
+        collected: list[LiveEvent] = []
+
+        async def consumer():
+            async for ev in backend.events():
+                collected.append(ev)
+                if ev.kind == "tool_call":
+                    await backend.send_tool_result(ev.call_id, ev.name, {"ok": True})
+                elif ev.kind == "turn_complete":
+                    break
+
+        task = asyncio.create_task(consumer())
+        # Feed voiced speech then silence to trigger VAD + STT -> streaming actions.
+        await backend.send_audio(_tone_pcm(12000, 240), 16_000)
+        await backend.send_audio(_tone_pcm(0, 240), 16_000)
+
+        await asyncio.wait_for(task, timeout=3.0)
+        await backend.close()
+
+        tool_calls = [ev for ev in collected if ev.kind == "tool_call"]
+        assert len(tool_calls) == 2
+        assert tool_calls[0].name == "act"
+        assert tool_calls[0].args["lines"] == ["click 500 200 left"]
+        assert tool_calls[1].args["lines"] == ['type "hello"']
+        assert any(ev.kind == "transcript_in" and ev.text == "открой поиск" for ev in collected)
+
+    asyncio.run(_run())
+
+
+def test_compat_live_barge_in_cancels_inflight_stream():
+    async def _run():
+        cfg = Config()
+        provider = FakeStreamingProvider(
+            turns=[
+                ['click 100 100\n', 'click 200 200\n', 'done\n'],
+                ['say "Понял"\n', 'done\n'],
+            ],
+            delay_s=0.25,
+        )
+        stt = FakeSTT(["стой, просто скажи"])
+        backend = OpenAICompatLiveBackend(
+            "dashscope:deepseek-v4.1-flash-1017", cfg, provider=provider, stt=stt, silence_ms=150
+        )
+        await backend.connect("", [])
+        await backend.send_frame(Frame(b"\xff\xd8\xff", 1000, 800, 1.0))
+
+        collected: list[LiveEvent] = []
+
+        async def consumer():
+            async for ev in backend.events():
+                collected.append(ev)
+                if ev.kind == "tool_call":
+                    await backend.send_tool_result(ev.call_id, ev.name, {"ok": True})
+                elif ev.kind == "turn_complete":
+                    break
+
+        task = asyncio.create_task(consumer())
+        await backend.send_text("сделай клики")
+        await asyncio.sleep(0.08)
+        # User speaks over the in-flight stream -> barge-in cancels turn 1 immediately.
+        await backend.send_audio(_tone_pcm(12000, 240), 16_000)
+        await backend.send_audio(_tone_pcm(0, 240), 16_000)
+
+        await asyncio.wait_for(task, timeout=4.0)
+        await backend.close()
+
+        assert any(ev.kind == "interrupted" for ev in collected)
+        assert any(ev.kind == "transcript_out" and ev.text == "Понял" for ev in collected)
+
+    asyncio.run(_run())
