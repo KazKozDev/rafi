@@ -105,7 +105,7 @@ enum DrawMetrics {
 extension DrawItem {
     var color: Color {
         if let c = DrawColor.rgba(spec.color) { return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }
-        return Theme.Palette.canopy
+        return Theme.Palette.sky
     }
 
     var lineWidth: CGFloat {
@@ -315,7 +315,7 @@ enum DrawRenderer {
         let d = DrawMetrics.mark
         let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
         c.fill(Path(ellipseIn: r), with: .color(disc))
-        let f = c.resolve(Text("F").font(.system(size: 9.5, weight: .heavy, design: .rounded)).foregroundColor(ink))
+        let f = c.resolve(Text("×").font(.system(size: 9.5, weight: .heavy, design: .rounded)).foregroundColor(ink))
         c.draw(f, at: p)
     }
 
@@ -495,20 +495,20 @@ struct AnswerCard: View {
     @ViewBuilder func block(_ b: AnswerBlock) -> some View {
         switch b {
         case .heading(let level, let t):
-            inline(t).font(.system(size: level == 1 ? 15 : 13.5, weight: .semibold)).foregroundStyle(Theme.Palette.ink)
+            inline(t).font(.system(size: level == 1 ? 17 : 14, weight: .bold)).foregroundStyle(Theme.Palette.ink)
                 .padding(.top, 2)
         case .paragraph(let t):
-            inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+            inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
         case .bullet(let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Circle().fill(accent).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .numbered(let n, let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.white)
                     .frame(width: 18, height: 18).background(Circle().fill(accent))
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .code(let t):
             Text(t).font(Theme.Typography.mono).foregroundStyle(Theme.Palette.ink)

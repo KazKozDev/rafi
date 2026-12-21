@@ -13,7 +13,7 @@ extension OnboardingView {
     @ViewBuilder var voiceStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Text("Hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("Hold").font(T.command).foregroundStyle(OB.ink)
                 if state.companion.talk == .defaultTalk {
                     OBKeycap(text: "⌃ control")
                     Text("+").font(.title3).foregroundStyle(OB.ink2)
@@ -21,14 +21,14 @@ extension OnboardingView {
                 } else {
                     OBKeycap(text: state.companion.talk.display)
                 }
-                Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("to talk, in any app.").font(T.command).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
             .obLabel("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
 
             speechModelList
 
-            OBSwitch(title: "Also speak replies", detail: "Off by default. Answers are always written on screen; this reads them out loud too.",
+            OBSwitch(title: "Also speak replies", detail: "Read on-screen replies aloud.",
                      isOn: $state.voiceOn, hint: "Turns spoken replies on or off. Answers stay written on screen either way.")
             if state.voiceOn {
                 HStack(spacing: 12) {
@@ -43,7 +43,7 @@ extension OnboardingView {
                     .buttonStyle(OBSecondaryButton())
                     .obControl("Play a test reply", hint: "Speaks one sample line in the chosen voice. No microphone needed.")
                 }
-                Text(voiceNote).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text(voiceNote).font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
         .onAppear { if !isStatic { speech.refresh() } }
@@ -59,14 +59,14 @@ extension OnboardingView {
 
     @ViewBuilder var speechModelList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Speech to text").font(.system(.headline)).foregroundStyle(OB.ink)
+            Text("Speech to text").font(T.headline).foregroundStyle(OB.ink)
                 .obLabel("Speech to text").accessibilityAddTraits(.isHeader)
             if !speech.available {
-                Text("On-device speech needs Python 3.12 or 3.13 in this brain. You can still use the cloud, or set it up later in Settings > Voice.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text("Local speech requires Python 3.12 or 3.13.")
+                    .font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             } else if speech.needsRuntime {
-                Text("On-device speech is not part of this brain. Rafi.dmg includes it. You can still use the cloud.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text("Install Rafi.dmg for local speech.")
+                    .font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
                 ForEach(Array(LocalSpeechModel.all.enumerated()), id: \.element.id) { i, m in
@@ -78,14 +78,14 @@ extension OnboardingView {
             }
             .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(OB.line, lineWidth: 1))
-            Text(speechNote).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+            Text(speechNote).font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     var speechNote: String {
         state.speechModel.isEmpty
-            ? "Nothing downloads until you pick a model. You can continue without one and pick it later in Settings > Voice."
-            : "Your voice stays on this Mac, so Live mode stays off. The text of what you say still goes to your model."
+            ? "You can choose a model later."
+            : "Local dictation sends only the transcript to your model."
     }
 
     func speechRow(_ m: LocalSpeechModel) -> some View {
@@ -98,8 +98,8 @@ extension OnboardingView {
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(m.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                    Text(m.isDefault ? "Recommended · \(m.size)" : m.size).font(.callout).foregroundStyle(OB.ink2)
+                    Text(m.name).font(T.headline).foregroundStyle(OB.ink)
+                    Text(m.isDefault ? "Recommended · \(m.size)" : m.size).font(T.callout).foregroundStyle(OB.ink2)
                 }
                 if case .downloading(let p) = s {
                     HStack(spacing: 8) {
@@ -107,9 +107,9 @@ extension OnboardingView {
                         Text("Downloading \(Int(p * 100))%").font(.callout.monospacedDigit()).foregroundStyle(OB.ink2)
                     }
                 } else if case .failed(let why) = s {
-                    Text(why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(why).font(T.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(m.note).font(.callout).foregroundStyle(OB.ink2).lineLimit(1)
+                    Text(m.note).font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -155,9 +155,9 @@ extension OnboardingView {
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(on ? OB.accentText : OB.ink2)
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Cloud").font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                Text("No download. Your voice goes with your request, to the companies you agreed to.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text("Cloud").font(T.headline).foregroundStyle(OB.ink)
+                Text("Sends audio to your approved providers.")
+                    .font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)

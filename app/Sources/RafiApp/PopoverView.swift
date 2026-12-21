@@ -46,14 +46,14 @@ struct PopoverView: View {
             HUDConfirmation(model: state.overlay.model)
             if state.live && !state.liveCaption.isEmpty {
                 Text(state.liveCaption)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(T.command)
                     .foregroundStyle(.white).lineLimit(5).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     .background(.black, in: RoundedRectangle(cornerRadius: 18))
             }
             if state.live && !state.liveTiming.isEmpty {
                 Text(state.liveTiming)
-                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .font(T.label).monospacedDigit()
                     .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
                     .background(.black, in: Capsule())
             }
@@ -99,14 +99,14 @@ struct PopoverView: View {
             .overlay(alignment: .leading) {
                 if state.draft.isEmpty {
                     Text(state.live ? (state.liveDetail ?? "Слушаю…") : "Управлять компьютером…")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(T.command)
                         .foregroundStyle(Color.white.opacity(state.live ? 1 : 0.72))
                         .lineLimit(1)
                         .allowsHitTesting(false)
                 }
             }
             .textFieldStyle(.plain)
-            .font(.system(size: 17, weight: .bold))
+            .font(T.command)
             .foregroundStyle(.white)
             .focused($askFocused)
             .onSubmit {
@@ -190,7 +190,7 @@ struct PopoverView: View {
         HStack(spacing: 10) {
             Circle().fill(isError ? Color.orange : Color.green).frame(width: 8, height: 8)
             Text(text)
-                .font(.system(size: 13, weight: .semibold))
+                .font(T.label)
                 .foregroundStyle(.white)
                 .lineLimit(2)
             Spacer(minLength: 0)
@@ -215,7 +215,7 @@ struct PopoverView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).colorScheme(.dark)
                     Text(t.title)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(T.command)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Spacer()
@@ -225,7 +225,7 @@ struct PopoverView: View {
                 }
                 if let activeStep = t.steps.last(where: { $0.status == .active }) ?? t.steps.last {
                     Text(activeStep.text)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(T.headline)
                         .foregroundStyle(Color.white.opacity(0.85))
                         .lineLimit(2)
                 }
@@ -240,7 +240,7 @@ struct PopoverView: View {
     private func answerBar(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text)
-                .font(.system(size: 15, weight: .bold))
+                .font(T.command)
                 .foregroundStyle(.white)
                 .lineLimit(6)
                 .textSelection(.enabled)
@@ -283,7 +283,7 @@ private struct HUDConfirmation: View {
         if let c = model.confirm {
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(c.summary).font(.system(size: 17, weight: .bold))
+                    Text(c.summary).font(T.command)
                     HStack {
                         Text("\(Int(ceil(c.remaining(at: BuddyModel.now)))) s")
                         Spacer()

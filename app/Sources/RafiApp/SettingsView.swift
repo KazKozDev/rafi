@@ -2,7 +2,7 @@ import RafiClient
 import RafiCore
 import SwiftUI
 
-/// Simplified Settings: 4 clean panes, 600 x 440.
+/// Simplified Settings: 4 clean panes, 708 x 546.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case models = "Models"
@@ -11,12 +11,12 @@ struct SettingsView: View {
         case system = "System"
 
         var id: String { rawValue }
-        var icon: (String, Color) {
+        var icon: String {
             switch self {
-            case .models: return ("cpu", P.sky)
-            case .voice: return ("mic.fill", P.canopy)
-            case .controls: return ("slider.horizontal.3", P.hold)
-            case .system: return ("gearshape.fill", .gray)
+            case .models: return "cpu"
+            case .voice: return "mic.fill"
+            case .controls: return "slider.horizontal.3"
+            case .system: return "gearshape"
             }
         }
     }
@@ -32,19 +32,34 @@ struct SettingsView: View {
     @ViewState var showVisualOptions = false
 
     var body: some View {
-        NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
-                Label {
-                    Text(p.rawValue).font(T.body)
-                } icon: {
-                    Image(systemName: p.icon.0).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(p.icon.1.opacity(0.85)))
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    RafiMark().frame(width: 21, height: 21)
+                    Text("Rafi").font(T.command)
+                }.padding(.horizontal, 10).padding(.bottom, 18)
+                ForEach(Pane.allCases) { item in
+                    Button { pane = item } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: item.icon).frame(width: 19)
+                            Text(item.rawValue)
+                        }
+                        .font(T.headline)
+                        .foregroundStyle(item == pane ? P.ink : P.ink2)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                        .background(item == pane ? P.ink.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(item == pane ? .isSelected : [])
                 }
-                .tag(p)
+                Spacer()
             }
-            .navigationSplitViewColumnWidth(150)
-        } detail: {
+            .padding(.horizontal, 12).padding(.top, 22)
+            .frame(width: 170)
+            .background(Color(white: 0.055))
+            Divider()
             Group {
                 switch pane ?? .models {
                 case .models: modelsPane
@@ -54,22 +69,27 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .font(T.body)
+            .scrollContentBackground(.hidden)
+            .background(P.surface)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text((pane ?? .models).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
+                    .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 6)
+                    .background(P.surface)
             }
         }
-        .tint(P.canopy)
-        .frame(width: 600, height: 440)
+        .background(P.surface)
+        .tint(.gray)
+        .frame(width: 708, height: 546)
     }
 
     // MARK: - Models
 
     var modelsPane: some View {
         Form {
-            Section(header: FormHeader("AI Model")) {
+            Section(header: FormHeader("Connection")) {
                 LabeledContent("Provider") {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
                         state.provider = name
@@ -77,15 +97,15 @@ struct SettingsView: View {
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 220)
+                    }.labelsHidden().frame(width: 270)
                 }
                 LabeledContent("Model") {
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 220)
+                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 270)
                         .onSubmit { state.brainSettingsChanged() }
                 }
                 LabeledContent("Live model") {
                     HStack(spacing: 6) {
-                        TextField("", text: $state.liveProvider).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 195)
+                        TextField("", text: $state.liveProvider).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 220)
                             .onSubmit { state.brainSettingsChanged() }
                         Menu("Presets") {
                             Button("Alibaba DashScope (DeepSeek V4.1 Flash)") {
@@ -125,16 +145,16 @@ struct SettingsView: View {
                                 state.liveProvider = "openai-realtime:gpt-realtime-2.1"
                                 state.brainSettingsChanged()
                             }
-                        }.frame(width: 72)
+                        }.fixedSize()
                     }
                 }
             }
 
             Section(header: FormHeader("Live input")) {
                 if state.liveProvider == LiveProviders.qwenOmni {
-                    Toggle("Allow Qwen Live to send audio and screen to Alibaba Cloud", isOn: $state.allowQwenAudio)
-                    Text("Only during Live. Dictation keeps its current settings. Permission resets on model change or app restart.")
-                        .font(.caption)
+                    Toggle("Share audio and screen with Alibaba Cloud", isOn: $state.allowQwenAudio)
+                    Text("Live only. Resets on restart or model change.")
+                        .font(T.caption)
                     Toggle("Speak replies aloud", isOn: $state.voiceOn)
                     if !KeychainStore.has(account: "DASHSCOPE_API_KEY") {
                         Text("Add a DashScope API key below.").foregroundStyle(.orange)
@@ -142,12 +162,12 @@ struct SettingsView: View {
                 } else if LiveProviders.usesLocalSTT(state.liveProvider) {
                     Toggle("Start navigation while I speak", isOn: $state.earlyNavigation)
                         .disabled(state.live)
-                    Text("Two matching partial transcripts can scroll or open a known app before you finish. Other actions wait.")
-                        .font(.caption)
+                    Text("Only scrolling and opening apps can start early.")
+                        .font(T.caption)
                 } else {
-                    Text("Live sends microphone audio and screen frames to the selected provider.")
+                    Text("Live shares audio and screen with this provider.")
                     if state.voiceKeptLocal {
-                        Text("Local speech is on. To stream audio, turn off local speech in Voice.")
+                        Text("Turn off local speech in Voice to use Live.")
                             .foregroundStyle(.orange)
                     }
                 }
@@ -156,7 +176,7 @@ struct SettingsView: View {
             Section(header: FormHeader("Custom Instructions")) {
                 TextField("Preferences for Live", text: $state.customInstructions, axis: .vertical)
                     .lineLimit(2...5)
-                Text("Sent to the Live model on the next connection. First 2,000 characters.").font(.caption)
+                Text("Next Live session · 2,000 characters max").font(T.caption)
                 Button("Reset memory") { state.clearMemory() }
             }
 
@@ -186,13 +206,13 @@ struct SettingsView: View {
 
             Section {
                 DisclosureGroup("Advanced connection", isExpanded: $showAdvancedBrain) {
-                    LabeledContent("Brain URL") {
+                    LabeledContent("Server URL") {
                         HStack(spacing: 8) {
                             TextField("", text: $state.brainURL).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 210)
                             if case .unreachable = state.status { Button("Retry") { state.connect() } }
                         }
                     }
-                    Toggle("Start local brain automatically", isOn: $state.autoStartBrain)
+                    Toggle("Start server automatically", isOn: $state.autoStartBrain)
                 }
             }
         }
@@ -214,7 +234,7 @@ struct SettingsView: View {
                 })) {
                     ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
                 }
-                Toggle("Local Whisper GPU server (127.0.0.1:8178)", isOn: Binding(get: { state.voiceLocal }, set: { state.setVoiceLocal($0) }))
+                Toggle("Local Whisper", isOn: Binding(get: { state.voiceLocal }, set: { state.setVoiceLocal($0) }))
             }
 
             Section(header: FormHeader("Spoken Replies")) {
@@ -230,10 +250,10 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Mode & Safety")) {
                 LabeledContent("Input mode") {
-                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 280)
+                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
                 }
-                Toggle("Allow Drive mode (real mouse & keyboard)", isOn: $state.driveConsent)
-                Toggle("Ask before risky actions (send, delete, pay)", isOn: $state.confirmRisky)
+                Toggle("Allow mouse and keyboard control", isOn: $state.driveConsent)
+                Toggle("Confirm risky actions", isOn: $state.confirmRisky)
                 HStack {
                     Text("Speed")
                     Spacer()
@@ -300,9 +320,9 @@ struct SettingsView: View {
                         state.loginItem.set(on)
                         launchAtLogin = state.loginItem.isOn
                     }))
-                    Toggle("Show cursor buddy", isOn: $state.showBuddy)
+                    Toggle("Show Rafi cursor", isOn: $state.showBuddy)
                     Toggle("Follow cursor when idle", isOn: $state.followCursor)
-                    Toggle("Allow drawing overlays on screen", isOn: $state.drawingOn)
+                    Toggle("Show drawings", isOn: $state.drawingOn)
                     Button("Clear memory") { state.clearMemory() }
                 }
             }

@@ -31,8 +31,8 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) var scheme
     @Environment(\.onboardingStatic) var isStatic
-    @ScaledMetric(relativeTo: .largeTitle) var titleSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .title3) var subtitleSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .largeTitle) var titleSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .title3) var subtitleSize: CGFloat = 14
     /// Screenshots only: Accessibility, Screen Recording, Microphone as shown.
     var previewGrants: [Bool]?
     var finish: () -> Void
@@ -127,7 +127,7 @@ struct OnboardingView: View {
 
     var primaryTitle: String {
         switch flow.step {
-        case .share: return "I understand"
+        case .share: return state.shownRecipients.isEmpty ? "Continue" : "Allow sharing"
         case .practice: return "Done"
         default: return "Continue"
         }
@@ -199,7 +199,8 @@ struct OnboardingView: View {
     /// filled; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 12) {
-            Text("Rafi").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
+            RafiMark().frame(width: 22, height: 22)
+            Text("Rafi").font(T.title).foregroundStyle(OB.ink)
                 .accessibilityHidden(true)
             Spacer()
             HStack(spacing: 2) {
@@ -296,14 +297,14 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
-        case .agent: return Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
-        case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
+        case .agent: return Copy(title: "Pick your agent", subtitle: "Choose an account or add a provider.")
+        case .share: return Copy(title: "Data access", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
             return grantedCount == 3
-                ? Copy(title: "All allowed", subtitle: "Rafi can see, hear and act. Nothing more to do here.")
-                : Copy(title: "Let Rafi see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
-        case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
-        case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
+                ? Copy(title: "All allowed", subtitle: "Permissions are ready.")
+                : Copy(title: "Let Rafi see, hear and act", subtitle: "Allow access in System Settings.")
+        case .voice: return Copy(title: "Talk to it", subtitle: "Choose where to transcribe your voice.")
+        case .practice: return Copy(title: "Try it safely", subtitle: "Practice here without changing your apps.")
         }
     }
 
@@ -321,44 +322,21 @@ struct OnboardingView: View {
 
     @ViewBuilder var shareStep: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // The disclosure itself, word for word (Disclosure.firstRun).
-            Text(state.disclosureText)
-                .font(.system(.title3, weight: .medium)).foregroundStyle(OB.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .obLabel(state.disclosureText)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2).fill(OB.action).frame(width: 4).padding(.vertical, 14)
-                        .accessibilityHidden(true)
-                }
-            Text(Disclosure.onDeviceSpeech)
-                .font(.callout).foregroundStyle(OB.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            if let new = state.disclosureNewLine {
-                Label(new, systemImage: "exclamationmark.circle.fill")
-                    .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-            }
+            SharingSummary(state: state)
             HStack(spacing: 12) {
-                Text("Share").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-                OBSegments(label: "Share", options: [(CaptureMode.screen, "Whole screen"), (CaptureMode.app, "Private mode: one app")],
+                Text("Share").font(T.label).foregroundStyle(OB.ink2)
+                OBSegments(label: "Share", options: [(CaptureMode.screen, "Whole screen"), (CaptureMode.app, "One app")],
                            selection: $state.captureMode)
             }
             if state.captureMode == .app {
                 privateAppRow
-                Text(state.sendingText + ".").font(.callout).foregroundStyle(OB.ink2)
-            } else {
-                Text(Disclosure.privateModeHint + " Turn it on here or later in Settings > Privacy.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     var privateAppRow: some View {
         HStack(spacing: 10) {
-            Text("App to share").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
+            Text("App to share").font(T.label).foregroundStyle(OB.ink2)
             Group {
                 if isStatic {
                     OBFieldLook(text: state.privateApp.isEmpty ? "Pick an app" : state.privateApp, placeholder: state.privateApp.isEmpty,
@@ -408,17 +386,17 @@ struct OnboardingView: View {
             }
         }
         if grantedCount < 3 {
-            Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
-                .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
+            Text("You can grant access later in System Settings.")
+                .font(T.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// An allowed permission, folded to one line.
     func permissionDone(_ p: PermissionInfo) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
+            Image(systemName: p.icon).font(T.headline).foregroundStyle(OB.ink2)
                 .frame(width: 28).accessibilityHidden(true)
-            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(p.name).font(T.headline).foregroundStyle(OB.ink)
             Spacer()
             OBStatusTag(on: true, onText: "Allowed")
         }
@@ -439,11 +417,11 @@ struct OnboardingView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                Text(p.why).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                if isMic, let note = micNote { Text(note).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
+                Text(p.name).font(T.command).foregroundStyle(OB.ink)
+                Text(p.why).font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                if isMic, let note = micNote { Text(note).font(T.label).foregroundStyle(OB.ink) }
                 if i == 0, let note = ControlPermission.note() {
-                    Text(note).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    Text(note).font(T.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -488,7 +466,7 @@ struct OnboardingView: View {
                 .disabled(guide.running)
                 .obControl(guide == .idle ? "Show me" : "Run again",
                            hint: "Rafi searches a practice directory in the picture above. Nothing on your Mac is touched.")
-                Text(guide.caption).font(.system(.body, weight: .medium)).foregroundStyle(OB.ink2)
+                Text(guide.caption).font(T.body).foregroundStyle(OB.ink2)
                     .obLabel("Practice: \(guide.caption)")
             }
             HStack(spacing: 10) {
@@ -499,10 +477,10 @@ struct OnboardingView: View {
                 .disabled(!flow.maySend(facts) || state.demo == .running)
                 .obControl(hasKey ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
                            hint: "Dry run: Rafi looks and plans on your real screen, and clicks nothing. Uses the model you picked.")
-                if let line = demoLine { Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
+                if let line = demoLine { Text(line).font(T.callout).foregroundStyle(OB.ink2).lineLimit(2) }
             }
             HStack(spacing: 12) {
-                Text("Mode").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
+                Text("Mode").font(T.label).foregroundStyle(OB.ink2)
                 OBSegments(label: "Mode", options: [(InputMode.background, "Background: acts for you"),
                                                     (.guide, "Guide: points, you click")],
                            selection: $state.mode)
@@ -535,7 +513,7 @@ struct OnboardingView: View {
     func safetyRow<Lead: View>(lead: Lead, text: String, spoken: String? = nil) -> some View {
         HStack(spacing: 12) {
             lead.frame(width: 78, alignment: .leading).accessibilityHidden(true)
-            Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(text).font(T.headline).foregroundStyle(OB.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -552,12 +530,12 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 if let open { OBKeycap(text: open.display) }
                 Text(open == nil ? fallback : "opens Rafi from any app, even when its menu-bar icon is hidden.")
-                    .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                    .font(T.headline).foregroundStyle(OB.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = state.openShortcutNote {
                 Label(note, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(OB.ink)
+                    .font(T.callout).foregroundStyle(OB.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -78,10 +78,10 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
     .agent: ["Step 1 of 3: Agent", "Pick your agent", "See it work first: try scroll down", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
-    .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Rafi sends your screen",
-             "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
-    .permissions: ["Step 2 of 3: Permissions", "Let Rafi see, hear and act", "Accessibility: ", "Screen Recording: ",
+             "Configure manually", "Try Demo", "Skip", "Continue"],
+    .share: ["Step 1 of 3: Agent, what is sent", "Data access", "Rafi sends your screen",
+             "Share: Whole screen", "Share: One app", "Back", "Allow sharing"],
+    .permissions: ["Step 2 of 3: Permissions", "Let Rafi see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
     .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
              "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
@@ -136,11 +136,25 @@ let expectedLabels: [OnboardingStep: [String]] = [
     state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut]
     labels = await spoken(.agent, state).map(\.label)
     #expect(!labels.contains("Use ChatGPT"))
-    #expect(labels.contains("No signed-in agent found on this Mac. Set one up below."))
+    #expect(labels.contains("No connected accounts."))
     #expect(labels.contains("OpenAI API key") && labels.contains("Check and save key"))
     // A Claude sign-in leads to an Anthropic key, never to the Claude plan.
     state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
     labels = await spoken(.agent, state).map(\.label)
     #expect(labels.contains("Add Anthropic key"))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
+}
+
+@MainActor
+@Test func theDisclosureFitsBothCaptureModes() {
+    let state = onboardingState()
+    state.brainReportsSpecs = ["dashscope:test"]
+    state.brainReportsVoiceLocal = true
+    state.companion.memoryEnabled = true
+    let screen = NSHostingView(rootView: DisclosureView(state: state)).fittingSize
+    state.captureMode = .app
+    let single = NSHostingView(rootView: DisclosureView(state: state)).fittingSize
+    #expect(screen.width == 480 && single.width == screen.width)
+    #expect(screen.height > 200 && single.height > screen.height)
+    #expect(single.height < 420)
 }

@@ -18,34 +18,34 @@ public struct DemoStageView: View {
                     Circle().fill(Color(nsColor: NSColor(hex: 0x28C840))).frame(width: 11, height: 11)
                     Spacer()
                 }
-                Text("Directory").font(Theme.Typography.title).foregroundStyle(Color(nsColor: NSColor(hex: 0x15171C)))
+                Text("Directory").font(Theme.Typography.title).foregroundStyle(Theme.Palette.ink)
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.gray)
                         Text(card.query.isEmpty ? "Search" : card.query)
                             .font(Theme.Typography.body)
-                            .foregroundStyle(card.query.isEmpty ? Color.gray : Color(nsColor: NSColor(hex: 0x15171C)))
+                            .foregroundStyle(card.query.isEmpty ? Color.gray : Theme.Palette.ink)
                         Spacer()
                     }
                     .padding(.horizontal, 8)
                     .frame(width: 220, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(.white))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(card.query.isEmpty ? Color.black.opacity(0.12) : Color.black.opacity(0.35), lineWidth: card.query.isEmpty ? 0.5 : 1.5))
-                    Text("Search").font(Theme.Typography.headline).foregroundStyle(Color(nsColor: NSColor(hex: 0x15171C)))
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.Palette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(card.query.isEmpty ? Color.white.opacity(0.12) : Color.white.opacity(0.35), lineWidth: card.query.isEmpty ? 0.5 : 1.5))
+                    Text("Search").font(Theme.Typography.headline).foregroundStyle(Theme.Palette.ink)
                         .padding(.horizontal, 10).frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: NSColor(hex: 0xF2F3F5))))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.black.opacity(0.12), lineWidth: 0.5))
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.Palette.surfaceSunken))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
                 }
-                Text(card.result).font(Theme.Typography.mono).foregroundStyle(Color(nsColor: NSColor(hex: 0x5A606C)))
+                Text(card.result).font(Theme.Typography.mono).foregroundStyle(Theme.Palette.ink2)
                 Spacer()
             }
             .padding(16)
             .frame(width: 360, height: 190)
             .background(
-                RoundedRectangle(cornerRadius: 12).fill(.white)
+                RoundedRectangle(cornerRadius: 12).fill(Theme.Palette.surface)
                     .shadow(color: Color(white: 0, opacity: 0.18), radius: 20, y: 12)
             )
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, .dark)
             .offset(x: -60, y: -20)
         }
     }
@@ -63,7 +63,7 @@ public struct BuddySheetView: View {
     let states: [(BuddyState, String, String)] = [
         (.idle, "Idle", "Follows your cursor"),
         (.listening, "Listening", "Rings follow your voice"),
-        (.thinking, "Thinking", "A light shimmer"),
+        (.thinking, "Thinking", "Thinking"),
         (.working, "Working", "Flies, leaves a trail"),
         (.paused, "Paused", "Amber and still"),
         (.error, "Can't find Search", "One shake, plain words"),

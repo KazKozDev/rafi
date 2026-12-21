@@ -95,9 +95,9 @@ struct OverlayRootView: View {
             if model.visible && onThisScreen {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
-                    .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
+                    .scaleEffect(pose.scale, anchor: .center)
+                    .rotationEffect(.degrees(pose.tilt), anchor: .center)
+                    .position(x: center.x + pose.shake, y: center.y)
                     .allowsHitTesting(false)
                 if let b = model.bubble {
                     let flip = center.x + 24 + 240 > size.width
@@ -278,6 +278,7 @@ public final class OverlayController {
             let p = OverlayPanel(screen: screen, displayID: id)
             let b = CGDisplayBounds(id)
             let host = NSHostingView(rootView: OverlayRootView(model: model, origin: b.origin, size: b.size))
+            p.appearance = NSAppearance(named: .darkAqua)
             p.contentView = host
             p.orderFrontRegardless()
             OwnWindows.set(p.windowNumber, ignoresMouseEvents: p.ignoresMouseEvents)

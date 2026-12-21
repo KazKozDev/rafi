@@ -6,11 +6,11 @@ import SwiftUI
 // Decorative art for the onboarding sky band.
 // All of it is hidden from VoiceOver; every fact it shows is also in text.
 
-private let paper = Color(nsColor: NSColor(hex: 0xFFFFFF))
-private let paperInk = Color(nsColor: NSColor(hex: 0x15171C))
-private let paperInk2 = Color(nsColor: NSColor(hex: 0x50555F))
-private let paperLine = Color(nsColor: NSColor(hex: 0xD5D8DE))
-private let orange = Color(nsColor: NSColor(hex: 0xC93C12))
+private let paper = Color(nsColor: NSColor(hex: 0x1D1D20))
+private let paperInk = Color(nsColor: NSColor(hex: 0xFAFAFA))
+private let paperInk2 = Color(nsColor: NSColor(hex: 0xBFBFC5))
+private let paperLine = Color(nsColor: NSColor(hex: 0x444449))
+private let highlight = Color(nsColor: NSColor(hex: 0xFAFAFA))
 
 /// White chip on the sky, with an optional selected ring and check.
 private struct SkyChip: View {
@@ -20,13 +20,13 @@ private struct SkyChip: View {
     var body: some View {
         HStack(spacing: 6) {
             if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
-            Text(text).font(.system(size: 13, weight: .semibold))
-            if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(orange) }
+            Text(text).font(T.label)
+            if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(highlight) }
         }
         .foregroundStyle(paperInk)
         .padding(.horizontal, 13).frame(height: 32)
         .background(Capsule().fill(paper.opacity(on ? 1 : 0.88)))
-        .overlay(Capsule().stroke(on ? orange : Color.clear, lineWidth: 2))
+        .overlay(Capsule().stroke(on ? highlight : Color.clear, lineWidth: 2))
         .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
         .fixedSize()
     }
@@ -74,7 +74,7 @@ struct ShareArt: View {
                 }
                 MiniWindow(width: 190, height: 112) {
                     HStack(alignment: .top, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.06)).frame(width: 56, height: 72)
+                        RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.1)).frame(width: 56, height: 72)
                         lines([96, 80, 104, 60])
                     }
                     .padding(10)
@@ -120,7 +120,7 @@ struct PermissionsArt: View {
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle.dashed")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: 0x137A50)) : paperInk2)
+                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: 0x4FD39A)) : paperInk2)
                         .background(Circle().fill(paper))
                         .offset(x: 7, y: -7)
                 }
@@ -131,7 +131,7 @@ struct PermissionsArt: View {
     }
 }
 
-/// The practice directory with the Drop doing the search (first try).
+/// The practice directory with the pointer doing the search (first try).
 struct PracticeStage: View {
     let phase: GuidePhase
 
@@ -139,7 +139,7 @@ struct PracticeStage: View {
     // (header 14 + 17, gap 10, field 28 high).
     static let card = CGRect(x: 150, y: 22, width: 380, height: 126)
     static let field = CGPoint(x: 150 + 16 + 150, y: 22 + 14 + 17 + 10 + 14)
-    /// Near the button's right edge, so the Drop does not hide its label.
+    /// Near the button's right edge, so the pointer does not hide its label.
     static let search = CGPoint(x: 150 + 16 + 230 + 8 + 66, y: 22 + 14 + 17 + 10 + 20)
     static let rest = CGPoint(x: 610, y: 116)
 
@@ -171,7 +171,7 @@ struct PracticeStage: View {
                     ForEach([0xFF5F57, 0xFEBC2E, 0x28C840] as [UInt32], id: \.self) {
                         Circle().fill(Color(nsColor: NSColor(hex: $0))).frame(width: 9, height: 9)
                     }
-                    Text("Practice: Directory").font(.system(size: 13, weight: .semibold)).foregroundStyle(paperInk).padding(.leading, 8)
+                    Text("Practice: Directory").font(T.label).foregroundStyle(paperInk).padding(.leading, 8)
                 }
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {
@@ -182,17 +182,17 @@ struct PracticeStage: View {
                     }
                     .padding(.horizontal, 9).frame(width: 230, height: 28)
                     .background(RoundedRectangle(cornerRadius: 7).fill(paper))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .clickField || phase == .typing ? orange : paperLine,
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .clickField || phase == .typing ? highlight : paperLine,
                                                                       lineWidth: phase == .clickField || phase == .typing ? 2 : 1))
-                    Text("Search").font(.system(size: 13, weight: .semibold)).foregroundStyle(paperInk)
+                    Text("Search").font(T.label).foregroundStyle(paperInk)
                         .frame(width: 76, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: NSColor(hex: 0xEEF0F3))))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .pressSearch ? orange : paperLine,
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: NSColor(hex: 0x333336))))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .pressSearch ? highlight : paperLine,
                                                                           lineWidth: phase == .pressSearch ? 2 : 1))
                 }
                 HStack(spacing: 6) {
                     if phase == .done {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x137A50)))
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x4FD39A)))
                     }
                     Text(result).font(.system(size: 12, design: .monospaced)).foregroundStyle(paperInk2)
                 }
@@ -205,21 +205,21 @@ struct PracticeStage: View {
 
             if phase == .asked {
                 Text("\u{201C}Search the directory for Jev\u{201D}")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(paperInk)
+                    .font(T.label).foregroundStyle(paperInk)
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(Capsule().fill(paper))
                     .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
                     .fixedSize()
                     .offset(x: 470, y: 64)
             }
-            // The Drop's tip sits on the target.
+            // The pointer sits on the target.
             BuddyView(state: buddy).scaleEffect(1.4)
                 .frame(width: 28, height: 28)
-                .offset(x: target.x - 4, y: target.y - 4)
+                .offset(x: target.x - 14, y: target.y - 14)
             if phase.running && phase != .asked {
-                Text(phase.caption).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Text(phase.caption).font(T.label).foregroundStyle(.black)
                     .padding(.horizontal, 10).frame(height: 26)
-                    .background(Capsule().fill(orange))
+                    .background(Capsule().fill(highlight))
                     .fixedSize()
                     .offset(x: target.x + 30, y: target.y + 22)
             }

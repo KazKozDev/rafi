@@ -29,6 +29,15 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
+        case "disclosure", "disclosure-app":
+            state.provider = "Local"
+            state.brainReportsVoiceLocal = true
+            state.brainReportsSpecs = ["dashscope:test"]
+            state.consent = Disclosure.Consent(accepted: [])
+            state.companion.memoryEnabled = true
+            state.captureMode = name == "disclosure" ? .screen : .app
+            state.privateApp = name == "disclosure" ? "" : "Finder"
+            w = AppWindows.make("disclosure", state: state)
         case "popover", "popover-demo", "popover-live":
             if name == "popover-live" {
                 state.live = true

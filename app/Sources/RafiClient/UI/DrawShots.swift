@@ -111,7 +111,7 @@ public enum DrawShots {
                     }
                 }
                 BuddyView(state: .working, time: s.time)
-                    .position(x: tip.x - 3 + 14, y: tip.y - 3 + 14)
+                    .position(x: tip.x, y: tip.y)
             }
         }
         .environment(\.colorScheme, s.dark ? .dark : .light)

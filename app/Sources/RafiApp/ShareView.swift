@@ -2,73 +2,98 @@ import RafiClient
 import RafiCore
 import SwiftUI
 
-/// The one plain screen shown once before any frame is sent: what Rafi
-/// sends, and to whom, with a way to switch to Private mode.
-struct ShareConsent: View {
+/// Shared by setup and the consent window. Show every recipient exactly once.
+struct SharingSummary: View {
     @ObservedObject var state: AppState
-    var accepted: () -> Void
-    @ViewState var apps: [String] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(state.disclosureText)
-                .font(T.body).foregroundStyle(P.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .padding(.bottom, state.disclosureNewLine == nil ? 10 : 4)
-            if let new = state.disclosureNewLine {
-                Text(new).font(T.callout.weight(.semibold)).foregroundStyle(P.ink).padding(.bottom, 10)
-            }
-            if state.captureMode == .app {
-                HStack(spacing: 8) {
-                    Text("App to share").font(T.callout).foregroundStyle(P.ink2)
-                    Picker("", selection: $state.privateApp) {
-                        Text("Pick an app").tag("")
-                        ForEach(apps, id: \.self) { Text($0).tag($0) }
+        let recipients = state.shownRecipients
+        let local = recipients.isEmpty
+        let localAudio = local || (state.voiceStaysLocal && !((state.live || state.wantsLive) && state.qwenAudio))
+        let added = state.consent.accepted == nil ? [] : state.consent.unaccepted(recipients)
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: local ? "lock.fill" : "cloud").frame(width: 20)
+                VStack(alignment: .leading, spacing: 5) {
+                    if local {
+                        Text("Only on this Mac")
+                    } else {
+                        ForEach(recipients, id: \.self) { name in
+                            HStack {
+                                Text(name).fixedSize(horizontal: false, vertical: true)
+                                if added.contains(name) {
+                                    Text("New").font(T.caption).foregroundStyle(P.ink2)
+                                        .padding(.horizontal, 7).padding(.vertical, 3)
+                                        .background(P.ink.opacity(0.09), in: Capsule())
+                                }
+                            }
+                        }
                     }
-                    .labelsHidden().frame(width: 200)
-                    .accessibilityLabel("App to share in Private mode")
                 }
-                .padding(.bottom, 6)
-                Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
-            } else {
-                Text(Disclosure.privateModeHint).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
-            }
-            HStack(spacing: 10) {
-                Button("I understand") {
-                    state.acceptDisclosure()
-                    accepted()
-                }
-                .buttonStyle(PrimaryButton())
-                .disabled(state.captureMode == .app && state.sharedApp == nil)
-                Button(state.captureMode == .screen ? "Use Private mode instead" : "Share the whole screen") {
-                    state.captureMode = state.captureMode == .screen ? .app : .screen
-                }
-                .buttonStyle(LinkButton())
+                Spacer(minLength: 0)
+            }.font(T.command)
+            Divider()
+            row("display", state.captureMode == .screen ? "Screen and app text" : "Selected app and its text",
+                local ? "Local" : "Shared")
+            row("mic", "Voice", localAudio ? "On this Mac" : "Shared")
+            if state.companion.memoryEnabled {
+                row("clock.arrow.circlepath", "Recent tasks and preferences", local ? "On this Mac" : "Sent with requests")
             }
         }
-        .onAppear { apps = SettingsView.appChoices(state.privateApp) }
+        .font(T.body).foregroundStyle(P.ink)
+        .padding(16)
+        .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .obLabel(state.disclosureText)
+        .accessibilityHint(state.disclosureNewLine ?? "")
+    }
+
+    private func row(_ icon: String, _ name: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).frame(width: 20).foregroundStyle(P.ink2)
+            Text(name).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(value).font(T.label).foregroundStyle(P.ink2).multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
-/// Standalone window for installs that finished onboarding before the
-/// disclosure existed, or skipped it: shown before the first connection.
 struct DisclosureView: View {
     @ObservedObject var state: AppState
     var done: () -> Void = {}
+    @ViewState var apps: [String] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
-                DropMark(size: 28)
-                Text("Before Rafi starts").font(T.title).foregroundStyle(P.ink)
+                RafiMark().frame(width: 24, height: 24)
+                Text("Rafi").font(T.title)
+                Spacer()
+                Text("Data access").font(T.label).foregroundStyle(P.ink2)
             }
-            .padding(.bottom, 14)
-            ShareConsent(state: state, accepted: done)
-            Spacer(minLength: 0)
+            SharingSummary(state: state)
+            HStack(spacing: 12) {
+                OBSegments(label: "Share", options: [(CaptureMode.screen, "Whole screen"), (CaptureMode.app, "One app")],
+                           selection: $state.captureMode)
+                Spacer()
+                Button(state.shownRecipients.isEmpty ? "Continue" : "Allow sharing") {
+                    state.acceptDisclosure()
+                    done()
+                }.buttonStyle(PrimaryButton())
+                    .disabled(state.captureMode == .app && state.sharedApp == nil)
+            }
+            if state.captureMode == .app {
+                Picker("App", selection: $state.privateApp) {
+                    Text("Choose an app").tag("")
+                    ForEach(apps, id: \.self) { Text($0).tag($0) }
+                }
+            }
         }
-        .padding(28)
-        .frame(width: 480, height: 250, alignment: .topLeading)
+        .foregroundStyle(P.ink).font(T.body)
+        .padding(24).padding(.top, 16).ignoresSafeArea()
+        .frame(width: 480).fixedSize(horizontal: false, vertical: true)
         .background(P.surface)
+        .onAppear { apps = SettingsView.appChoices(state.privateApp) }
     }
 }

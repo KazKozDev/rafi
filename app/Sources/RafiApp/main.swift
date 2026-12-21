@@ -5,7 +5,7 @@ import RafiClient
 import RafiCore
 import SwiftUI
 
-// Rafi: menu-bar app. The Drop lives on screen; this shell is the quiet
+// Rafi: menu-bar app. The pointer lives on screen; this shell is the quiet
 // utility around it (popover, onboarding, settings, history).
 //
 //   Rafi.app                      normal launch
@@ -425,7 +425,8 @@ enum AppWindows {
             style.insert(.fullSizeContentView)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
-            title = "What Rafi sends"
+            title = "Data access"
+            style.insert(.fullSizeContentView)
         default:
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
@@ -433,7 +434,10 @@ enum AppWindows {
         let w = NSWindow(contentViewController: host)
         w.styleMask = style
         w.title = title
-        if name == "onboarding" {
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.backgroundColor = NSColor(hex: 0x101011)
+        if name == "disclosure" { host.sizingOptions = [.preferredContentSize, .minSize] }
+        if name == "onboarding" || name == "disclosure" {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
         }
