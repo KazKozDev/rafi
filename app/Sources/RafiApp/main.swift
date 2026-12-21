@@ -326,24 +326,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         SecureFieldMask.restoreManualAccessibility()  // Electron apps and browsers go back as they were
     }
 
-    /// "Screen → OpenAI" next to the icon while frames stream, with the full
-    /// sentence as tooltip and accessibility label; the bare icon otherwise.
+    /// Compact icon-only indicator in the menu bar; full details stay in the tooltip.
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
         b.image = StatusIcon.image(running: activity.isActive)
         let label = activity.displayLabel
         let word = label == .idle ? "" : ", \(label.word)"
+        item.length = NSStatusItem.squareLength
+        b.title = ""
+        b.imagePosition = .imageOnly
         if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
             b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
             b.setAccessibilityLabel("Rafi\(word). \(state.sendingText)")
         } else {
-            item.length = NSStatusItem.squareLength
-            b.title = ""
-            b.imagePosition = .imageOnly
             b.toolTip = "Rafi: hold \(state.companion.talk.display) to talk. Not sending anything."
             b.setAccessibilityLabel("Rafi\(word)")
         }
@@ -468,16 +464,14 @@ enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let k: CGFloat = 14 / 28
             let p = NSBezierPath()
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: 2 + x * k, y: 2 + y * k) }
-            p.move(to: pt(3, 3))
-            p.line(to: pt(18.43, 7.34))
-            p.appendArc(withCenter: pt(16, 16), radius: 9 * k, startAngle: atan2(7.34 - 16, 18.43 - 16) * 180 / .pi,
-                        endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
-            p.close()
-            p.lineWidth = 1.4
-            NSColor.black.setStroke()
+            p.move(to: NSPoint(x: 4.5, y: 4.5))
+            p.line(to: NSPoint(x: 13.5, y: 13.5))
+            p.move(to: NSPoint(x: 13.5, y: 4.5))
+            p.line(to: NSPoint(x: 4.5, y: 13.5))
+            p.lineWidth = 2.8
+            p.lineCapStyle = .round
+            (running ? NSColor.labelColor : NSColor.black).setStroke()
             p.stroke()
             if running {
                 NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
