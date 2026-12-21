@@ -51,13 +51,19 @@ struct PopoverView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     .background(.black, in: RoundedRectangle(cornerRadius: 18))
             }
+            if state.live && !state.liveTiming.isEmpty {
+                Text(state.liveTiming)
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(.black, in: Capsule())
+            }
             if let note = state.brainNote, state.status != .connected {
                 noticeBar(note, isError: true)
             }
             if let t = state.current {
                 activeTaskBar(t)
             }
-            if let a = state.answer {
+            if let a = state.answer, !state.live || state.liveCaption.isEmpty || state.answerIsProblem {
                 answerBar(a)
             }
         }
@@ -88,13 +94,17 @@ struct PopoverView: View {
             .help(state.live ? "Выключить Live" : "Включить Live (видео + голос + действия)")
 
             // Big bold text input / live status
-            TextField(
-                "",
-                text: $state.draft,
-                prompt: Text(state.live ? (state.liveDetail ?? "Слушаю и смотрю экран…") : "Control computer…")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(state.live ? 0.85 : 0.45))
-            )
+            TextField("", text: $state.draft)
+            .accessibilityLabel("Команда Rafi")
+            .overlay(alignment: .leading) {
+                if state.draft.isEmpty {
+                    Text(state.live ? (state.liveDetail ?? "Слушаю…") : "Управлять компьютером…")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(state.live ? 1 : 0.72))
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .textFieldStyle(.plain)
             .font(.system(size: 17, weight: .bold))
             .foregroundStyle(.white)

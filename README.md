@@ -29,6 +29,12 @@ open app/build/Rafi.app
 .venv/bin/python ../bench_providers.py dashscope:deepseek-v4.1-flash-1017
 ```
 
+## Live speech and screen
+
+- For local recognition, choose a compatible vision provider in **Models → Live model** and enable **Voice → Local Whisper GPU server**. The provider still receives the transcript and screen frames. With **Start navigation while I speak** enabled, two matching partial transcripts on an unchanged screen can trigger a short scroll or launch Safari, Mail, Finder, Notes, Calendar, or Music. Guide and custom instructions disable this shortcut. A correction can stop pending input but cannot undo an input already posted.
+- For native audio and video, **Models → Live model → Presets → Gemini Duplex** uses the Gemini API key and sends microphone audio and screen frames over one connection to Google. It requires a compatible account and local-only voice must be off. The model determines when to call tools. Use **Voice → Speak replies aloud** for playback.
+- Live timing in the HUD measures from the client's receipt of speech activity to the first successful input posting, excluding dry runs. Provider activity can arrive later than actual speech onset. The FixtureApp benchmark measures from the audio waveform to acknowledgement, so the two readings use different endpoints.
+
 ## Config
 
 Edit `~/.config/rafi/config.toml`:

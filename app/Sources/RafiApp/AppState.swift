@@ -338,6 +338,12 @@ final class AppState: ObservableObject {
     @Published var live = false
     @Published var liveDetail: String?
     @Published var liveCaption = ""
+    @Published var earlyNavigation = true {
+        didSet { defaults.set(earlyNavigation, forKey: "earlyNavigation") }
+    }
+    @Published var liveTiming = ""
+    private var voiceStart: Double?
+    private var voiceEnd: Double?
     @Published var customInstructions = "" {
         didSet { defaults.set(customInstructions, forKey: "customInstructions") }
     }
@@ -515,6 +521,7 @@ final class AppState: ObservableObject {
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        earlyNavigation = d.object(forKey: "earlyNavigation") as? Bool ?? true
         customInstructions = d.string(forKey: "customInstructions") ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
@@ -989,7 +996,7 @@ final class AppState: ObservableObject {
             }
             // Recheck the actual STT route after reconnecting (including mode changes).
             if self.live && self.liveRouteAllowed {
-                s.startLive(provider: LiveProviders.forApp(self.liveProvider), instructions: self.liveInstructions)
+                s.startLive(provider: LiveProviders.forApp(self.liveProvider), instructions: self.liveInstructions, earlyNavigation: self.earlyNavigation)
             } else if self.live {
                 self.endLive(notify: false)
             }
@@ -1012,7 +1019,15 @@ final class AppState: ObservableObject {
         }
         s.events.liveActivity = { [weak self, weak s] a in
             guard let self, self.session === s, self.live else { return }
-            if a.who == "user" && a.active { self.liveCaption = "Слушаю…" }
+            guard a.who == "user", let s else { return }
+            if a.active {
+                self.liveCaption = "Слушаю…"
+                self.liveTiming = ""
+                self.voiceStart = s.clock.now()
+                self.voiceEnd = nil
+            } else {
+                self.voiceEnd = s.clock.now()
+            }
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
@@ -1349,7 +1364,7 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
-        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions) } else if status != .connecting { connect() }
+        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider), instructions: liveInstructions, earlyNavigation: earlyNavigation) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 
@@ -1358,6 +1373,9 @@ final class AppState: ObservableObject {
         live = false
         liveDetail = nil
         liveCaption = ""
+        liveTiming = ""
+        voiceStart = nil
+        voiceEnd = nil
         mic.stop()
         endAudioCapture()
         if notify { session?.stopLive() }
@@ -1528,6 +1546,14 @@ final class AppState: ObservableObject {
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
+        if live, out.ok, out.via != "dry-run", let start = voiceStart, let posted = out.postedAt,
+           posted >= start, let verb = c.line.split(separator: " ").first,
+           ["click", "double", "scroll", "press", "open", "type", "drag"].contains(String(verb)) {
+            let elapsed = Int(((posted - start) * 1000).rounded())
+            let phase = voiceEnd.map { posted >= $0 ? "после паузы" : "во время речи" } ?? "во время речи"
+            liveTiming = "\(verb) · \(elapsed) мс от начала речи · \(phase)"
+            voiceStart = nil
+        }
         var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
         TaskBook.record(s, session: brainSession, in: &tasks)

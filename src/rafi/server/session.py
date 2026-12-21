@@ -866,7 +866,8 @@ class Session:
                 # session open so it can retry. Direct callers (bench) still get it.
                 with suppress(LiveStartError):
                     await self.live_start(d.get("provider"), speak=d.get("speak") is True,
-                                          instructions=d.get("instructions"))
+                                          instructions=d.get("instructions"),
+                                          early_navigation=d.get("earlyNavigation") is True)
             case "live.stop":
                 await self.live_stop()
             case "ax.result":
@@ -1444,7 +1445,7 @@ class Session:
             return False
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
-    async def live_start(self, provider=None, speak=False, instructions=None):
+    async def live_start(self, provider=None, speak=False, instructions=None, early_navigation=False):
         from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend, uses_local_stt_pipeline
 
         if self.live is not None or self.guard_tripped():
@@ -1505,6 +1506,7 @@ class Session:
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                agent.early_navigation = early_navigation
                 if isinstance(instructions, str):
                     agent.instructions = instructions[:2000].strip()
                 await agent.start()

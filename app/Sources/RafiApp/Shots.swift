@@ -29,7 +29,14 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "popover", "popover-demo":
+        case "popover", "popover-demo", "popover-live":
+            if name == "popover-live" {
+                state.live = true
+                state.liveDetail = "Live"
+                state.liveCaption = "Вы · Открой поиск"
+                state.liveTiming = "click · 1534 мс от начала речи · после паузы"
+                state.tasks = []
+            }
             if name == "popover-demo" {  // the Demo model with a Codex CLI signed in
                 state.provider = "Demo"
                 state.model = "demo"

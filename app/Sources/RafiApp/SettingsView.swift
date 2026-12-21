@@ -109,6 +109,10 @@ struct SettingsView: View {
                                 state.brainSettingsChanged()
                             }
                             Divider()
+                            Button("Gemini Duplex · voice + screen") {
+                                state.liveProvider = "gemini-duplex:gemini-live-duplex-1"
+                                state.brainSettingsChanged()
+                            }
                             Button("Gemini Live") {
                                 state.liveProvider = "gemini-live:gemini-live-1"
                                 state.brainSettingsChanged()
@@ -118,6 +122,21 @@ struct SettingsView: View {
                                 state.brainSettingsChanged()
                             }
                         }.frame(width: 72)
+                    }
+                }
+            }
+
+            Section(header: FormHeader("Live input")) {
+                if LiveProviders.usesLocalSTT(state.liveProvider) {
+                    Toggle("Start navigation while I speak", isOn: $state.earlyNavigation)
+                        .disabled(state.live)
+                    Text("Two matching partial transcripts can scroll or open a known app before you finish. Other actions wait.")
+                        .font(.caption)
+                } else {
+                    Text("Live sends microphone audio and screen frames to the selected provider.")
+                    if state.voiceKeptLocal {
+                        Text("Local speech is on. To stream audio, turn off local speech in Voice.")
+                            .foregroundStyle(.orange)
                     }
                 }
             }

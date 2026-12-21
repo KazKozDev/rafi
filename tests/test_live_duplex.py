@@ -601,3 +601,33 @@ def test_gemini_live_1_keeps_the_servers_own_interrupts():
     live1, _ = backend(sock, model="gemini-live-1")
     duplex, _ = backend(FakeSocket())
     assert duplex.full_duplex is True and live1.full_duplex is False
+
+
+def test_duplex_interleaves_screen_audio_and_action_before_end_of_speech():
+    async def run():
+        socket = FakeSocket()
+        stream, connection = backend(socket)
+        await stream.connect("", TOOLS)
+        await stream.send_audio(pcm(960), 24000)
+        await stream.send_frame(Frame(b"frame", 640, 400, 0.04))
+        events = stream.events()
+        for event in (
+            {"event_type": "output.transcript.start", "source": "user", "transcript_id": "voice"},
+            {"event_type": "function_call", "name": "act", "call_id": "early", "arguments": {"lines": ["scroll 10 20 0 120"]}},
+        ):
+            socket.q.put_nowait(json.dumps(event))
+        async with asyncio.timeout(2):
+            assert (await anext(events)).active
+            command = await anext(events)
+            assert command.kind == "tool_call" and command.call_id == "early"
+            await stream.send_tool_result(command.call_id, command.name, {"ok": True})
+            await stream.send_audio(pcm(960), 24000)
+            socket.q.put_nowait(json.dumps({"event_type": "output.transcript.stop", "transcript_id": "voice"}))
+            assert not (await anext(events)).active
+        await events.aclose()
+        await stream.close()
+        assert len(connection.calls) == 1
+        assert "input.video.append" in socket.kinds() and "function_result" in socket.kinds()
+        assert socket.kinds().count("input.audio.append") >= 2
+
+    asyncio.run(run())

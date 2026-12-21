@@ -265,6 +265,7 @@ class LiveAgent:
         burst_s: float = 2.0,
         speak: bool = False,
     ):
+        self.early_navigation = False
         self.instructions = ""
         self.s = session
         self.backend = backend
@@ -326,7 +327,11 @@ class LiveAgent:
                       "to teach one step at a time. Wait for the user to act.")
         configure = getattr(self.backend, "configure_session", None)
         if configure:
-            configure(guide, extra)
+            configure(guide, extra, early_navigation=self.early_navigation)
+        elif self.duplex and not guide:
+            extra += ("\nUse the live screen while listening. You may start a clear scroll or app launch "
+                      "while the user speaks. Wait for the full instruction before other actions. "
+                      "Never repeat an action when the transcript finishes.")
         await self.backend.connect(LIVE_PROMPT + extra, TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [

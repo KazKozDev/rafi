@@ -91,6 +91,17 @@ def build_live_system_prompt(grid: bool, language: str = "") -> str:
     )
 
 
+class LiveLineParser(LineParser):
+    """Preserve symbolic targets until LiveAgent can look them up on the current screen."""
+
+    def _line(self, line: str):
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) == 2 and parts[0] in {"click", "double", "move"} and REF.fullmatch(parts[1]):
+            self.count += 1
+            return [Command(parts[0], {}, line.strip(), index=self.count - 1)]
+        return super()._line(line)
+
+
 class OpenAICompatLiveBackend:
     """Full-duplex LiveBackend driven by any OpenAI-compatible streaming VLM."""
 
@@ -134,6 +145,9 @@ class OpenAICompatLiveBackend:
         self._silent_samples = 0
         self._utterance = bytearray()
         self._early = early_enabled(config)
+        self._early_navigation = False
+        self._committed = None
+        self._preview_frame = None
         self._preview = None
         self._preview_text = ""
         self._preview_intent = None
@@ -169,7 +183,8 @@ class OpenAICompatLiveBackend:
             return 0.0
         return max(0.0, time.monotonic() - self.last_send_at)
 
-    def configure_session(self, guide: bool, extra: str) -> None:
+    def configure_session(self, guide: bool, extra: str, *, early_navigation: bool = False) -> None:
+        self._early_navigation = early_navigation and not guide
         self._guide = guide
         self._extra = extra
 
@@ -210,6 +225,10 @@ class OpenAICompatLiveBackend:
                 if not self._speaking:
                     for pending in self._stt_tasks:
                         pending.cancel()
+                    self._committed = None
+                    self._preview_frame = None
+                    self._preview_text = ""
+                    self._preview_intent = None
                     self._preview = None
                     self._preview_samples = 0
                     self._speaking = True
@@ -230,11 +249,9 @@ class OpenAICompatLiveBackend:
                     self._silent_samples += samples
                     if len(self._utterance) < max_bytes:
                         self._utterance.extend(window)
-                    if (
-                        self._early
-                        and self._silent_samples == samples
-                        and self._speech_samples >= IN_RATE * MIN_SPEECH_MS // 1000
-                    ):
+                    # An earlier prefix may still be decoding at the first quiet window.
+                    # Retry during silence so the final pass overlaps the VAD delay.
+                    if self._early and self._speech_samples >= IN_RATE * MIN_SPEECH_MS // 1000:
                         self._start_preview()
                     if self._silent_samples * 1000 >= self.silence_ms * IN_RATE:
                         self._finish_utterance()
@@ -251,19 +268,43 @@ class OpenAICompatLiveBackend:
         if self._preview and (not self._preview.done() or self._preview_samples == self._speech_samples):
             return
         self._preview_samples = self._speech_samples
-        self._preview = asyncio.create_task(self._recognize(bytes(self._utterance)))
+        self._preview = asyncio.create_task(self._recognize(bytes(self._utterance), self._latest_frame))
         self._stt_tasks.add(self._preview)
         self._preview.add_done_callback(self._stt_tasks.discard)
 
-    async def _recognize(self, pcm: bytes) -> str:
+    async def _recognize(self, pcm: bytes, frame: Frame | None) -> str:
         try:
             text = clean_transcript(await self.stt.transcribe(pcm, IN_RATE) or "")
         except Exception:
-            return ""
-        if text and self._speaking and asyncio.current_task() is self._preview:
-            self._preview_text = text
-            self._preview_intent = self._navigation(text)
+            text = ""
+        if not self._speaking or asyncio.current_task() is not self._preview:
+            return text
+        previous = self._preview_intent
+        previous_frame = self._preview_frame
+        self._preview_frame = frame
+        self._preview_text = text
+        self._preview_intent = intent = self._navigation(text)
+        if text:
             self._emit(LiveEvent("transcript_in", text=text, args={"snapshot": True}))
+        if self._committed:
+            if is_stop(text) or (intent and intent != self._committed):
+                self._interrupt_active_turn()
+            return text
+        # Pair each growing PCM prefix with the screen at that instant. Never
+        # speculate across a changed screen, a missing frame or a long STT lag.
+        if (
+            self._early_navigation
+            and intent
+            and intent == previous
+            and frame is not None
+            and frame is previous_frame
+            and frame is self._latest_frame
+            and self._speech_samples - self._preview_samples <= IN_RATE * 0.45
+            and (intent.kind == "open" or (not intent.pages and abs(intent.dy) <= 360))
+        ):
+            line = instant.plan(intent, frame.width, frame.height)[0]
+            self._committed = intent
+            self._turn_task = asyncio.create_task(self._quick_action(text, line))
         return text
 
     def _finish_utterance(self) -> None:
@@ -300,6 +341,13 @@ class OpenAICompatLiveBackend:
             return
         frame = self._latest_frame
         intent = self._preview_intent if preview and self._preview_text == text else self._navigation(text)
+        if self._committed:
+            # A late correction must not replay the spoken prefix through the model.
+            if intent != self._committed:
+                self._interrupt_active_turn()
+                self._emit(LiveEvent("transcript_out", text="Команда изменилась. Повторите уточнение."))
+                self._emit(LiveEvent("turn_complete"))
+            return
         if intent and frame:
             line = instant.plan(intent, frame.width, frame.height)[0]
             self._turn_task = asyncio.create_task(self._quick_action(text, line))
@@ -307,7 +355,7 @@ class OpenAICompatLiveBackend:
         await self.send_text(text)
 
     def _navigation(self, text: str):
-        """Prepare local navigation early. Only the final transcript may commit it."""
+        """Recognize only exact, bounded navigation commands."""
         if self._guide or self._extra:
             return None
         request = text.casefold().rstrip(".!?")
@@ -446,7 +494,7 @@ class OpenAICompatLiveBackend:
                     )
 
                 space = NORM1000 if self._use_grid else PIXELS
-                parser = LineParser(width=frame.width, height=frame.height, space=space)
+                parser = LiveLineParser(width=frame.width, height=frame.height, space=space)
 
                 dispatched: list[tuple[str, str, asyncio.Future[dict[str, Any]]]] = []
                 raw_lines: list[str] = []

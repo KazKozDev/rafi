@@ -265,3 +265,51 @@ def test_live_batch_and_guide_filter():
             await backend.close()
 
     asyncio.run(run())
+
+
+def test_early_navigation_requires_stable_audio_and_screen_and_never_repeats():
+    async def run(guide=False, enabled=True, change_frame=False, correction=False):
+        cfg = Config()
+        cfg.stt_early = "on"
+        provider = FakeStreamingProvider([])
+        stt = FakeSTT(["пролистай вниз", "пролистай вниз", "стоп" if correction else "пролистай вниз"])
+        backend = OpenAICompatLiveBackend("fake:test", cfg, provider=provider, stt=stt)
+        backend.configure_session(guide, "", early_navigation=enabled)
+        await backend.connect("", [])
+        await backend.send_frame(Frame(b"a", 1000, 800, 1.0))
+        await backend.send_audio(_tone_pcm(12000, 600), 16000)
+        await backend._preview
+        assert not backend._pending_tools
+        if change_frame:
+            await backend.send_frame(Frame(b"b", 1000, 800, 1.3))
+        await backend.send_audio(_tone_pcm(12000, 300), 16000)
+        await backend._preview
+        await asyncio.sleep(0)
+        assert backend._speaking
+        if guide or not enabled or change_frame:
+            assert not backend._pending_tools
+            await backend.close()
+            return
+        assert len(backend._pending_tools) == 1
+        await backend.send_audio(_tone_pcm(12000, 300), 16000)
+        await backend._preview
+        await backend.send_audio(_tone_pcm(0, 390), 16000)
+        await asyncio.gather(*backend._stt_tasks)
+        await asyncio.sleep(0)
+        assert bool(backend._pending_tools) != correction
+        await backend.close()
+        calls = [ev async for ev in backend.events() if ev.kind == "tool_call"]
+        assert len(calls) == 1 and calls[0].args["lines"] == ["scroll 500 400 0 360"]
+        assert not provider.calls
+
+    for options in ({}, {"enabled": False}, {"guide": True}, {"change_frame": True}, {"correction": True}):
+        asyncio.run(run(**options))
+
+
+def test_live_symbolic_click_is_kept_before_typing():
+    from rafi.live.openai_compat_live import LiveLineParser
+
+    parser = LiveLineParser(width=436, height=384, space=NORM1000)
+    assert not parser.feed('click @"sea')
+    commands = parser.feed('rch field"\ntype "Jev"\npress enter\n')
+    assert [c.raw for c in commands] == ['click @"search field"', 'type "Jev"', "press enter"]

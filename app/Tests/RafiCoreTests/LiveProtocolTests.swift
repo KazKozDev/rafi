@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct LiveProtocolTests {
     @Test func livePreferencesRoundTrip() throws {
-        let start = LiveStart(speak: true, instructions: "Почту открывай в Mail")
+        let start = LiveStart(speak: true, instructions: "Почту открывай в Mail", earlyNavigation: true)
         let data = try JSONEncoder().encode(start)
         #expect(try JSONDecoder().decode(LiveStart.self, from: data) == start)
     }
