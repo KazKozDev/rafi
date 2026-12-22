@@ -72,7 +72,7 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *a, **k: model)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # never used: the stub plans
     mac = FakeMac(front=case.front, running=set(case.running), page_scrolls=case.page_scrolls)
-    config = Config(provider="openai:gpt-6-luna", decider="local", stt="fake:search", app_response_timeout_s=0.4)
+    config = Config(provider="openai:gpt-6-luna", decider="local", app_response_timeout_s=0.4)
     hub = Hub(config, owner_token=APP_OWNER_TOKEN)
     t0 = time.monotonic()
     seq = 0
@@ -145,7 +145,7 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
                             await asyncio.sleep(0.01)
                             await show(ws)
 
-            await _send(ws, "input.text.append", text=case.text, spoken=True)
+            await _send(ws, "input.text.append", text=case.text)
             try:
                 await asyncio.wait_for(loop(), timeout)
             except TimeoutError:

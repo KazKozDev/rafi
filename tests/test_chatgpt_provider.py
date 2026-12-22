@@ -843,8 +843,8 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
                     await send(
                         ws,
                         "session.create",
-                        mode="dry-run",
-                        modes=["dry-run", "background", "drive"],
+                        mode="background",
+                        modes=["background"],
                         target_app="FixtureApp",
                     )
                     await ws.send(jpeg_frame())

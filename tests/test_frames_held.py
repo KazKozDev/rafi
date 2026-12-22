@@ -103,12 +103,11 @@ def test_mcp_shows_judges_and_acts_on_nothing_while_frames_are_held(op, args):
 
 def test_a_malformed_hold_rejects_the_whole_report():
     async def run():
-        async with client("drive", drive_consent=True) as (ws, s):
-            assert s.consent
-            # The same report withdraws Drive consent; it is refused as a whole,
-            # so nothing in it is half applied.
-            await state(ws, frames_held=12, drive_consent=False)
-            assert s.frames_held is None and s.consent and s.state.get("drive_consent") is not False
+        async with client("background", target_app="FixtureApp") as (ws, s):
+            # A malformed hold in the report refuses it as a whole, so nothing
+            # in it is half applied.
+            await state(ws, frames_held=12)
+            assert s.frames_held is None and s.state.get("frames_held") is None
 
     asyncio.run(run())
 

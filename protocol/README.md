@@ -13,7 +13,7 @@ validates against the schema; binary frames carry media with a 13-byte header
 - One `$defs` entry per payload, with `x-events` (the event names that use it),
   `x-direction` (`client-to-brain` or `brain-to-client`), `x-swift` (the
   Swift type) and `examples`.
-- `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities`,
+- `x-media`, `x-modes` (`background` is the only mode), `x-capabilities`,
   `x-client-errors` and `x-observed-via`: the enumerations clients share.
 - `x-draw`: drawing on screen (shapes, ink, the answer card): the lines, options,
   limits and user controls. The macOS client implements it; Windows and Linux
@@ -26,7 +26,7 @@ on one side and not here fails the tests.
 
 | Implementation | Test |
 |---|---|
-| Python brain | `tests/test_protocol_spec.py`: the events the brain receives and emits match the spec, emitted keyword fields are known, every frame of a fake dry-run session validates, the media header and modes match |
+| Python brain | `tests/test_protocol_spec.py`: the events the brain receives and emits match the spec, emitted keyword fields are known, every frame of a fake session validates, the media header and modes match |
 | Swift client | `tests/test_protocol_spec.py` reads `Protocol.swift` (events, fields, JSON types, what may be null); `ProtocolSpecTests.swift` decodes every example into the Swift types |
 | Rust clients | `clients/core/tests/spec.rs`: events, media header, modes, client payload keys, brain examples parse |
 | Rust brain | `clients/protocol/tests/spec.rs`: every client example decodes for each of its events, every payload accepts all of its schema's properties and rejects unknown ones |
@@ -43,9 +43,10 @@ on one side and not here fails the tests.
 
 ## Rules every client keeps
 
-- Dry-run is the default mode: plan every event, post nothing.
-- Guide mode never acts: the client itself refuses every input-posting line
-  (click, press, type, element lines) in a guide session, whatever the brain sends.
+- Background is the one mode: events post to the bound target app, the
+  user's real pointer never moves.
+- `session.create.rehearsal: true` is a promise: the client posts nothing and
+  has no side effects, it only plans and acknowledges.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain
   assumes its own OS) tells the brain which keyboard to plan for: ctrl
   shortcuts on Windows and Linux, where `cmd` is the Windows or Super key.

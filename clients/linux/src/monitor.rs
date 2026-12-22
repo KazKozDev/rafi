@@ -3,7 +3,7 @@
 //!
 //! X11: XInput2 raw events on the root window (every key, button and motion,
 //! whatever window has focus). Events from an XTest device are the agent's
-//! own (drive mode posts through XTest), so they carry `EVENT_TAG` and the
+//! own (posted through XTest), so they carry `EVENT_TAG` and the
 //! arbiter ignores them.
 //!
 //! Wayland: a client can not see global keys. The GlobalShortcuts portal
@@ -142,8 +142,8 @@ impl ChannelMonitor {
         )
     }
 
-    /// A monitor with no OS side, for modes that post nothing (dry-run,
-    /// Guide) when no real monitor could start: it never reports anything,
+    /// A monitor with no OS side, for a run that only plans
+    /// when no real monitor could start: it never reports anything,
     /// in particular never a disconnect (which would read as a stop).
     pub fn idle() -> ChannelMonitor {
         let (tx, rx) = channel();

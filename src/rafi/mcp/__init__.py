@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from ..config import load_config
 from ..server import Session, socket_path
 
-Mode = Literal["dry-run", "background", "drive", "guide"]
+Mode = Literal["background"]
 
 
 class LocalHTTP(FastMCP):

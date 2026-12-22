@@ -179,7 +179,7 @@ def test_moves_with_no_button_held_are_not_points():
 def _session(mode):
     s = Session(Config(provider="fake", decider="fake"))
     s.local = False
-    s.mode, s.consent, s.modes = mode, True, {"dry-run", "background", "drive"}
+    s.mode, s.modes = mode, {"background"}
     s.ring.push(Frame(b"test", 80, 60, 0))
     return s
 
@@ -189,7 +189,7 @@ def test_in_the_app_a_skipped_stroke_gets_no_command_id_and_does_not_stop_the_ta
     a denial: it never reaches the client, and the task goes on next turn."""
 
     async def run():
-        s = _session("drive")
+        s = _session("background")
         sent, events = [], []
 
         async def emit(kind, **data):

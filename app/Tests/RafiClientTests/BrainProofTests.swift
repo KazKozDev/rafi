@@ -14,15 +14,15 @@ import Testing
     @Test func proofsMatchTheBrains() {
         let nonce = String(repeating: "a", count: 64)
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .app, nonce: nonce)
-            == "1b6eb962d95494d4712c796c898066a7626264280b22d8eab4fa4b22c12e4ce3")
+            == "b531c2168fb488a93fee54fb11a024c2020e975605b8939805ad8f1bd5800fec")
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .brain, nonce: nonce)
-            == "02c9bd5550fe1b089e3b6ff2dc02a3ff44b893def12c493848e5d6ac654f0ec0")
+            == "056fe99007f697adb86e5e2159584b8ac8277265419be54f55991ea2cc4bd0a7")
         #expect(BrainLaunch.proofsMatch("ab", "ab") && !BrainLaunch.proofsMatch("ab", "ac") && !BrainLaunch.proofsMatch("ab", "abc"))
     }
 
     func session(owner: Bool) -> (ClientSession, Box<[Envelope]>) {
         var cfg = SessionConfig()
-        cfg.mode = .dryRun
+        cfg.mode = .background
         cfg.captureEnabled = false
         cfg.inputTap = false
         cfg.ownerToken = owner ? Self.token : nil
@@ -39,7 +39,7 @@ import Testing
     }
 
     let commands = Envelope(type: EventType.commands, ts: 0,
-                            data: ["cmds": [["cmd_id": "c1", "line": "type \"rm -rf ~\"", "mode": "dry-run"]]])
+                            data: ["cmds": [["cmd_id": "c1", "line": "type \"rm -rf ~\"", "mode": "background"]]])
 
     /// A frame hold forces a state report, but never past the owner proof.
     @Test func aFrameHoldIsNotReportedBeforeTheProof() {

@@ -159,7 +159,5 @@ def test_session_brain_knows_background_mode_and_the_reported_front_app():
         assert b.cfg.background and b.frontmost_app() is None
         s.state["frontmost_app"] = "Google Chrome"
         assert b.frontmost_app() == "Google Chrome"
-        s.mode = "drive"
-        assert not s.brain().cfg.background
     finally:
         s.tasks.close()

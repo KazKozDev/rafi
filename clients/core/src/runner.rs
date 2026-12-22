@@ -2,13 +2,13 @@
 //!
 //! ```text
 //! rafi-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-//!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
+//!                  [--mode background] [--private NAME] [--seconds N]
 //! ```
 //!
-//! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
-//! scripted accessibility tree, input recorder): nothing on this machine is
-//! captured or touched. Without `--fake` the OS backends are used once they
-//! exist. A headless client denies every confirmation.
+//! A request acts on one app, named with `--private`; without it the run only
+//! plans and shows what it would do. `--fake` uses the fake backends (fixture
+//! frame, scripted accessibility tree, input recorder): nothing on this
+//! machine is captured or touched. A headless client denies every confirmation.
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,8 @@ pub struct Args {
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
+    /// Plan and record only, post nothing: a run without `--private`.
+    pub rehearsal: bool,
     pub seconds: u64,
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
@@ -36,12 +38,14 @@ pub struct Args {
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
+    let mut named_mode = false;
     let mut a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
-        mode: Mode::DryRun,
+        mode: Mode::Background,
         private: None,
         fake: false,
+        rehearsal: false,
         seconds: 30,
         yes: false,
     };
@@ -51,7 +55,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         match flag.as_str() {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
-            "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
+            "--mode" => {
+                a.mode = Mode::parse(&value()?).ok_or("mode is background")?;
+                named_mode = true;
+            }
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
@@ -60,29 +67,21 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    // TODO(drive): drive stays refused until (1) a consent flow exists and
-    // (2) the drive fixes from the #55 review have run on a real Windows
-    // desktop: held keys left out of the modifier guard and released on Esc
-    // twice, takeover, a cut-short SendInput and exit (plan::Held,
-    // Input::release_all, Client's Drop); takeover firing while a batch runs
-    // (Client::poll_user before every command); drive points and keys
-    // refused outside the target in Private mode (keys::require_on_target).
-    // All are built and tested with fakes; none has run on Windows yet.
-    if a.mode == Mode::Drive {
-        return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
-    }
-    // Background acts only on a bound app, and only --private binds one: a full
-    // screen session would answer every acting line with no_target_app (#1155).
-    if a.mode == Mode::Background && a.private.is_none() {
+    // Rafi acts only on a bound app, and only --private binds one (#1155).
+    // Without it a request is only planned; asking for background outright is
+    // an error, since it could never act.
+    if named_mode && a.private.is_none() {
         return Err("background mode acts on one app: add --private APP, for example --private notepad".into());
     }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
+    a.rehearsal = a.private.is_none();
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes]";
+pub const USAGE: &str =
+    "usage: --fake [--brain URL] [--text TEXT] [--mode background] [--private NAME] [--seconds N] [--yes]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -91,10 +90,12 @@ pub const FAKE_TARGET: TargetBinding = TargetBinding {
 };
 const TASK_TIMEOUT: &str = "timed out before the task ended";
 /// Brain errors that refuse the request itself: the model has no key, or a
-/// scripted demo model was asked to act outside dry-run.
+/// scripted demo model was asked to act without a declared target app.
 const REFUSED_REQUEST: [&str; 2] = ["missing_key", "dry_run_only"];
 /// What a run without `--text` prints: it captured nothing.
 pub const NO_SCREEN_SENT: &str = "connected, no screen sent (no --text: connection check only)";
+/// What a request without `--private` prints: it acts on nothing.
+pub const PLAN_ONLY: &str = "plan only: nothing is clicked or typed (add --private APP to act on an app)";
 /// Printed for a brain this launch did not start: it holds no token we
 /// gave it, so it cannot prove what it is.
 pub const NOT_VERIFIED: &str = "brain not verified: this launch did not start the brain";
@@ -215,6 +216,7 @@ pub fn run_with_output(
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
+    cfg.rehearsal = a.rehearsal;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -252,6 +254,9 @@ pub fn run_with_output(
         output(NO_SCREEN_SENT.into());
         return Ok(());
     };
+    if a.rehearsal {
+        output(PLAN_ONLY.into());
+    }
     // Real runs: the user accepts the recipients before the first frame.
     if let Some(gate) = &mut hooks.consent {
         // A brain on another machine receives the screen itself.
@@ -562,7 +567,7 @@ mod tests {
     fn anthropic_brain() -> serde_json::Value {
         serde_json::json!({
             "session": "s_1", "brain": "rafi/0.2",
-            "provider": "anthropic:claude-sonnet-5", "decider": "local", "stt": "off", "voice_local": false
+            "provider": "anthropic:claude-sonnet-5", "decider": "local"
         })
     }
 
@@ -601,11 +606,22 @@ mod tests {
         // The Linux menu entry runs `rafi` with no arguments: it used to
         // send one full-screen frame before looking at --text.
         let (url, brain) = stub_brain(anthropic_brain());
-        let a = parse_args(&s(&["--brain", &url])).unwrap();
+        let a = parse_args(&s(&["--brain", &url, "--private", "FixtureApp"])).unwrap();
         let path = consent_file("bare");
-        let (hooks, asked) = real_hooks(&path, &[]);
+        let (hooks, asked) = real_hooks(&path, &[Some("\n")]);
         let mut out = Vec::new();
-        run_with_output("test", &a, fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
+        run_with_output(
+            "test",
+            &a,
+            fakes::backends(Some(TargetBinding {
+                pid: 4242,
+                start_time: 1,
+            }))
+            .0,
+            hooks,
+            |l| out.push(l),
+        )
+        .unwrap();
         let got = brain.join().unwrap();
         assert_eq!(got.frames, 0, "{out:?}");
         assert_eq!(got.kinds, [crate::protocol::ev::SESSION_CREATE]);
@@ -619,12 +635,35 @@ mod tests {
     #[test]
     fn a_real_run_names_the_recipients_and_waits_for_a_yes_before_the_first_frame() {
         let path = consent_file("ask");
-        let args = |url: &str| parse_args(&s(&["--brain", url, "--text", "hi", "--seconds", "5"])).unwrap();
+        let args = |url: &str| {
+            parse_args(&s(&[
+                "--brain",
+                url,
+                "--text",
+                "hi",
+                "--seconds",
+                "5",
+                "--private",
+                "FixtureApp",
+            ]))
+            .unwrap()
+        };
 
         // No one answers (no terminal): no frame, no request.
         let (url, brain) = stub_brain(anthropic_brain());
         let (hooks, asked) = real_hooks(&path, &[None]);
-        let err = run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        let err = run_with_output(
+            "test",
+            &args(&url),
+            fakes::backends(Some(TargetBinding {
+                pid: 4242,
+                start_time: 1,
+            }))
+            .0,
+            hooks,
+            |_| {},
+        )
+        .unwrap_err();
         let got = brain.join().unwrap();
         assert!(err.starts_with("no screen sent"), "{err}");
         assert_eq!(got.frames, 0);
@@ -636,7 +675,18 @@ mod tests {
         let (url, brain) = stub_brain(anthropic_brain());
         let (hooks, _) = real_hooks(&path, &[Some("\n")]);
         let mut out = Vec::new();
-        run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |l| out.push(l)).unwrap();
+        run_with_output(
+            "test",
+            &args(&url),
+            fakes::backends(Some(TargetBinding {
+                pid: 4242,
+                start_time: 1,
+            }))
+            .0,
+            hooks,
+            |l| out.push(l),
+        )
+        .unwrap();
         let got = brain.join().unwrap();
         assert!(got.frames >= 1, "{out:?}");
         assert!(out.contains(&"consent: accepted for Anthropic".to_string()), "{out:?}");
@@ -644,7 +694,18 @@ mod tests {
         // The same recipients on the next run: no question.
         let (url, brain) = stub_brain(anthropic_brain());
         let (hooks, asked) = real_hooks(&path, &[]);
-        run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap();
+        run_with_output(
+            "test",
+            &args(&url),
+            fakes::backends(Some(TargetBinding {
+                pid: 4242,
+                start_time: 1,
+            }))
+            .0,
+            hooks,
+            |_| {},
+        )
+        .unwrap();
         assert!(brain.join().unwrap().frames >= 1);
         assert!(asked.borrow().is_empty());
 
@@ -653,7 +714,18 @@ mod tests {
         more["decider"] = "openai:gpt-6-luna".into();
         let (url, brain) = stub_brain(more);
         let (hooks, asked) = real_hooks(&path, &[Some("n\n")]);
-        let err = run_with_output("test", &args(&url), fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        let err = run_with_output(
+            "test",
+            &args(&url),
+            fakes::backends(Some(TargetBinding {
+                pid: 4242,
+                start_time: 1,
+            }))
+            .0,
+            hooks,
+            |_| {},
+        )
+        .unwrap_err();
         assert_eq!(err, "no screen sent: you did not accept");
         assert_eq!(brain.join().unwrap().frames, 0);
         assert!(asked.borrow()[0].contains("OpenAI is new"), "{:?}", asked.borrow());
@@ -662,8 +734,8 @@ mod tests {
 
     #[test]
     fn yes_is_a_flag() {
-        assert!(parse_args(&s(&["--yes"])).unwrap().yes);
-        assert!(!parse_args(&s(&[])).unwrap().yes);
+        assert!(parse_args(&s(&["--yes", "--private", "FixtureApp"])).unwrap().yes);
+        assert!(!parse_args(&s(&["--private", "FixtureApp"])).unwrap().yes);
     }
 
     #[test]
@@ -751,23 +823,27 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_is_the_default_and_drive_is_refused() {
-        let a = parse_args(&s(&["--fake", "--text", "hi"])).unwrap();
+    fn background_is_the_default_and_other_modes_are_refused() {
+        let a = parse_args(&s(&["--fake", "--text", "hi", "--private", "FixtureApp"])).unwrap();
         assert_eq!(
             (a.mode, a.fake, a.brain.as_str()),
-            (Mode::DryRun, true, DEFAULT_BRAIN_URL)
+            (Mode::Background, true, DEFAULT_BRAIN_URL)
         );
         assert!(parse_args(&s(&["--text", "  "])).is_err());
-        assert!(parse_args(&s(&["--mode", "drive"])).is_err());
+        for mode in ["dry-run", "drive", "guide"] {
+            assert!(parse_args(&s(&["--mode", mode])).is_err(), "{mode}");
+        }
         assert!(
             parse_args(&s(&["--mode", "background"]))
                 .unwrap_err()
                 .contains("--private"),
             "full screen binds no app, so background could never act"
         );
-        for mode in ["dry-run", "guide"] {
-            assert!(parse_args(&s(&["--mode", mode])).is_ok(), "{mode} needs no --private");
-        }
+        // The Windows Start menu runs `--text TASK`, the Linux menu entry
+        // nothing at all: no app is bound, so they only plan.
+        assert!(parse_args(&s(&["--text", "hi"])).unwrap().rehearsal);
+        assert!(parse_args(&s(&[])).unwrap().rehearsal);
+        assert!(!a.rehearsal, "a run bound to an app acts on it");
         assert!(parse_args(&s(&["--mode"])).is_err());
         assert!(parse_args(&s(&["--bogus"])).is_err());
         assert_eq!(

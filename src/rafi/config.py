@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -63,9 +64,6 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
     "openai-compatible": "http://localhost:8000/v1",
-    # Local Whisper server for speech-to-text (README: Voice that stays on your Mac). Loopback only:
-    # audio/stt.py refuses any other host.
-    "whisper-local": "http://127.0.0.1:8178/v1",
 }
 
 RAFI_ENVS = {
@@ -107,7 +105,6 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_timeout_s",
         "risk_fast_path",
         "confirmations",
-        "drive_allowed",
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",
@@ -115,8 +112,6 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Where the screen and the voice go: a cloned repo must not pick
         # another company than the one the user chose.
         "provider",
-        "stt",
-        "stt_early",
         # Live mode streams screen frames and the microphone to live_provider,
         # and sends screen crops to the grounder.
         "live_provider",
@@ -192,7 +187,6 @@ def check_base_url(vendor: str, url: str) -> None:
 # more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
-DRIVE_MAX_TURNS = 10
 
 
 @dataclass
@@ -212,8 +206,7 @@ class Config:
     exclude_bundle_ids: list[str] = field(default_factory=list)
 
     # brain
-    # 0: the mode's default, DRIVE_MAX_TURNS in Drive (and a live terminal
-    # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
+    # 0: DEFAULT_MAX_TURNS. Any other value, from the config
     # file, RAFI_MAX_TURNS or --max-turns, is used in every mode.
     max_turns: int = 0
     max_seconds: float = 120.0
@@ -242,11 +235,6 @@ class Config:
     # model ("openrouter") allows any model of that vendor.
     allowed_providers: list[str] = field(default_factory=list)
     allowed_deciders: list[str] = field(default_factory=list)
-    # Drive mode (real mouse and keyboard) for clients other than the app
-    # that started this brain. Off: their drive_consent is ignored. The app
-    # that started the brain sets it per session (public #958).
-    drive_allowed: bool = False
-
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. RAFI_POINTER and
     # RAFI_DEXTER_URL set these from the environment.
@@ -263,20 +251,13 @@ class Config:
     dexter_allow_cleartext: bool = False
 
     # voice
-    stt: str = "openai:gpt-4o-mini-transcribe"  # "whisper-local" keeps the audio on this Mac
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
-    # = detect. Sent to the transcription call and named in the planner prompt.
+    # = detect. Named in the planner prompt (Live voice).
     stt_language: str = ""
-    partial_every_s: float = 1.0
-    # Start transcribing in the pause before push to talk is released (or the
-    # VAD closes an utterance), so the transcript is ready sooner
-    # (audio/early.py). "auto": only when speech-to-text stays on this
-    # computer; "on": any vendor (a cloud service may be called twice); "off".
-    stt_early: str = "auto"
 
     # live mode (README: Live mode)
     live_provider: str = "gemini-duplex:gemini-live-duplex-1"
-    grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
+    grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = the Live model's company or AX only; "none" = AX only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
@@ -341,8 +322,7 @@ class Config:
 
     def base_url_unchecked(self, vendor: str) -> str:
         """The configured URL before check_base_url. Only for callers with a
-        stricter check of their own (whisper-local: loopback only, in
-        audio/stt.loopback_url)."""
+        stricter check of their own."""
         env = os.environ.get(f"RAFI_{vendor.upper().replace('-', '_')}_BASE_URL")
         return (env or self.base_urls.get(vendor) or "").rstrip("/")
 
@@ -363,12 +343,11 @@ class Config:
         envs.insert(0, env_name)
 
     def turns_for(self, mode: str) -> int:
-        """The turn limit for a run in `mode` (dry-run, background, drive,
-        guide). The user's own max_turns wins; otherwise Drive gets more
-        turns than the other modes."""
+        """The turn limit for a run in `mode` (background, the only mode).
+        The user's own max_turns wins; otherwise DEFAULT_MAX_TURNS."""
         if self.max_turns > 0:
             return self.max_turns
-        return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+        return DEFAULT_MAX_TURNS
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""
@@ -547,6 +526,46 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
     cfg.provider = app
 
 
+_LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}$")
+
+
+def normalize_language(code: str | None) -> str:
+    """"es", "ES", "pt-BR", "pt_BR" -> "es", "es", "pt", "pt". "" or "auto" -> ""."""
+    raw = (code or "").strip().lower().replace("_", "-")
+    if raw in {"", "auto", "detect"}:
+        return ""
+    base = raw.split("-", 1)[0]
+    if not _LANGUAGE_CODE.match(base):
+        raise ValueError(f"unknown language {code!r}: use an ISO 639-1 code such as es, fr or pt-BR, or auto")
+    return base
+
+
+LANGUAGES = {
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "pt": "Portuguese",
+    "ar": "Arabic",
+    "hi": "Hindi",
+    "zh": "Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "ru": "Russian",
+    "it": "Italian",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "tr": "Turkish",
+    "uk": "Ukrainian",
+}
+
+
+def language_name(code: str | None) -> str:
+    """The English name the planner prompt uses; the code itself when unknown."""
+    base = normalize_language(code)
+    return LANGUAGES.get(base, base)
+
+
 def load_config(
     path: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
@@ -626,12 +645,6 @@ def load_config(
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check RAFI_FRAMES_PER_TURN or the config file)")
-    early = str(cfg.stt_early or "auto").strip().lower()
-    if early not in ("auto", "on", "off"):
-        raise ConfigError(
-            f"stt_early must be auto, on or off, not {cfg.stt_early!r} (check RAFI_STT_EARLY or the config file)"
-        )
-    cfg.stt_early = early
     # public #1220: a planner on this computer keeps the safety check and
     # speech-to-text on it too, unless the user named a hosted one.
     from .safety.egress import keep_local

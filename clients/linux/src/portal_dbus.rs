@@ -1,6 +1,5 @@
 //! Wayland backends over xdg-desktop-portal (Linux only): ScreenCast capture
-//! (frames from PipeWire), RemoteDesktop input for drive mode, and the
-//! GlobalShortcuts stop shortcut.
+//! (frames from PipeWire) and the GlobalShortcuts stop shortcut.
 //!
 //! Never run on real Linux by its author: cross-checked from macOS. Needs a
 //! portal backend (GNOME, KDE, wlroots, Hyprland) and, for frames, the
@@ -11,16 +10,13 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use rafi_client_core::backend::{Capture, Frame, Input};
-use rafi_client_core::plan::PlannedEvent;
+use rafi_client_core::backend::{Capture, Frame};
 use rafi_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use rafi_client_core::protocol::{DisplayInfo, Mode};
+use rafi_client_core::protocol::DisplayInfo;
 use zbus::blocking::Connection;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
 
-use crate::input::{self, Op};
-use crate::keysyms;
 use crate::monitor;
 use crate::pixels::{self, Canvas, PixelFormat};
 use crate::portal::{self, DESTINATION, OBJECT, Stream};
@@ -133,20 +129,11 @@ impl Portal {
         Self::session_handle(&r)
     }
 
-    /// Start a screencast (and, for drive mode, remote input in the same
-    /// session). Shows the compositor's picker.
-    pub fn start(mut self, private: bool, remote: bool) -> Result<PortalSession, String> {
+    /// Start a screencast. Shows the compositor's picker.
+    pub fn start(mut self, private: bool) -> Result<PortalSession, String> {
         const SC: &str = "org.freedesktop.portal.ScreenCast";
-        const RD: &str = "org.freedesktop.portal.RemoteDesktop";
-        let session = self.create_session(if remote { RD } else { SC })?;
+        let session = self.create_session(SC)?;
         let handle = ObjectPath::from(&session);
-        if remote {
-            let token = self.token();
-            let mut o = Options::new();
-            o.insert("handle_token", Value::from(token.as_str()));
-            o.insert("types", Value::from(portal::DEVICE_KEYBOARD | portal::DEVICE_POINTER));
-            self.request(RD, "SelectDevices", &token, &(&handle, o))?;
-        }
         let token = self.token();
         let mut o = Options::new();
         o.insert("handle_token", Value::from(token.as_str()));
@@ -165,7 +152,7 @@ impl Portal {
         let token = self.token();
         let mut o = Options::new();
         o.insert("handle_token", Value::from(token.as_str()));
-        let results = self.request(if remote { RD } else { SC }, "Start", &token, &(&handle, "", o))?;
+        let results = self.request(SC, "Start", &token, &(&handle, "", o))?;
         let streams = results.get("streams").map(|v| parse_streams(v)).unwrap_or_default();
         let stream = streams.into_iter().next().ok_or("the portal started no stream")?;
         if private && stream.source_type.is_some_and(|t| t != portal::SOURCE_WINDOW) {
@@ -255,31 +242,13 @@ fn parse_shortcuts(v: &Value) -> Vec<(String, String)> {
     out
 }
 
-/// A started screencast (and remote desktop) session.
+/// A started screencast session.
 pub struct PortalSession {
     conn: Connection,
     handle: OwnedObjectPath,
     pub stream: Stream,
     /// The PipeWire remote; taken by the frame source.
     pub fd: Option<OwnedFd>,
-}
-
-impl PortalSession {
-    fn notify<B>(&self, method: &str, body: &B) -> Result<(), String>
-    where
-        B: serde::Serialize + zbus::zvariant::DynamicType,
-    {
-        self.conn
-            .call_method(
-                Some(DESTINATION),
-                OBJECT,
-                Some("org.freedesktop.portal.RemoteDesktop"),
-                method,
-                body,
-            )
-            .map(|_| ())
-            .map_err(e)
-    }
 }
 
 impl Drop for PortalSession {
@@ -398,73 +367,6 @@ impl Capture for PortalCapture {
             height: canvas.height,
             owner,
         })
-    }
-}
-
-// ------------------------------------------------------------------ drive-mode input
-
-/// RemoteDesktop portal input for drive mode (the user allowed it in the
-/// compositor's dialog).
-pub struct RemoteInput {
-    session: Rc<PortalSession>,
-}
-
-impl RemoteInput {
-    pub fn new(session: Rc<PortalSession>) -> Self {
-        RemoteInput { session }
-    }
-}
-
-impl Input for RemoteInput {
-    fn name(&self) -> &'static str {
-        "portal-remote-desktop"
-    }
-
-    fn post(
-        &mut self,
-        events: &[PlannedEvent],
-        mode: Mode,
-        target: Option<TargetBinding>,
-    ) -> Result<&'static str, String> {
-        if mode != Mode::Drive {
-            return input::ElementsOnly.post(events, mode, target);
-        }
-        let s = &self.session;
-        let handle = ObjectPath::from(&s.handle);
-        let origin = s.stream.position.unwrap_or([0, 0]);
-        for op in input::ops(events)? {
-            match op {
-                Op::Motion { x, y } => s.notify(
-                    "NotifyPointerMotionAbsolute",
-                    &(
-                        &handle,
-                        Options::new(),
-                        s.stream.node,
-                        x - origin[0] as f64,
-                        y - origin[1] as f64,
-                    ),
-                )?,
-                Op::Button { button, press } => s.notify(
-                    "NotifyPointerButton",
-                    &(&handle, Options::new(), keysyms::evdev_button(button), press as u32),
-                )?,
-                Op::Scroll { x_button, count } => {
-                    let axis: u32 = if x_button >= 6 { 1 } else { 0 };
-                    let steps = if x_button == 4 || x_button == 6 {
-                        -(count as i32)
-                    } else {
-                        count as i32
-                    };
-                    s.notify("NotifyPointerAxisDiscrete", &(&handle, Options::new(), axis, steps))?
-                }
-                Op::Key { keysym, press } => s.notify(
-                    "NotifyKeyboardKeysym",
-                    &(&handle, Options::new(), keysym as i32, press as u32),
-                )?,
-                Op::Sleep { ms } => std::thread::sleep(std::time::Duration::from_millis(ms)),
-            }
-        }
-        Ok("hid-events")
     }
 }
 

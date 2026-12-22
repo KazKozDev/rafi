@@ -7,9 +7,9 @@
 No microphone, no screen, no model, no network. Each run plays a spoken
 request from tests/fixtures/voice-bench (committed WAVs made with macOS
 `say`) through the brain's real wire: the
-binary PCM path a client mic uses, then `input.audio.end`. The brain is the
-real Hub, Session, Brain and safety gate in this process. The speech-to-text,
-the planner (fake:scripted) and the decider (fake) are stand-ins with fixed,
+binary PCM path a client mic uses, then the request as
+text, sent when the speech ends. The brain is the
+real Hub, Session, Brain and safety gate in this process. The planner (fake:scripted) and the decider (fake) are stand-ins with fixed,
 seeded latencies, and the client is a simulated FixtureApp (a search
 field, a Search button and a result label, rendered with PIL), so every number
 is a property of Rafi's own pipeline under those stated latencies, not of
@@ -18,7 +18,7 @@ any model or Mac.
 Clocks, all on the client, measured from the end of speech (the last voiced
 20 ms frame of the WAV, as it was sent):
 
-  endpoint     the client said the utterance ended (input.audio.end)
+  endpoint     the client decided the utterance ended
   feedback     the first thing the overlay can show for this request: a
                status label, a pointer target, ink, a confirmation or a
                written answer
@@ -125,7 +125,7 @@ def pct(xs: list[float], q: float) -> float | None:
 @dataclass(frozen=True)
 class Scenario:
     name: str
-    transcript: str  # what the stand-in speech-to-text returns
+    transcript: str  # the request, sent as text when the speech ends
     script: str  # the scripted planner's replies (one turn per "---")
     expect: str  # how success is checked: "search", "answer", "scroll", "find"
 
@@ -245,19 +245,6 @@ class BenchFixture:
         elif parts[0] == "press" and parts[1] == "return" and self.focused:
             self.search()
         return (self.query, self.result, self.focused) != before
-
-
-class BenchSTT:
-    """Stand-in speech-to-text: the scenario's transcript after a fixed delay."""
-
-    name = "bench"
-
-    def __init__(self, text: str, delay_s: float):
-        self.text, self.delay_s = text, delay_s
-
-    async def transcribe(self, pcm: bytes, rate: int) -> str:
-        await asyncio.sleep(self.delay_s)
-        return self.text
 
 
 def load_pcm(name: str) -> bytes:
@@ -494,13 +481,13 @@ async def one_run(port: int, sc: Scenario, pcm: bytes, speech_end_s: float, args
                 if sent_s > len(pcm) / 2 / RATE + 5:
                     break  # the endpoint never fired: end it anyway (counted below)
             mark("endpoint")
-            await event("input.audio.end")
+            await event("input.text.append", text=sc.transcript)  # no on-brain STT: the utterance arrives as text
 
         await event(
             "session.create",
             client="bench-speed",
             displays=[],
-            modes=["dry-run", "background"],
+            modes=["background"],
             mode="background",
             input_backend="sim",
             target_app="FixtureSim",
@@ -621,9 +608,7 @@ async def _run_all(args) -> dict:
     except (ImportError, AttributeError):
         pass
     rng = random.Random(args.seed)
-    stt_holder: dict = {}
-    session_mod.make_stt = lambda spec, cfg: stt_holder["stt"]  # the stand-in, for this process only
-    overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir), "stt": "fake:"}
+    overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir)}
     codex_settings = None
     if args.planner == "codex-stub":
         exe, codex_settings = make_codex_stub(scratch / "codex-stub")
@@ -650,7 +635,6 @@ async def _run_all(args) -> dict:
             runs = []
             for i in range(1, args.runs + 1):
                 jitter = lambda: rng.uniform(1 - args.jitter, 1 + args.jitter)  # noqa: E731
-                stt_holder["stt"] = BenchSTT(sc.transcript, args.stt_ms * jitter() / 1000)
                 os.environ.update(
                     RAFI_FAKE_SCRIPT_FILE=str(script),
                     RAFI_FAKE_TTFT_MS=str(args.ttft_ms * jitter()),
@@ -747,10 +731,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--port", type=int, default=8793)
     ap.add_argument("--endpoint", default="vad", help="vad (energy endpoint) or release:MS (push to talk)")
-    ap.add_argument("--stt-ms", type=float, default=300, help="simulated speech-to-text time for one request")
     ap.add_argument("--ttft-ms", type=float, default=1200, help="simulated model time to first token")
     ap.add_argument("--decide-ms", type=float, default=400, help="simulated decision latency")
-    ap.add_argument("--jitter", type=float, default=0.15, help="+/- fraction applied to the stt and ttft times")
+    ap.add_argument("--jitter", type=float, default=0.15, help="+/- fraction applied to the ttft time")
     ap.add_argument("--exec-ms", type=float, default=20, help="simulated client execution per command")
     ap.add_argument("--render-ms", type=float, default=150, help="simulated app reaction + capture delay")
     ap.add_argument("--ax-ms", type=float, default=100, help="simulated AX table read after each frame")
@@ -805,7 +788,7 @@ def main() -> int:
             if args.planner == "codex-stub"
             else f"ttft {args.ttft_ms:.0f} ms, "
         )
-        + f"stt {args.stt_ms:.0f} ms, decision {args.decide_ms:.0f} ms, "
+        + f"decision {args.decide_ms:.0f} ms, "
         + (f"busy screen every {args.busy_ms:.0f} ms, " if args.busy_screen else "")
         + f"jitter {args.jitter:.2f}\nmachine: {machine()}\ndate: {time.strftime('%Y-%m-%d')}\n"
         "ms from the end of speech"

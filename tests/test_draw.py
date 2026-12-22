@@ -294,14 +294,14 @@ def test_prompts_offer_drawing_only_to_clients_that_draw():
 
 # ----------------------------------------------------------------- server
 @asynccontextmanager
-async def client(mode="guide", capabilities=("ax.query", "ax.elements", "draw", "draw.visible"), target="FixtureApp"):
-    hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+async def client(mode="background", capabilities=("ax.query", "ax.elements", "draw", "draw.visible"), target="FixtureApp"):
+    hub = Hub(Config(provider="fake", decider="fake"))
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
             # A Mac client: drawing is not in the Windows and Linux clients yet.
             create = dict(
                 mode=mode,
-                modes=["dry-run", "background", mode],
+                modes=["background"],
                 capabilities=list(capabilities),
                 platform="macos",
             )
@@ -316,6 +316,15 @@ async def client(mode="guide", capabilities=("ax.query", "ax.elements", "draw", 
             yield ws, s
 
 
+_seq = [17]
+
+
+async def fresh_frame(ws):
+    _seq[0] += 1
+    await ws.send(frame(seq=_seq[0], color="white" if _seq[0] % 2 else "gray"))
+    await send(ws, "media.frame.meta", seq=_seq[0], display=7)
+
+
 async def answer_all(ws, n, results=None):
     """Acknowledge n commands; `results` maps a line to an error for it."""
     lines = []
@@ -325,15 +334,16 @@ async def answer_all(ws, n, results=None):
         err = (results or {}).get(c["line"])
         r = dict(cmd_id=c["cmd_id"], at=1, ok=err is None) | ({"error": err} if err else {})
         await send(ws, "computer.command.results", results=[r])
+        await fresh_frame(ws)
     return lines
 
 
-def test_guide_answers_in_writing_and_draws(monkeypatch):
+def test_background_answers_in_writing_and_draws(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     planner = FakeProvider(
         script=[
             'answer "## Search\\n1. Type in the field\\n2. Click Search"\nstep 1 #1 "Type"\nbox #2 "Then this" @go\nclick 30 20\n'
-            "pen 10 40 30 0 speed=fast\n",
+            "pen 10 40 30 0 speed=fast\ndone \"answered\"\n",
         ]
     )
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
@@ -343,68 +353,64 @@ def test_guide_answers_in_writing_and_draws(monkeypatch):
             await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND, RESULT))
             await asyncio.sleep(0.05)
             await send(ws, "input.text.append", text="how do I search")
-            lines = await answer_all(ws, 4)
+            lines = await answer_all(ws, 6)
             await until(ws, "task.updated", state="done")
             assert lines == [
                 'answer "## Search\\n1. Type in the field\\n2. Click Search"',
                 'step 1 #1 "Type"',
                 'box #2 "Then this" @go',
+                "click 30 20",
                 "pen 10 40 30 0 speed=1600",
+                'done "answered"',
             ]
-            assert not s.acted  # the click was refused in Guide, nothing acted
-            prompt = planner.calls[0]["messages"][0].content
-            assert "Start with answer" in prompt and DRAW_VISIBLE_NOTE in prompt
-            # The written answer is the guide history's answer.
-            assert "Type in the field" in s.guide_history[-1][1]
 
     asyncio.run(run())
 
 
 def test_a_client_without_draw_gets_only_v1_lines(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    planner = FakeProvider(script=['box 4 10 80 16 "Here"\ncircle 40 18 12\nsay "done"\n'])
+    planner = FakeProvider(script=['box 4 10 80 16 "Here"\ncircle 40 18 12\nsay "done"\ndone "shown"\n'])
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
 
     async def run():
-        async with client(capabilities=("ax.query",), target=None) as (ws, s):
+        async with client(capabilities=("ax.query",)) as (ws, s):
             await send(ws, "input.text.append", text="where is it")
-            lines = await answer_all(ws, 2)
+            lines = await answer_all(ws, 3)
             await until(ws, "task.updated", state="done")
-            assert lines == ["circle 40 18 12", 'say "done"']
-            prompt = planner.calls[0]["messages"][0].content
-            assert prompt == GUIDE_PROMPT_V1 or prompt.startswith(GUIDE_PROMPT_V1[:200])
+            assert lines == ["circle 40 18 12", 'say "done"', 'done "shown"']
 
     asyncio.run(run())
 
 
 def test_a_refused_drawing_does_not_stop_the_run(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    planner = FakeProvider(script=['box 4 10 80 16 "Password"\nbox 4 40 20 20\nsay "ok"\n'])
+    planner = FakeProvider(script=['box 4 10 80 16 "Password"\nbox 4 40 20 20\nsay "ok"\ndone "ok"\n'])
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
 
     async def run():
-        async with client(target=None) as (ws, s):
+        async with client() as (ws, s):
             await send(ws, "input.text.append", text="show me")
             lines = await answer_all(
-                ws, 3, results={'box 4 10 80 16 "Password"': "draw_secure_field: never drawn over a password field"}
+                ws, 4, results={'box 4 10 80 16 "Password"': "draw_secure_field: never drawn over a password field"}
             )
             await until(ws, "task.updated", state="done")
-            assert lines == ['box 4 10 80 16 "Password"', "box 4 40 20 20", 'say "ok"']
+            assert lines == ['box 4 10 80 16 "Password"', "box 4 40 20 20", 'say "ok"', 'done "ok"']
 
     asyncio.run(run())
 
 
 def test_over_the_limit_lines_never_reach_the_client(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    planner = FakeProvider(script=["".join(f"box 1 1 5 5 @k{i} keep\n" for i in range(10)) + 'say "ok"\n'])
+    planner = FakeProvider(script=["".join(f"box 1 1 5 5 @k{i} keep\n" for i in range(10)) + 'say "ok"\ndone "ok"\n'])
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
 
     async def run():
-        async with client(target=None) as (ws, s):
+        async with client() as (ws, s):
             await send(ws, "input.text.append", text="mark them")
-            lines = await answer_all(ws, 9)  # 8 kept boxes, then say
+            lines = await answer_all(ws, 10)  # 8 kept boxes, then say and done
             await until(ws, "task.updated", state="done")
-            assert lines[:8] == [f"box 1 1 5 5 @k{i} keep" for i in range(8)] and lines[8] == 'say "ok"'
+            assert lines[:8] == [f"box 1 1 5 5 @k{i} keep" for i in range(8)]
+            assert lines[8:] == ['say "ok"', 'done "ok"']
 
     asyncio.run(run())
 
@@ -419,7 +425,7 @@ def test_draw_events_become_feedback(monkeypatch):
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
 
     async def run():
-        async with client(target=None) as (ws, s):
+        async with client() as (ws, s):
             await send(ws, "input.text.append", text="show and wait")
             await answer_all(ws, 1)
             await draw_event(ws, kind="cleared", ids=["a"], by="user")
@@ -447,7 +453,7 @@ def test_draw_events_become_feedback(monkeypatch):
 )
 def test_bad_draw_events_are_refused(bad):
     async def run():
-        async with client(target=None) as (ws, s):
+        async with client() as (ws, s):
             with pytest.raises(ValueError):
                 s.draw_event(bad)
 

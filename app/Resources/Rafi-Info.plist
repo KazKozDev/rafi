@@ -35,9 +35,9 @@
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Rafi looks at your screen so it can see what you ask about and check its own work.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Rafi listens while you hold the talk key so you can ask for things with your voice.</string>
+	<string>Rafi listens for its name on this Mac, and sends your voice to the model you picked only after you say it or turn Live on.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>When your speech setting cannot transcribe a push to talk, Rafi uses Apple's speech recognition on this Mac. Nothing is sent for it.</string>
+	<string>Rafi recognises its name on this Mac, without sending the sound anywhere.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Rafi uses Apple Events to control apps on your Mac when you ask it to.</string>
 	<key>NSAccessibilityUsageDescription</key>

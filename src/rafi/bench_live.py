@@ -364,7 +364,9 @@ class Bench:
             audio = asyncio.create_task(self.stream_audio(s, pcm, rate, tail_s=tail, stop=stop))
             if mode == "planner":
                 await audio
-                await s.receive(json.dumps({"type": "input.audio.end", "data": {}}))
+                # The planner has no speech-to-text: the request arrives as text
+                # when the speech ends, so both modes start from the same moment.
+                await s.receive(json.dumps({"type": "input.text.append", "data": {"text": REQUEST_TEXT}}))
             deadline = time.monotonic() + timeout_s
             while time.monotonic() < deadline:
                 if guard.tripped:
@@ -411,7 +413,7 @@ class Bench:
                 if s.job:
                     await asyncio.wait({s.job}, timeout=1)
                 tele.close()
-                from .live.base import PRICES, STT_PER_MIN
+                from .live.base import PRICES
 
                 pm = PRICES.get(planner.split(":", 1)[-1], PRICES["gemini-3.5-flash-lite"])
                 ev = read_run(tele.path)
@@ -420,10 +422,7 @@ class Bench:
                 tout = sum(e.get("output_tokens") or 0 for e in turns)
                 r.model_calls = len(turns)
                 r.frames_to_model = len(turns) * self.cfg.frames_per_turn
-                stt_model = self.cfg.stt.split(":", 1)[-1]
-                r.cost_usd = (tin * pm["in_image"] + tout * pm["out_text"]) / 1e6 + len(pcm) / 2 / rate / 60 * (
-                    0.0 if self.cfg.stt.startswith("fake") else STT_PER_MIN.get(stt_model, 0.003)
-                )
+                r.cost_usd = (tin * pm["in_image"] + tout * pm["out_text"]) / 1e6
                 r.notes.append(f"planner tokens in={tin} out={tout} turns={len(turns)}")
                 if s.last_error:
                     r.notes.append(f"error {s.last_error}")
@@ -647,12 +646,10 @@ async def bench_live(args, cfg: Config) -> int:
     pcm, rate = read_wav(wav)
     span = voiced_span(pcm, rate)
     print(f"request: {wav} ({len(pcm) / 2 / rate:.2f} s, voiced {span[0]:.2f}-{span[1]:.2f} s)")
-    # Offline: fake models, fake STT, local decider, no grounder. Nothing
+    # Offline: fake models, local decider, no grounder. Nothing
     # leaves the machine; this measures Rafi's own pipeline.
     if args.live_provider.startswith("fake"):
         cfg.grounder = ""
-    if args.planner.startswith("fake"):
-        cfg.stt = "fake:" + REQUEST_TEXT
     if args.live_provider.startswith("fake") and args.planner.startswith("fake") and not args.decider:
         cfg.decider = "local"
     bench = Bench(cfg, rafi=rafi, fixture=fixture, out_dir=out_dir)

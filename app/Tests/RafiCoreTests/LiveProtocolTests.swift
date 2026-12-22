@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct LiveProtocolTests {
     @Test func livePreferencesRoundTrip() throws {
-        let start = LiveStart(speak: true, instructions: "Почту открывай в Mail", earlyNavigation: true)
+        let start = LiveStart(speak: true, earlyNavigation: true)
         let data = try JSONEncoder().encode(start)
         #expect(try JSONDecoder().decode(LiveStart.self, from: data) == start)
     }
@@ -48,7 +48,6 @@ import Testing
     @Test func appOffersQwenOmniWithDashScopeKeyAndCloudDisclosure() {
         let omni = LiveProviders.qwenOmni
         #expect(LiveProviders.forApp(omni) == "qwen:qwen3.8-omni-flash-realtime")
-        #expect(!LiveProviders.usesLocalSTT(omni))
         // One model, two names: the chat id and every vendor spelling
         // normalize to the canonical realtime spec, never to the default.
         #expect(LiveProviders.forApp("qwen:qwen3.8-omni-flash") == omni)
@@ -63,37 +62,14 @@ import Testing
         #expect(LiveProviders.forApp("gemini-live:gemini-4-live") == "gemini-live:gemini-4-live")
     }
 
-    @Test func defaultIsTheNativeDuplex() {
-        #expect(LiveProviders.appDefault == "gemini-duplex:gemini-live-duplex-1")
-        #expect(!LiveProviders.usesLocalSTT(LiveProviders.appDefault))
+    @Test func defaultIsQwenOmniAndTheDuplexStillWorks() {
+        #expect(LiveProviders.appDefault == LiveProviders.qwenOmni)
         #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
         // The full-duplex model goes to Google like the other Gemini Live models.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-duplex:gemini-live-duplex-1", openAIKey: false)
             == ["Anthropic", "Google"])
         #expect(BrainLaunch.brainKeyAccounts(provider: "Demo", liveProvider: "gemini-duplex:gemini-live-duplex-1")
             == ["GEMINI_API_KEY", "OPENAI_API_KEY"])
-    }
-
-    @Test func readsTheSpeechModelTool() {
-        let s = LocalSpeechModel.status(line: "whisper:turbo missing")
-        #expect(s?.id == "whisper:turbo" && s?.state == .missing)
-        #expect(LocalSpeechModel.status(line: "other:model ready") == nil && LocalSpeechModel.status(line: "unavailable") == nil)
-        #expect(LocalSpeechModel.named("") == nil && LocalSpeechModel.named("canary:180m-flash") != nil)
-        #expect(SpeechModelState(line: "runtime") == nil && LocalSpeechModel.status(line: "needs-runtime") == nil)
-        #expect(SpeechModelState(line: "progress 0.42") == .downloading(0.42))
-        #expect(SpeechModelState(line: "ready") == .ready && SpeechModelState(line: "missing") == .missing)
-        #expect(SpeechModelState(line: "error Download failed. Try again.") == .failed("Download failed. Try again."))
-        #expect(SpeechModelState(line: "Traceback") == nil && SpeechModelState(line: "progress x") == nil)
-    }
-
-    @Test func aFailedSpeechModelRemovalShowsTheToolsReason() {
-        #expect(SpeechModelState.removalError(succeeded: true, output: ["missing"]) == nil)
-        let why = "Cannot remove the speech model: Permission denied"
-        #expect(SpeechModelState.removalError(succeeded: false, output: ["error " + why]) == why)
-        #expect(SpeechModelState.removalError(succeeded: false, output: ["Traceback", "error " + why, "noise"]) == why)
-        // An older brain, or a crash, prints no reason: still say it failed.
-        #expect(SpeechModelState.removalError(succeeded: false, output: []) == "The speech model could not be removed.")
-        #expect(SpeechModelState.removalError(succeeded: false, output: ["error"]) == "The speech model could not be removed.")
     }
 
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {

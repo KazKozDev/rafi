@@ -7,10 +7,10 @@
 //!   mode pastes only the bound process's own window pixmaps (Composite,
 //!   `_NET_WM_PID` plus the /proc start time) onto a black frame, and fails
 //!   closed: a window shows only after the Damage extension reports the app
-//!   drew into it. Drive-mode input with XTest. Esc twice from XInput2 raw events.
+//!   drew into it. Esc twice from XInput2 raw events.
 //! - Wayland ([`portal_dbus`]): the ScreenCast portal (monitor source for full
 //!   screen, window source for Private mode) with frames from PipeWire
-//!   (`pipewire` feature); drive-mode input through the RemoteDesktop portal;
+//!   (`pipewire` feature);
 //!   the GlobalShortcuts portal binds a stop shortcut that stops everything.
 //! - Accessibility on both ([`atspi`], [`ax`], [`atspi_dbus`]): AT-SPI over
 //!   D-Bus, only the target's own connections (pid plus start time), checked
@@ -52,7 +52,6 @@ use rafi_client_core::backend::Backends;
 use rafi_client_core::consent::Gate;
 use rafi_client_core::fakes;
 use rafi_client_core::privacy::TargetBinding;
-use rafi_client_core::protocol::Mode;
 use rafi_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
 use rafi_client_core::session::UserMonitor;
 
@@ -90,14 +89,14 @@ pub struct Real {
 }
 
 /// Acting modes need a way for the user to stop the agent.
-pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<ChannelMonitor, String> {
+pub fn require_monitor(rehearsal: bool, monitor: Option<ChannelMonitor>) -> Result<ChannelMonitor, String> {
     match monitor {
         Some(m) => Ok(m),
-        None if mode.posts_nothing() => Ok(ChannelMonitor::idle()),
-        None => Err(format!(
-            "{} mode needs a way to stop the agent (Esc twice on X11, a bound stop shortcut on Wayland), and none is available",
-            mode.as_str()
-        )),
+        None if rehearsal => Ok(ChannelMonitor::idle()),
+        None => Err(
+            "acting on an app needs a way to stop the agent (Esc twice on X11, a bound stop shortcut on Wayland), and none is available"
+                .into(),
+        ),
     }
 }
 
@@ -148,8 +147,8 @@ pub fn take_max_width(args: Vec<String>) -> Result<(Vec<String>, Option<u32>), S
 
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
-    let real = real_backends(a.mode, a.private.as_deref())?;
-    let monitor = require_monitor(a.mode, real.monitor).map_err(|why| with_cause(why, real.monitor_error))?;
+    let real = real_backends(a.private.as_deref())?;
+    let monitor = require_monitor(a.rehearsal, real.monitor).map_err(|why| with_cause(why, real.monitor_error))?;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: real.target.unwrap_or(FAKE_TARGET),
@@ -205,14 +204,14 @@ pub fn main() -> i32 {
 }
 
 /// The Linux backends for this session.
-pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+pub fn real_backends(private: Option<&str>) -> Result<Real, String> {
     #[cfg(target_os = "linux")]
     {
-        linux::build(mode, private)
+        linux::build(private)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (mode, private);
+        let _ = private;
         Err("the real Linux backends run on Linux only; use --fake here".into())
     }
 }
@@ -249,7 +248,7 @@ mod linux {
             .collect()
     }
 
-    pub fn build(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    pub fn build(private: Option<&str>) -> Result<Real, String> {
         let server = display::detect(&|k| std::env::var(k).ok());
         let probe = ProcProbe;
         let (monitor, tx) = ChannelMonitor::new();
@@ -275,11 +274,7 @@ mod linux {
                     _ => None,
                 };
                 let capture = x11::X11Capture::new(x, target)?;
-                let input: Box<dyn Input> = if mode == Mode::Drive {
-                    Box::new(x11::XTestInput::new(x11::X11::connect()?)?)
-                } else {
-                    Box::new(input::ElementsOnly)
-                };
+                let input: Box<dyn Input> = Box::new(input::ElementsOnly);
                 let (monitor, monitor_error) = match x11::start_monitor(tx) {
                     Ok(()) => (Some(monitor), None),
                     Err(err) => (None, Some(err)),
@@ -303,15 +298,11 @@ mod linux {
                     })?),
                     _ => None,
                 };
-                let mut session = portal_dbus::Portal::connect()?.start(target.is_some(), mode == Mode::Drive)?;
+                let mut session = portal_dbus::Portal::connect()?.start(target.is_some())?;
                 let frames = frame_source(session.fd.take().ok_or("no PipeWire remote")?, &session.stream)?;
                 let session = std::rc::Rc::new(session);
                 let capture = portal_dbus::PortalCapture::new(session.clone(), frames, target);
-                let input: Box<dyn Input> = if mode == Mode::Drive {
-                    Box::new(portal_dbus::RemoteInput::new(session))
-                } else {
-                    Box::new(input::ElementsOnly)
-                };
+                let input: Box<dyn Input> = Box::new(input::ElementsOnly);
                 // No bound stop shortcut means no monitor: acting modes are refused.
                 let (monitor, monitor_error) = match portal_dbus::start_shortcut_monitor(tx) {
                     Ok(()) => (Some(monitor), None),
@@ -380,10 +371,12 @@ mod tests {
     #[test]
     fn max_width_is_taken_out_before_the_shared_parser() {
         // public #1225: a slow local model answers with smaller screenshots.
-        let (rest, width) = take_max_width(s(&["--mode", "guide", "--max-width", "1280", "--text", "hi"])).unwrap();
-        assert_eq!(rest, s(&["--mode", "guide", "--text", "hi"]));
+        let (rest, width) =
+            take_max_width(s(&["--mode", "background", "--max-width", "1280", "--text", "hi"])).unwrap();
+        assert_eq!(rest, s(&["--mode", "background", "--text", "hi"]));
         assert_eq!(width, Some(1280));
-        assert!(runner::parse_args(&rest).is_ok(), "the shared parser never sees it");
+        let with_app = [rest, s(&["--private", "gedit"])].concat();
+        assert!(runner::parse_args(&with_app).is_ok(), "the shared parser never sees it");
         let (rest, width) = take_max_width(s(&["--fake"])).unwrap();
         assert_eq!((rest, width), (s(&["--fake"]), None));
         // The last one wins, as for the shared flags.
@@ -428,16 +421,10 @@ mod tests {
         let private = runner::parse_args(&["--private".to_string(), "gedit".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of gedit"));
         assert_eq!(platform_of(CLIENT_NAME), Some("linux"));
-        assert!(require_monitor(Mode::DryRun, None).is_ok());
-        assert!(require_monitor(Mode::Guide, None).is_ok());
-        assert!(
-            require_monitor(Mode::Background, None)
-                .unwrap_err()
-                .contains("stop the agent")
-        );
-        assert!(require_monitor(Mode::Background, Some(ChannelMonitor::new().0)).is_ok());
+        assert!(require_monitor(false, None).unwrap_err().contains("stop the agent"));
+        assert!(require_monitor(false, Some(ChannelMonitor::new().0)).is_ok());
         // public #906: the portal's reason reaches the refusal.
-        let why = require_monitor(Mode::Background, None).unwrap_err();
+        let why = require_monitor(false, None).unwrap_err();
         let full = with_cause(why.clone(), Some("An app id is required".into()));
         assert!(
             full.starts_with(&why) && full.ends_with(": An app id is required"),
@@ -451,34 +438,29 @@ mod tests {
         assert_eq!(events.len(), 2, "a stop reaches the session as Esc twice");
         assert!(poll().is_empty());
         #[cfg(not(target_os = "linux"))]
-        assert!(real_backends(Mode::DryRun, None).err().unwrap().contains("Linux only"));
+        assert!(real_backends(None).err().unwrap().contains("Linux only"));
     }
 
     #[test]
-    fn a_dry_run_without_a_stop_monitor_keeps_running() {
+    fn a_plan_only_run_without_a_stop_monitor_keeps_running() {
         use rafi_client_core::safety::Decision;
         use rafi_client_core::transport::{Transport, mem_pair};
         use rafi_client_core::{Client, ClientConfig};
         use std::time::Duration;
 
         // Wayland without GlobalShortcuts, or a cancelled bind dialog: no monitor.
-        for mode in [Mode::DryRun, Mode::Guide] {
+        {
             let (client_end, mut brain) = mem_pair();
             let created = r#"{"type":"session.created","id":"e","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"rafi/0.2"}}"#;
             brain.send_text(created.into()).unwrap();
             let mut cfg = ClientConfig::new(CLIENT_NAME);
-            cfg.mode = mode;
+            cfg.rehearsal = true;
             let mut c = Client::new(cfg, client_end, fakes::backends(None).0);
-            c.set_user_monitor(user_monitor(require_monitor(mode, None).unwrap()));
+            c.set_user_monitor(user_monitor(require_monitor(true, None).unwrap()));
             c.start(Duration::from_secs(1)).unwrap();
             for frame in 1..=3 {
-                assert_eq!(
-                    c.poll_user().unwrap(),
-                    Decision::Ignore,
-                    "{} poll {frame}",
-                    mode.as_str()
-                );
-                assert!(c.capture_once().unwrap(), "{} frame {frame} sent", mode.as_str());
+                assert_eq!(c.poll_user().unwrap(), Decision::Ignore, "poll {frame}");
+                assert!(c.capture_once().unwrap(), "frame {frame} sent");
             }
             assert!(!c.stopped());
         }

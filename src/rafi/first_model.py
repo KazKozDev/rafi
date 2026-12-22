@@ -22,7 +22,8 @@ consent step:
    default model failed a safety check in the benchmark (Gemini 3.1 Flash
    Lite did, so a Gemini key alone never makes it the default).
 4. Ollama on this computer, when a vision model is already pulled.
-5. The Demo model (`fake:demo`): no key, no network, dry run only.
+5. The scripted `fake:demo`: no key, no network, dry run only (the app asks
+   for a key instead: ModelChoice.firstWorking).
 
 The slow checks (the Codex status command, Ollama's list) run only when no
 key decides it.

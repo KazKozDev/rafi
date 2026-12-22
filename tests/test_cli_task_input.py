@@ -15,29 +15,16 @@ def test_empty_run_stops_before_confirmation_or_session_setup(monkeypatch, capsy
     monkeypatch.setattr("builtins.input", confirm)
 
     assert cli.main(["run", "--provider", "ollama:test", *args]) == 2
-    assert "pass --text or --voice/--voice-file" in capsys.readouterr().out
+    assert "pass --text" in capsys.readouterr().out
     confirm.assert_not_called()
     start.assert_not_awaited()
 
 
-@pytest.mark.parametrize("path", ["", " \t "])
-@pytest.mark.parametrize("other", [[], ["--voice"], ["--text", "read this"]])
-def test_blank_voice_file_never_falls_back_to_another_input(monkeypatch, capsys, path, other):
-    start = AsyncMock(return_value=0)
-    monkeypatch.setattr(cli, "_run_async", start)
-    assert cli.main(["run", "--provider", "fake:demo", "--voice-file", path, *other]) == 2
-    assert "--voice-file" in capsys.readouterr().err
-    start.assert_not_awaited()
-
-
-@pytest.mark.parametrize("args", [["--text", "  keep spaces  "], ["--voice"], ["--voice-file", "  voice sample.wav"]])
-def test_text_and_voice_requests_reach_session_setup_unchanged(monkeypatch, args):
+def test_text_request_reaches_session_setup_unchanged(monkeypatch):
     start = AsyncMock(return_value=0)
     monkeypatch.setattr(cli, "_run_async", start)
 
-    assert cli.main(["run", "--provider", "fake:demo", *args]) == 0
+    assert cli.main(["run", "--provider", "fake:demo", "--text", "  keep spaces  "]) == 0
     start.assert_awaited_once()
     request, _ = start.await_args.args
-    assert request.text == ("  keep spaces  " if "--text" in args else None)
-    assert request.voice == ("--voice" in args)
-    assert request.voice_file == ("  voice sample.wav" if "--voice-file" in args else None)
+    assert request.text == "  keep spaces  "

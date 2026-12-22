@@ -209,7 +209,8 @@ struct InkLayer: View {
     }
 }
 
-/// Confirmation pill when a confirm is pending, else the label pill.
+/// Confirmation pill when a confirm is pending, or what went wrong. What
+/// Rafi is doing is not written on the screen.
 struct PillContent: View {
     @ObservedObject var model: BuddyModel
     let time: Double
@@ -219,7 +220,7 @@ struct PillContent: View {
                 ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
                             onApprove: { model.answerConfirm(true, source: $0) }, onCancel: { model.answerConfirm(false) })
                     .onHover { model.hoverConfirm($0) }
-            } else if model.state != .idle && !model.labelText.isEmpty {
+            } else if model.state == .error && !model.labelText.isEmpty {
                 LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
             }
         }

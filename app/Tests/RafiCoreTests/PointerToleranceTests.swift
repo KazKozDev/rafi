@@ -115,8 +115,6 @@ import Testing
     @Test func backgroundKeepsStandard() {
         for t in PointerTolerance.allCases {
             #expect(t.effective(for: .background) == .standard)
-            #expect(t.effective(for: .drive) == t)
-            #expect(t.effective(for: .dryRun) == t)
         }
     }
 }

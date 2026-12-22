@@ -84,13 +84,11 @@ def test_spotlight_is_refused_in_private_drive(monkeypatch):
     assert backend.posted == []
 
 
-def test_the_session_sets_private_drive_only_for_drive_with_a_shared_app():
+def test_the_session_sets_private_drive_for_app_capture_with_a_target():
     async def run():
-        async with client("drive", drive_consent=True, target_app="FixtureApp", capture="app") as (_, s):
-            assert s.brain().cfg.private_drive
-        async with client("drive", drive_consent=True, capture="screen") as (_, s):
-            assert not s.brain().cfg.private_drive
         async with client("background", target_app="FixtureApp", capture="app") as (_, s):
+            assert s.brain().cfg.private_drive
+        async with client("background", capture="screen") as (_, s):
             assert not s.brain().cfg.private_drive
 
     asyncio.run(run())

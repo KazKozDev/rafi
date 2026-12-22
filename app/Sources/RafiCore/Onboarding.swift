@@ -129,7 +129,7 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// in a dry run, before the disclosure and before any permission, so a new
     /// user sees Rafi work first. It is the one session allowed before the
     /// consent because nothing can leave the Mac: the app starts its own brain
-    /// on this Mac with the Demo model and no keys, the session captures
+    /// on this Mac with a fixed script and no keys, the session captures
     /// nothing (blank frames, no microphone, no input tap) and the instant
     /// command runs before any model call. So it is offered only when the app
     /// can start that brain itself (auto-start on, a local brain address) and
@@ -139,7 +139,7 @@ public struct OnboardingFlow: Equatable, Sendable {
     }
 
     /// The model the first look's brain runs: scripted, no key, no network.
-    public static let firstLookProvider = "Demo"
+    public static let firstLookProvider = BrainLaunch.script.name
 
     /// May anything be sent (a frame, audio, a request to the model)? Only
     /// after the share page was shown and with the consent covering everyone.

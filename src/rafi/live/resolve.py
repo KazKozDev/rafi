@@ -309,6 +309,7 @@ class ProviderGrounder:
 
 AxQuery = Callable[[], Awaitable[list[dict] | None]]
 AX_POLL_S = 0.25
+DEAD_RADIUS_PX = 8
 
 
 class Resolver:
@@ -334,6 +335,24 @@ class Resolver:
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
         self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
+        self.seen: list[dict] = []  # the last element table
+        self.dead: tuple[tuple[int, int], ...] = ()  # clicked, and nothing happened
+
+    def note_click(self, x: int, y: int, worked: bool) -> None:
+        """A click that changed nothing marks its place: pages keep buttons
+        for screen readers where nothing is drawn, so the next search for it
+        looks at the picture instead."""
+        self.dead = () if worked else (*self.dead, (x, y))
+
+    def _is_dead(self, c: dict) -> bool:
+        centre = (int(c["x"] + c["w"] / 2), int(c["y"] + c["h"] / 2))
+        return any(max(abs(centre[0] - x), abs(centre[1] - y)) <= DEAD_RADIUS_PX for x, y in self.dead)
+
+    def names(self, limit: int = 30) -> list[str]:
+        """Labels in the last element table, each once, in its order."""
+        texts = (next((c[k] for k in ("title", "label", "placeholder") if c.get(k)), "") for c in self.seen)
+        labels = (" ".join(str(text).split())[:60] for text in texts)
+        return list(dict.fromkeys(label for label in labels if label))[:limit]
 
     def _found(self, c: dict, via: str, t0: float, score: float) -> Found:
         return Found(
@@ -419,7 +438,11 @@ class Resolver:
             cands = await self.ax_query()
             if cands is None:  # client cannot answer AX queries
                 break
+            self.seen = cands
             m = match_ax(target, cands)
+            if m and self.grounder is not None and self._is_dead(m[0]):
+                cands = None
+                break
             if m:
                 c, s = m
                 self.stats["ax"] += 1

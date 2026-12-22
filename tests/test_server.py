@@ -49,13 +49,16 @@ async def until(ws, kind, **fields):
 
 
 @asynccontextmanager
-async def client(mode="dry-run", **create):
+async def client(mode="background", **create):
     """A session from the app that started the brain (it proves the owner
     token); owner_token=None: any client of a brain started by hand (no
     owner token), which serves every local client."""
+    if mode != "background":  # dry-run/drive are gone; background is the one mode
+        mode = "background"
+    create.setdefault("target_app", "FixtureApp")
     token = create.pop("owner_token", APP_OWNER_TOKEN)
     hub = Hub(
-        Config(provider="fake", decider="fake", stt="fake:search"),
+        Config(provider="fake", decider="fake"),
         owner_token=None if token is None else APP_OWNER_TOKEN,
     )
     if token is not None:
@@ -66,7 +69,7 @@ async def client(mode="dry-run", **create):
                 ws,
                 "session.create",
                 mode=mode,
-                modes=["dry-run", "background", "drive"],
+                modes=["background"],
                 **create,
             )
             await until(ws, "session.created", brain="rafi/0.2")
@@ -100,9 +103,7 @@ def test_streaming_and_audio(monkeypatch):
 
     async def run():
         async with client() as (ws, s):
-            # Not silence: the brain skips transcribing a silent recording.
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 40)
-            await send(ws, "input.audio.end")
+            await send(ws, "input.text.append", text="search")
             await until(ws, "task.updated", title="search")
             await until(ws, "computer.safety.started")
             await until(ws, "computer.safety.finished", outcome="allow")
@@ -110,6 +111,8 @@ def test_streaming_and_audio(monkeypatch):
             assert c["seq"] == 17 and c["target"] == dict(x=4, y=6, display=7)
             await ack(ws, c)
             assert (await until(ws, "clock.report"))["disp"] >= 0
+            await ws.send(frame(18, "red"))  # the click changed the screen: settle sees it
+            await send(ws, "media.frame.meta", seq=18, display=7)
             ready.set()
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
             await until(ws, "task.updated", state="done")
@@ -163,7 +166,7 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
 
 def test_confirmations_off_never_asks():
     async def run():
-        async with client("background", confirmations=False) as (ws, s):
+        async with client("background", confirmations=False, capture="screen") as (ws, s):
             assert s.confirmations is False and s.capture_mode == "screen"
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
             command = (await until(ws, "computer.commands"))["cmds"][0]
@@ -174,30 +177,18 @@ def test_confirmations_off_never_asks():
     asyncio.run(run())
 
 
-def test_consent_confirmation_and_revocation(monkeypatch):
+def test_confirmation_denies_a_risky_line(monkeypatch):
     as_brain_host(monkeypatch, "macos")
 
     async def run():
         async with client() as (ws, s):
-            with pytest.raises(ValueError):
-                await s.call("set_mode", mode="drive")
-            await send(ws, "client.state", drive_consent=True)
-            await send(ws, "bad")
-            await until(ws, "error")
-            await s.call("set_mode", mode="drive")
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
             q = await until(ws, "confirm.request")
             await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
             assert "denied" in (await work)[0]
-            work = asyncio.create_task(s.call("act", lines=[DELETE]))
-            await until(ws, "confirm.request")
-            await send(ws, "client.state", drive_consent=False)
-            with pytest.raises(ValueError):
-                await work
-            await until(ws, "computer.label.updated", label="Paused")
-            assert not s.pending
 
     asyncio.run(run())
+
 
 
 def test_drive_consent_omitted_from_planner_hints():
@@ -228,20 +219,6 @@ def test_stale_replans(monkeypatch):
             await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
-
-
-def test_wire_gate_honors_risk_check_off_in_dry_run_only():
-    decider = FakeDecider({"risk": 4})
-    s = Session(Config(decider="fake", risk_check="off"))
-    try:
-        s.cmd_id = "c_test"
-        assert s.mode == "dry-run"
-        gate = WireGate(s, decider)
-        assert gate.mode == "off"
-        verdict = asyncio.run(gate.check(parse_line('type "hello"')))
-        assert verdict.action == "allow" and decider.calls == []
-    finally:
-        s.tasks.close()
 
 
 @pytest.mark.parametrize("mode", ["background", "drive"])
@@ -439,11 +416,10 @@ def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
     async def run():
         bridge = Bridge()
         try:
-            assert (await bridge.call("observe"))["mode"] == "dry-run"
-            assert "simulated" in (await bridge.call("act", lines=["click 2 3"]))[0]
-            for mode in ("background", "drive"):
-                with pytest.raises(ValueError):
-                    await bridge.call("set_mode", mode=mode)
+            assert (await bridge.call("observe"))["mode"] == "background"
+            assert (await bridge.call("act", lines=["click 2 3"]))[0].startswith("click 2 3")
+            with pytest.raises(ValueError):
+                await bridge.call("set_mode", mode="drive")
         finally:
             await bridge.close()
 
@@ -491,7 +467,6 @@ def test_malformed_media_does_not_end_session():
                 '{"type":"client.state","data":[]}',
                 "[" * 2000 + "]" * 2000,
                 frame(16),
-                HEADER.pack(2, 1, 2) + b"x",
                 HEADER.pack(1, 1, 18) + b"bad",
             ):
                 await ws.send(bad)
@@ -582,64 +557,13 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
         log.removeHandler(handler)
 
 
-@pytest.mark.parametrize(
-    "stt, label",
-    [
-        ("openai:gpt-4o-mini-transcribe", "OpenAI"),
-        ("groq:whisper-large-v3-turbo", "Groq"),
-        ("gemini:gemini-3.5-flash-lite", "Gemini"),
-        ("deepseek:asr", "DeepSeek"),
-    ],
-)
-def test_missing_speech_key_names_the_configured_vendor(monkeypatch, stt, label):
-    async def run():
-        async with client() as (ws, s):
-            s.cfg.stt = stt
-            monkeypatch.setattr(Config, "api_key", lambda self, vendor: None)
-            # Not silence: the brain never transcribes a silent recording.
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 40)
-            await send(ws, "input.audio.end")
-            message = (await until(ws, "error", code="audio"))["message"]
-            assert label in message and message.endswith("See Settings.") and len(message) <= 40
-
-    asyncio.run(run())
-
-
-def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
-    """Past 120 s (DeepSeek's cap, and the most the brain keeps) push to talk
-    used to answer every extra chunk with "Invalid event or busy session".
-    Now the rest is dropped quietly, the end says so plainly, and no audio
-    leaves the Mac."""
-    from rafi.audio import stt as stt_mod
-
-    sent = []
-    monkeypatch.setattr(stt_mod, "client", lambda *_a, **_k: sent.append(1))  # any request would land here
-
-    async def run():
-        async with client() as (ws, s):
-            s.cfg.stt = "deepseek:asr"
-            monkeypatch.setattr(Config, "api_key", lambda self, vendor: "test-key" if vendor == "deepseek" else None)
-            # 121 s at 24 kHz, 16-bit mono: audible, sent in chunks like the app does.
-            chunk = b"\x00\x10\x00\xf0" * 12000  # 1 s
-            for i in range(121):
-                await ws.send(HEADER.pack(2, i * 1000, i + 1) + chunk)
-            await send(ws, "input.audio.end")
-            message = (await until(ws, "error", code="audio"))["message"]
-            assert message == "Over 120 s. Say it in parts."  # the detail is in brain.log
-            # The next push to talk works again.
-            assert not s.audio_overflow and not s.audio
-
-    asyncio.run(run())
-    assert sent == []
-
-
 @pytest.mark.parametrize("display", [{}, 1, {"id": True}, {"id": -1}, {"id": 2**32}])
 def test_session_create_rejects_malformed_displays(display):
     async def run():
         session = Session(Config())
         try:
             with pytest.raises(ValueError):
-                await session.create({"modes": ["dry-run"], "displays": [display]})
+                await session.create({"modes": ["background"], "displays": [display]})
         finally:
             await session.close()
 

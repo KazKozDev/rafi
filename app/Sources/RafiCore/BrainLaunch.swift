@@ -12,7 +12,7 @@ public enum BrainLaunch {
         public let keyAccount: String?  // Keychain account = env var name
         public let defaultModel: String
         public let keyHint: String  // where to get a key, plain words
-        /// Replays a fixed script without looking at the screen: dry run only.
+        /// Replays a fixed script without looking at the screen (`script`).
         public var scripted: Bool { vendor == "fake" }
     }
 
@@ -20,7 +20,7 @@ public enum BrainLaunch {
     public enum SettingsChange: Equatable, Sendable {
         /// Nothing is connected (first run): the next connect uses the new settings.
         case nothing
-        /// A brain someone else started: reopen the session (re-applies the mode; Demo = dry run).
+        /// A brain someone else started: reopen the session.
         case reconnect
         /// The brain the app started: stop it and start it again with the new model and keys.
         case restart
@@ -29,15 +29,6 @@ public enum BrainLaunch {
     public static func settingsChange(brainRunning: Bool, sessionOpen: Bool) -> SettingsChange {
         if brainRunning { return .restart }
         return sessionOpen ? .reconnect : .nothing
-    }
-
-    /// The mode a session really gets. The Demo model is always a dry run (its
-    /// script would click and type blindly) or Guide (which never acts), and
-    /// Drive needs consent.
-    public static func effectiveMode(requested: InputMode, provider name: String, driveConsent: Bool) -> InputMode {
-        if provider(named: name).scripted { return requested == .guide ? .guide : .dryRun }
-        if requested == .drive && !driveConsent { return .background }
-        return requested
     }
 
     public static let providers: [Provider] = [
@@ -63,16 +54,24 @@ public enum BrainLaunch {
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
-        Provider(name: "Demo", vendor: "fake", keyAccount: nil,
-                 defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
 
-    /// Every Keychain account the app can store (Settings > Connection > API keys).
+    /// The providers the app shows: Qwen's key, and Ollama for commands on
+    /// this Mac. The rest of `providers` only keeps older installs and the
+    /// command line working.
+    public static let offered: [Provider] = providers.filter { ["Alibaba DashScope", "Local"].contains($0.name) }
+
+    /// The fixed script behind onboarding's first look and `--self-test`: no
+    /// key, no network, never offered as a model and only ever rehearsed.
+    public static let script = Provider(name: "Demo", vendor: "fake", keyAccount: nil,
+                                        defaultModel: "demo", keyHint: "")
+
+    /// Every Keychain account the app can store (Settings > Models).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
 
     /// The accounts handed to the brain the app starts: the selected
     /// provider's key, the Live model's key, and the OpenAI key, which the
-    /// brain uses for push-to-talk speech-to-text and the safety checker (it
+    /// brain uses for the safety checker (it
     /// falls back to an offline checker without one). Other saved keys stay
     /// in the Keychain.
     public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
@@ -130,8 +129,8 @@ public enum BrainLaunch {
 
     /// A fresh owner token for each brain the app starts: 32 random bytes
     /// as hex. The app sends it in session.create so the brain knows the
-    /// session is the app that started it, the only client whose Drive
-    /// consent, confirmations and Live provider count as the user's
+    /// session is the app that started it, the only client whose
+    /// confirmations and Live provider count as the user's
     /// settings. Kept in memory only: never in arguments, files or logs.
     public static func newOwnerToken() -> String {
         var rng = SystemRandomNumberGenerator()  // the system CSPRNG
@@ -287,7 +286,7 @@ public enum BrainLaunch {
     }
 
     public static func provider(named name: String) -> Provider {
-        providers.first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
+        (providers + [script]).first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
     }
 
     /// What to run once before the Local model works: the exact `ollama pull`
@@ -368,26 +367,15 @@ public enum BrainLaunch {
             .deletingLastPathComponent().path
     }
 
-    /// Voice settings for the brain the app starts. `local` keeps the audio on
-    /// this Mac: speech-to-text goes to a Whisper server on 127.0.0.1 (the
-    /// brain refuses any other host). `language` is an ISO 639-1 code, "" =
+    /// Voice settings for the brain the app starts. `language` is an ISO 639-1 code, "" =
     /// detect. Command and setting names stay English whatever it is.
     public struct Voice: Equatable, Sendable {
-        public var local: Bool
         public var language: String
-        /// A speech model the brain runs on this Mac (LocalSpeechModel id),
-        /// "" = none. When set it is the speech-to-text, whatever `local` says.
-        public var model: String
-        public init(local: Bool = false, language: String = "", model: String = "") {
-            self.local = local
+        public init(language: String = "") {
             self.language = language
-            self.model = model
         }
 
-        public static let localSTT = "whisper-local"
-        public static let localURL = "http://127.0.0.1:8178/v1"
-
-        /// Shown in Settings > Voice; English names, codes as Whisper takes them.
+        /// Shown in Settings > Voice; English names, ISO 639-1 codes.
         public static let languages: [(code: String, name: String)] = [
             ("", "Detect automatically"), ("en", "English"), ("es", "Spanish"), ("fr", "French"),
             ("de", "German"), ("pt", "Portuguese (Brazil)"), ("ar", "Arabic"), ("hi", "Hindi"),
@@ -397,25 +385,11 @@ public enum BrainLaunch {
         /// Extra `serve` arguments. Only known codes pass, so a stored value
         /// can never inject another flag.
         public var serveArguments: [String] {
-            var out: [String] = []
-            if let m = LocalSpeechModel.named(model) {
-                out += ["--stt", m.id]  // a speech model the brain runs itself
-            } else if local {
-                out += ["--stt", Self.localSTT]
-            }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
-                out += ["--stt-language", language]
+                return ["--stt-language", language]
             }
-            return out
+            return []
         }
-
-        /// Whether the disclosure may say "your voice stays on this Mac" and
-        /// leave out the Live model's company. The setting alone is not
-        /// enough (a brain someone else started ignores it, and our own may
-        /// not have restarted yet): true only when the connected brain
-        /// reported local speech-to-text (`session.created.voice_local`).
-        /// Before it reports, or for an older brain, false.
-        public static func staysLocal(brainReported: Bool?) -> Bool { brainReported == true }
     }
 
     /// Pick the command: the brain bundled in the app (DMG build), then the
@@ -432,7 +406,7 @@ public enum BrainLaunch {
                                  exists: exists)
     }
 
-    /// Any `rafi-client` subcommand (Settings > Voice runs `speech-model`), with the
+    /// Any `rafi-client` subcommand with the
     /// same Python as the brain: the one bundled in the app first.
     public static func tool(install: Install?, bundlePath: String, uvCandidates: [String], arguments: [String],
                             exists: (String) -> Bool) throws -> Command {

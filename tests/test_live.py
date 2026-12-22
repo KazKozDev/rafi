@@ -15,6 +15,7 @@ from rafi.config import Config
 from rafi.elements import ElementStore
 from rafi.live import Resolver, make_backend, match_ax
 from rafi.live.agent import QUEUED_AFTER_DENY, LiveAgent, act_failed, voiced
+from rafi.live.conversation import LiveLog
 from rafi.live.base import LiveEvent, Usage, resample_pcm16
 from rafi.live.fake import FakeLiveBackend
 from rafi.live.gemini import GeminiLiveBackend, usage_from
@@ -304,6 +305,8 @@ def test_openai_crops_cannot_outlive_their_screen(monkeypatch):
 def local_session():
     cfg = Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:fixture")
     s = Session(cfg)
+    s.local = False
+    s.target_app = "FixtureApp"  # scripted planners may act only for a declared target
     s.capabilities = {"ax.query"}
     s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
     seen = []
@@ -313,6 +316,33 @@ def local_session():
         return FIXTURE
 
     s.ax_query = ax_query
+
+    class AckWS:
+        """Acks every command batch ok and shows a changed screen after it,
+        like a client whose posted input took effect."""
+
+        alt = [False]
+
+        async def send(self, m):
+            if not isinstance(m, str):
+                return
+            ev = json.loads(m)
+            if ev["type"] == "confirm.request":
+                payload = json.dumps({
+                    "type": "confirm.reply",
+                    "data": {"confirm_id": ev["data"]["confirm_id"], "approved": True},
+                })
+                asyncio.get_event_loop().call_soon(lambda: asyncio.ensure_future(s.receive(payload)))
+            if ev["type"] == "computer.commands":
+                results = [dict(cmd_id=c["cmd_id"], at=0.5, ok=True) for c in ev["data"]["cmds"]]
+                payload = json.dumps({"type": "computer.command.results", "data": {"results": results}})
+                asyncio.get_event_loop().call_soon(lambda: asyncio.ensure_future(s.receive(payload)))
+                AckWS.alt[0] = not AckWS.alt[0]
+                buf = BytesIO()
+                Image.new("RGB", (1280, 831), "gray" if AckWS.alt[0] else "white").save(buf, "JPEG")
+                s.ring.push(Frame(buf.getvalue(), 1280, 831, s.clock.now(), changed=True))
+
+    s.ws = AckWS()
     return s, seen
 
 
@@ -521,7 +551,7 @@ def test_live_agent_end_to_end_with_fake_backend():
         for chunk in (tone(0.6), silence(0.5), tone(0.6), silence(0.5)):
             for i in range(0, len(chunk), 1920):
                 s.media(bytes([2]) + b"\0" * 12 + chunk[i : i + 1920])
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.3)  # let the act round-trip finish before the next utterance barges in
         for _ in range(100):
             if len(s.live.backend.results) >= 3:
                 break
@@ -611,10 +641,10 @@ def test_live_protocol_events_route_audio_and_stop():
             json.dumps({"type": "computer.input.nack", "data": {"scope": "escape", "cmd_ids": [], "released": []}})
         )
         types = [json.loads(m)["type"] for m in s.ws.sent if isinstance(m, str)]
-        return heard, s.live, types, len(s.audio)
+        return heard, s.live, types
 
-    heard, live, types, buffered = asyncio.run(run())
-    assert heard > 0 and buffered == 0  # live audio is not buffered for push-to-talk
+    heard, live, types = asyncio.run(run())
+    assert heard > 0  # live audio streams to the Live model (never buffered for transcription)
     assert live is None  # Esc twice ends the live session
     assert types.count("live.state") == 2
 
@@ -743,24 +773,21 @@ def test_live_discarded_reply_never_runs_or_reaches_the_gate(monkeypatch, comple
     assert not any("rm -rf" in json.dumps(e) for e in events if e["type"] != "live.transcript")
 
 
-def test_scripted_models_need_dry_run_or_a_declared_target_app():
+def test_scripted_models_need_a_declared_target_app():
     async def run():
         s, _ = local_session()
-        s.local = False
-        s.modes = {"dry-run", "background", "drive"}
-        s.mode = "background"
+        s.target_app = None
         out = {"dry": s.scripted_ok("dry-run"), "bg_no_target": s.scripted_ok("background")}
         await s.live_start()
         out["live_act_no_target"] = await s.live_act(["press enter"])
         s.target_app = "FixtureApp"
         out["bg_target"] = s.scripted_ok("background")
-        s.consent = True
         out["drive_target"] = s.scripted_ok("drive")
         await s.live_stop()
         return out
 
     out = asyncio.run(run())
-    assert out["dry"] and not out["bg_no_target"] and out["bg_target"] and not out["drive_target"]
+    assert not out["dry"] and not out["bg_no_target"] and out["bg_target"] and not out["drive_target"]
     assert out["live_act_no_target"][0].startswith("denied")
 
 
@@ -845,7 +872,7 @@ def test_tool_act_stops_after_a_refused_confirm_on_a_name_that_says_ok():
         agent.s = s
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
-        agent.denials = 0
+        agent.denials, agent.log = 0, LiveLog()
         agent.last_act_t = None
         seen = []
 
@@ -872,7 +899,7 @@ def test_tool_act_does_not_stop_after_typing_those_words():
         agent.s = s
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
-        agent.denials = 0
+        agent.denials, agent.log = 0, LiveLog()
         agent.last_act_t = None
         seen = []
 
@@ -1431,25 +1458,6 @@ def test_qwen_screen_and_audio_events():
         assert not (await anext(events)).active
         assert (await anext(events)).text == "Готово"
         assert (await anext(events)).audio == bytes([1, 2])
-
-    asyncio.run(run())
-
-
-def test_qwen_local_dictation_needs_owner_and_explicit_opt_in(monkeypatch):
-    async def run():
-        spec = "qwen:qwen3.8-omni-flash-realtime"
-        s, _ = local_session()
-        s.cfg.stt = "whisper-local"
-        s.cfg.live_provider = spec
-        monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
-        monkeypatch.setattr(QwenOmniBackend, "connect", AsyncMock())
-        for owner, consent in [(False, True), (True, False), (True, "yes")]:
-            s.owner = owner
-            with pytest.raises(ValueError, match="voice stays on this Mac"):
-                await s.live_start(spec, qwen_audio=consent)
-        await s.live_start(spec, speak=True, qwen_audio=True)
-        assert s.live.backend.speak and s.cfg.stt == "whisper-local"
-        await s.live_stop()
 
     asyncio.run(run())
 

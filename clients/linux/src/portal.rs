@@ -4,8 +4,6 @@
 //! - ScreenCast: full screen is a monitor source; Private mode a window
 //!   source, so the compositor streams that one window and nothing else.
 //!   The user picks the source in the compositor's dialog.
-//! - RemoteDesktop (drive mode): keyboard and pointer, in the same session
-//!   as the screencast so absolute pointer positions map to the stream.
 //! - GlobalShortcuts: the stop shortcut (see `monitor`).
 
 use std::sync::{Mutex, mpsc};
@@ -19,9 +17,6 @@ pub const OBJECT: &str = "/org/freedesktop/portal/desktop";
 /// ScreenCast source types.
 pub const SOURCE_MONITOR: u32 = 1;
 pub const SOURCE_WINDOW: u32 = 2;
-/// RemoteDesktop device types.
-pub const DEVICE_KEYBOARD: u32 = 1;
-pub const DEVICE_POINTER: u32 = 2;
 /// ScreenCast cursor mode: drawn into the frames (so the model sees it).
 pub const CURSOR_EMBEDDED: u32 = 2;
 /// How long a started stream may take to deliver its first frame.

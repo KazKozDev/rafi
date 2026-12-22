@@ -33,8 +33,21 @@ extension Executor {
         return out
     }
 
+    private func clickedField(at point: CGPoint) -> Bool {
+        guard let pid = targetPID(at: point), let field = AXNode.application(pid: pid).focused,
+              field.isText, let frame = field.frame else { return false }
+        return frame.contains(point)
+    }
+
+    /// The text shows in a field that was not the focused one before typing.
+    static func typedElsewhere(_ text: String, was: AXNode?, now: AXNode, field: AXTextField) -> Bool {
+        if let was, CFEqual(was.element, now.element) { return false }
+        guard !text.isEmpty, !field.isSecure, let value = field.readValue() else { return false }
+        return normalizeAXText(value).contains(normalizeAXText(text))
+    }
+
     func checkedInput(_ command: Command, element: AXNode? = nil, perform: () -> ExecOutcome) -> ExecOutcome {
-        guard mode == .drive || mode == .background else { return perform() }
+        if simulated { return perform() }
         switch command {
         case .press(let keys) where keys.contains("cmd") && keys.contains("tab") && held.isEmpty:
             let before = frontmostPID()
@@ -45,7 +58,7 @@ extension Executor {
             }) else { return Self.unverified(out, "switch_unverified") }
             return out
         case .press(let keys) where keys.contains("cmd") && keys.contains("`") && held.isEmpty:
-            let pid = mode == .background ? targetPID(at: nil) : frontmostPID()
+            let pid = targetPID(at: nil)
             let app = pid.map { AXNode.application(pid: $0) }
             let before = app?.node(kAXFocusedWindowAttribute)
             let out = perform()
@@ -56,16 +69,22 @@ extension Executor {
             }) else { return Self.unverified(out, "switch_unverified") }
             return out
         case .type(let text), .typeElement(_, let text):
-            let node = element ?? (mode == .background ? targetPID(at: nil) : frontmostPID())
-                .flatMap { AXNode.application(pid: $0).focused }
+            let app = targetPID(at: nil).map { AXNode.application(pid: $0) }
+            // A click just before may still be opening the field.
+            if element == nil, let app { _ = Self.eventually(fieldWait) { app.focused?.isText ?? false } }
+            let node = element ?? app?.focused
             let field = node.map(AXTextField.init)
             let before = field?.isSecure == false ? field?.readValue() : nil
             let out = perform()
             guard out.ok else { return out }
-            guard let field, !field.isSecure else { return Self.unverified(out, "type_unverified") }
+            if let field, field.isSecure { return Self.unverified(out, "type_unverified") }
             // These paths already read back the exact AX write.
             if out.via == "ax-insert" || out.via == "ax-value" { return out }
-            guard let before, waitForAXInsert(text, before: before, field: field, requireCountIncrease: true) != nil
+            if let field, let before,
+               waitForAXInsert(text, before: before, field: field, requireCountIncrease: true) != nil { return out }
+            // The page may have moved the text to a field it opened meanwhile.
+            guard element == nil, let now = app?.focused, now.isText,
+                  Self.typedElsewhere(text, was: node, now: now, field: AXTextField(now))
             else { return Self.unverified(out, "type_unverified") }
             return out
         case .click, .double, .pressElement, .focusElement:
@@ -77,6 +96,9 @@ extension Executor {
                     return CFEqual(target.element, focused.element)
                 }) else { return Self.unverified(out, "focus_unverified") }
             } else {
+                // A real click on a field that now has the caret did its work,
+                // even when the picture is the same (it had it before).
+                if out.via == "hid-events", let point = out.cursor, clickedField(at: point) { return out }
                 // A posted click alone says nothing about its effect. The brain
                 // owns the timestamped frame ring, including frames in flight.
                 out.observed["verify"] = "screen"

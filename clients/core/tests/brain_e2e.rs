@@ -22,6 +22,10 @@ const APP: TargetBinding = TargetBinding {
     start_time: 1,
 };
 
+/// The brain lets one agent act on this computer at a time, across
+/// processes: the tests bound to an app take turns.
+static ACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct FakeBrain {
     child: Child,
     url: String,
@@ -111,11 +115,13 @@ fn run_demo(c: &mut Client<WsTransport>) {
 }
 
 #[test]
-fn dry_run_demo_with_the_real_brain_posts_nothing() {
+fn rehearsed_demo_with_the_real_brain_posts_nothing() {
     let Some(b) = brain() else { return };
     let (backends, h) = fakes::backends(None);
     let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
-    let mut c = Client::new(ClientConfig::new("rafi-test/0.1"), t, backends);
+    let mut cfg = ClientConfig::new("rafi-test/0.1");
+    cfg.rehearsal = true;
+    let mut c = Client::new(cfg, t, backends);
     let created = c.start(Duration::from_secs(5)).unwrap();
     assert_eq!(created.brain, "rafi/0.2");
     run_demo(&mut c);
@@ -129,7 +135,7 @@ fn dry_run_demo_with_the_real_brain_posts_nothing() {
     });
     assert!(click.is_some(), "the demo click was planned: {:?}", c.results);
     assert!(c.said.iter().any(|s| s.contains("dry run")), "{:?}", c.said);
-    assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+    assert!(h.posted.borrow().is_empty(), "a rehearsal posts nothing");
 }
 
 #[test]
@@ -170,6 +176,7 @@ fn a_bare_run_says_it_was_a_connection_check() {
 
 #[test]
 fn a_refused_first_capture_leaves_a_line() {
+    let _turn = ACTING.lock().unwrap_or_else(|e| e.into_inner());
     // Private mode with no window of the bound app: the run used to exit 0
     // and say nothing (#793).
     let Some(b) = brain() else { return };
@@ -280,6 +287,7 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
 
 #[test]
 fn private_background_demo_with_the_real_brain_stays_on_the_target() {
+    let _turn = ACTING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(b) = brain() else { return };
     let (backends, h) = fakes::backends(Some(APP));
     h.tree.borrow_mut().push(AxNode {

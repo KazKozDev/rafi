@@ -2,7 +2,7 @@
 # Prove a Rafi.dmg works on this Mac without any outside Python:
 # mount it read-only, run the app's own self-test from the mounted volume with
 # a PATH that has no Homebrew, pyenv, uv or system Python, and check that the
-# app started its bundled brain, picked the Demo model and finished a dry run.
+# app started its bundled brain, ran its fixed script and finished a dry run.
 #
 #   scripts/check_dmg.sh [path/to/Rafi.dmg]      default: dist/Rafi.dmg
 #
@@ -72,7 +72,7 @@ if env -i PATH="$CLEAN_PATH" /bin/sh -c 'command -v python3 || command -v python
 fi
 echo "   none"
 
-echo "== Rafi --self-test (onboarding > Demo model > disclosure > dry run)"
+echo "== Rafi --self-test (onboarding > fixed script > disclosure > dry run)"
 START=$(date +%s)
 env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" PATH="$CLEAN_PATH" \
   "$APP/Contents/MacOS/Rafi" --self-test "$OUT" >"$OUT/self-test.out" 2>"$OUT/self-test.err" || true
@@ -105,7 +105,7 @@ PY_R="$(resolve "$PY")"
 LOGGED="${LINE#brain python: }"
 LOGGED="${LOGGED%% (Python *}"
 
-[ "$PROVIDER" = "fake:demo" ] || fail "onboarding did not reach the Demo model"
+[ "$PROVIDER" = "fake:demo" ] || fail "the self-test did not run its fixed script"
 [ "$GATE" = "true" ] || fail "something connected before the disclosure was accepted"
 [ "$BUNDLED" = "true" ] && [ "$(resolve "$EXE")" = "$PY_R" ] || fail "the app did not start its bundled brain"
 case "$LINE" in

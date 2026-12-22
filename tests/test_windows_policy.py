@@ -361,7 +361,7 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
     assert cli.main(["run", "--text", "demo", "--no-tap"]) == 0
     assert regions[0] == {"left": -1280, "top": -80, "width": 1280, "height": 720}
     output = capsys.readouterr().out
-    assert "dry-run (nothing is injected)" in output
+    assert "mode=not live (nothing is injected)" in output
     assert "mouse_move(-639.5,280.5)" in output
 
 

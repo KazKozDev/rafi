@@ -18,7 +18,7 @@ from rafi.server import Hub, take_owner_token
 
 
 async def main(args) -> None:
-    cfg = Config(provider=args.provider, decider="fake", stt="fake:search", data_dir=args.data_dir)
+    cfg = Config(provider=args.provider, decider="fake", data_dir=args.data_dir)
     # RAFI_OWNER_TOKEN, as `serve` reads it: tests of the owner proof set it.
     hub = Hub(cfg, owner_token=take_owner_token())
     async with serve(hub.websocket, "127.0.0.1", 0, max_size=8 << 20, origins=[None]) as server:

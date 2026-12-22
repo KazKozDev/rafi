@@ -74,9 +74,7 @@ import Testing
         }
     }
 
-    @Test func scriptedProviderMayGuide() {
-        #expect(BrainLaunch.effectiveMode(requested: .guide, provider: "Demo", driveConsent: false) == .guide)
-        #expect(BrainLaunch.effectiveMode(requested: .drive, provider: "Demo", driveConsent: true) == .dryRun)
-        #expect(SessionCreate(displays: [], mode: .guide, inputBackend: "none").modes == ["dry-run", "guide"])
+    @Test func oneModeOnly() {
+        #expect(SessionCreate(displays: [], mode: .background, inputBackend: "ax+pid").modes == ["background"])
     }
 }

@@ -60,44 +60,23 @@ def is_local(kind: str, spec: str, cfg: Config) -> bool:
     return vendor in SELF_HOSTED and _loopback_server(cfg, vendor)
 
 
-# Speech-to-text that sends no audio anywhere: the scripted fake, and "off"
-# (push to talk refused, audio/stt.py SpeechOff).
-OFFLINE_STT = frozenset({"fake", "off"})
-
-
-def stt_is_local(spec: str, cfg: Config) -> bool:
-    """True when speech-to-text `spec` keeps the voice on this computer."""
-    from ..audio import local_speech
-    from ..audio.stt import LOCAL_VENDOR
-
-    vendor, _ = split_spec(spec)
-    if vendor in OFFLINE_STT or vendor == LOCAL_VENDOR or local_speech.is_local(spec):
-        # whisper-local only ever talks to a loopback server (stt.loopback_url).
-        return True
-    return vendor == "openai-compatible" and _loopback_server(cfg, vendor)
-
-
 def keep_local(cfg: Config) -> list[str]:
     """A planner on this computer keeps every job on it (public #1220).
 
     With Ollama, LM Studio, vLLM or another loopback server as the planner,
-    the default safety checker (an OpenAI model) and the default speech-to-text
-    (OpenAI) are not used just because a key for them is in the environment.
-    The safety check falls back to the offline 'local' checker, and push to
-    talk is off until a speech model on this computer is picked. A job the user
-    named (config file, RAFI_* variable or flag, `cfg.named`) keeps
-    what they named. Changes `cfg`; returns what it changed, in plain words.
+    the default safety checker (an OpenAI model) is not used just because a
+    key for it is in the environment: the check falls back to the offline
+    'local' checker. A checker the user named (config file, RAFI_* variable
+    or flag, `cfg.named`) is kept. Changes `cfg`; returns what it changed, in plain words.
     """
     if not is_local("provider", cfg.provider, cfg):
         return []
-    return keep_unnamed_local(
-        cfg, f"your model {cfg.provider} runs on this computer", "Settings > Voice, or --stt parakeet:v3"
-    )
+    return keep_unnamed_local(cfg, f"your model {cfg.provider} runs on this computer")
 
 
-def keep_unnamed_local(cfg: Config, why: str, voice_hint: str = "--stt parakeet:v3") -> list[str]:
-    """The safety check and speech-to-text the user did not name stay on this
-    computer: the offline 'local' checker, and push to talk off. Used by
+def keep_unnamed_local(cfg: Config, why: str) -> list[str]:
+    """A safety checker the user did not name stays on this computer: the
+    offline 'local' checker. Used by
     keep_local, and by `serve --only-named-hosted` (the Windows client's
     bundled brain, which inherits the shell's keys: a key in the environment
     alone never sends anything to that company). `why` starts each note.
@@ -110,13 +89,6 @@ def keep_unnamed_local(cfg: Config, why: str, voice_hint: str = "--stt parakeet:
             f"checker instead of {cfg.decider} (set decider to choose a hosted one)"
         )
         cfg.decider = "local"
-    if "stt" not in cfg.named and not stt_is_local(cfg.stt, cfg):
-        notes.append(
-            f"{why}, so push to talk does not send your voice to "
-            f"{cfg.stt}: pick a speech model on this computer ({voice_hint}), "
-            "or set stt to choose a hosted one"
-        )
-        cfg.stt = "off"
     return notes
 
 

@@ -24,10 +24,13 @@ public enum OpenTarget: Equatable, Sendable {
         guard text.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) != nil else { return nil }
         let scheme = text.prefix { $0 != ":" }.lowercased()
         guard ["http", "https", "mailto"].contains(scheme) else { throw LinkError.scheme }
+        // A link with letters beyond ASCII ("/wiki/ядерный") is encoded, as
+        // browsers do; spaces stay refused.
+        let hasLetters = text.contains { !$0.isASCII } && !text.contains(where: \.isWhitespace)
         guard text.count <= 200, !text.contains("\\"),
               let decoded = text.removingPercentEncoding,
               decoded.rangeOfCharacter(from: .controlCharacters) == nil,
-              let url = URL(string: text, encodingInvalidCharacters: false),
+              let url = URL(string: text, encodingInvalidCharacters: hasLetters),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil else { throw LinkError.invalid }
         if scheme == "mailto" {

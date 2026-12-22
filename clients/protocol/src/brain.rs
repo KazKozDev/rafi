@@ -55,7 +55,7 @@ pub struct SessionCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drive_consent: Option<bool>,
+    pub rehearsal: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<Capture>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,10 +84,9 @@ pub struct InputTextAppend {
     /// The explicit Run button: the text names a routine, never a new prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_only: Option<bool>,
-    /// The Mac app's on-device transcript of a push to talk the brain could
-    /// not transcribe: handled as speech.
+    /// Give the request to the Live model, opening Live with these options.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spoken: Option<bool>,
+    pub live: Option<LiveStart>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -172,8 +171,6 @@ pub struct ClientState {
     pub frontmost_bundle: Option<String>,
     pub pointer: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drive_consent: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<AxFocus>,
     /// While the client holds frames (a password field it cannot hide, or
     /// no Accessibility access): the reason, and since when.
@@ -221,6 +218,9 @@ pub struct LiveStart {
     /// Spoken replies are opt-in: anything but true keeps the voice silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<bool>,
+    /// Close Live by itself once the request is done.
+    #[serde(default, rename = "autoClose", skip_serializing_if = "Option::is_none")]
+    pub auto_close: Option<bool>,
 }
 
 /// One row of the accessibility table. Role and names are untrusted app text.
@@ -374,7 +374,6 @@ pub struct DrawEvent {
 pub enum ClientEvent {
     SessionCreate(SessionCreate),
     InputTextAppend(InputTextAppend),
-    InputAudioEnd,
     CommandResults(CommandResults),
     InputNack(InputNack),
     TaskActivate(TaskAction),
@@ -385,6 +384,7 @@ pub enum ClientEvent {
     FrameMeta(FrameMeta),
     LiveStart(LiveStart),
     LiveStop,
+    LiveTopic(LiveTopic),
     AxResult(AxResult),
     AxElements(AxElements),
     MemorySet(MemorySet),
@@ -412,7 +412,6 @@ impl ClientEvent {
         Ok(match kind {
             ev::SESSION_CREATE => ClientEvent::SessionCreate(d(kind, data)?),
             ev::INPUT_TEXT_APPEND => ClientEvent::InputTextAppend(d(kind, data)?),
-            ev::INPUT_AUDIO_END => d::<Empty>(kind, data).map(|_| ClientEvent::InputAudioEnd)?,
             ev::COMMAND_RESULTS => ClientEvent::CommandResults(d(kind, data)?),
             ev::INPUT_NACK => ClientEvent::InputNack(d(kind, data)?),
             ev::TASK_ACTIVATE => ClientEvent::TaskActivate(d(kind, data)?),
@@ -423,6 +422,7 @@ impl ClientEvent {
             ev::FRAME_META => ClientEvent::FrameMeta(d(kind, data)?),
             ev::LIVE_START => ClientEvent::LiveStart(d(kind, data)?),
             ev::LIVE_STOP => d::<Empty>(kind, data).map(|_| ClientEvent::LiveStop)?,
+            ev::LIVE_TOPIC => ClientEvent::LiveTopic(d(kind, data)?),
             ev::AX_RESULT => ClientEvent::AxResult(d(kind, data)?),
             ev::AX_ELEMENTS => ClientEvent::AxElements(d(kind, data)?),
             ev::MEMORY_SET => ClientEvent::MemorySet(d(kind, data)?),
@@ -439,7 +439,6 @@ impl ClientEvent {
         match self {
             ClientEvent::SessionCreate(_) => ev::SESSION_CREATE,
             ClientEvent::InputTextAppend(_) => ev::INPUT_TEXT_APPEND,
-            ClientEvent::InputAudioEnd => ev::INPUT_AUDIO_END,
             ClientEvent::CommandResults(_) => ev::COMMAND_RESULTS,
             ClientEvent::InputNack(_) => ev::INPUT_NACK,
             ClientEvent::TaskActivate(_) => ev::TASK_ACTIVATE,
@@ -450,6 +449,7 @@ impl ClientEvent {
             ClientEvent::FrameMeta(_) => ev::FRAME_META,
             ClientEvent::LiveStart(_) => ev::LIVE_START,
             ClientEvent::LiveStop => ev::LIVE_STOP,
+            ClientEvent::LiveTopic(_) => ev::LIVE_TOPIC,
             ClientEvent::AxResult(_) => ev::AX_RESULT,
             ClientEvent::AxElements(_) => ev::AX_ELEMENTS,
             ClientEvent::MemorySet(_) => ev::MEMORY_SET,
@@ -576,6 +576,9 @@ pub struct LiveState {
     pub audio_rate: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// "idle": closed by itself, the request is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -583,6 +586,21 @@ pub struct LiveState {
 pub enum Speaker {
     User,
     Agent,
+}
+
+/// Text heard while Live is closed: is it meant for Rafi?
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LiveTopic {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LiveTopicAnswer {
+    pub id: String,
+    pub on_topic: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

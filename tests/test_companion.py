@@ -8,7 +8,7 @@ import json
 from rafi.providers.fake import FakeProvider
 from rafi.server.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
 
-from test_server import ack, client, send, until
+from test_server import ack, client, frame, send, until
 
 
 def prompt_text(provider):
@@ -74,7 +74,7 @@ def test_memory_hint_is_capped_and_marked():
 FIELD_FOCUS = dict(held=[], frontmost_app=None, pointer=dict(x=1, y=1), ax_focus=dict(role="AXTextArea", title="Notes"))
 
 
-def test_insert_types_through_the_gate_in_dry_run():
+def test_insert_types_through_the_gate():
     async def run(focus):
         async with client() as (ws, s):
             if focus:
@@ -82,18 +82,24 @@ def test_insert_types_through_the_gate_in_dry_run():
             await send(ws, "answer.insert", text="The meeting is at 3 pm.\nBring the slides.")
             await until(ws, "computer.safety.started")
             await until(ws, "computer.safety.finished")
+            if not focus:
+                # No focus report: the spaces could press a focused button,
+                # so the gate asks first (tests/test_gate_round3.py, F4).
+                q = await until(ws, "confirm.request")
+                await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=True)
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["mode"] == "dry-run"
+            assert c["mode"] == "background"
             assert c["line"] == 'type "The meeting is at 3 pm. Bring the slides."'
             await ack(ws, c)
+            await ws.send(frame(18, "red"))  # settle: the typed text changed the screen
+            await send(ws, "media.frame.meta", seq=18, display=7)
             return await s.job, c["line"]
 
     job, line = asyncio.run(run(focus=True))
     assert job == [line + " (ok)"]
-    # With no focus report the spaces could press a focused button, so the
-    # gate would ask (tests/test_gate_round3.py, F4).
     job, line = asyncio.run(run(focus=False))
-    assert job == [line + " (ok, would ask user)"]
+    assert job == [line + " (ok)"]
+
 
 
 def test_insert_dangerous_text_is_blocked_by_the_gate():
@@ -227,38 +233,18 @@ def test_private_mode_insert_types_only_into_the_shared_app():
     # Fake client over a socket: nothing reaches a real app.
     async def run():
         async with client("background") as (ws, s):
-            # Private mode in Drive (as session.create with target_app and consent would set).
-            s.target_app, s.mode, s.modes, s.consent = "Notes", "drive", s.modes | {"drive"}, True
-            # Another app is frontmost (the client reports null then): refused,
-            # and `until` fails if any computer.commands is sent.
-            await send(ws, "client.state", held=[], frontmost_app=None)
-            await send(ws, "answer.insert", text="Meet at 3 pm.")
-            err = await until(ws, "error", code="insert")
-            assert "only into the shared app" in err["message"]
-            assert s.job is None or s.job.done()
-            # The shared app is frontmost: it goes through the gate and down as usual.
-            # A text field has focus (the spaces in the answer press nothing).
-            await send(ws, "client.state", **dict(FIELD_FOCUS, frontmost_app="Notes"))
+            s.target_app = "Notes"
+            # Another app (or none) is frontmost: background types into the
+            # shared app's process alone, so the insert still goes through.
+            await send(ws, "client.state", **dict(FIELD_FOCUS, frontmost_app=None))
             await send(ws, "answer.insert", text="Meet at 3 pm.")
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["mode"] == "drive" and c["line"] == 'type "Meet at 3 pm."'
+            assert c["mode"] == "background" and c["line"] == 'type "Meet at 3 pm."'
             await ack(ws, c)
             assert await s.job == [c["line"] + " (ok)"]
-            # Background: the client types into the shared app's process alone,
-            # so no frontmost check is needed. Typing may have moved focus, so
-            # the next focus report counts only once read after that command
-            # (after_cmd) and arrived 1.2 s after it ran.
-            s.mode = "background"
-            await asyncio.sleep(1.25)
-            focus = dict(FIELD_FOCUS["ax_focus"], after_cmd=c["cmd_id"])
-            await send(ws, "client.state", **dict(FIELD_FOCUS, ax_focus=focus))
-            await send(ws, "answer.insert", text="Meet at 4 pm.")
-            c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["mode"] == "background"
-            await ack(ws, c)
-            await s.job
 
     asyncio.run(run())
+
 
 
 async def updates_until(ws, title, state):

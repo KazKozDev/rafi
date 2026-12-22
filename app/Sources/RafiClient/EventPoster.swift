@@ -5,7 +5,7 @@ import RafiCore
 
 /// Where OS events go.
 public enum PostTarget: Hashable, Sendable {
-    /// The HID event stream (drive mode): moves the real pointer.
+    /// The login session's event stream: the real pointer and keyboard.
     case system
     /// One process (background mode): the real pointer does not move.
     case process(pid_t)
@@ -52,21 +52,40 @@ public final class CGEventPoster: EventPoster {
     /// kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent).
     static let windowUnderPointer = CGEventField(rawValue: 91)!
     static let windowThatCanHandle = CGEventField(rawValue: 92)!
+    /// The window an event belongs to. AppKit reads NSEvent.windowNumber from
+    /// here; without it the event has no window and web pages drop the click.
+    static let eventWindow = CGEventField(rawValue: 51)!
+    /// Sets the point inside that window. Not in the headers, so looked up:
+    /// without it a click still reaches the window, at its corner.
+    static let setWindowLocation: (@convention(c) (CGEvent, CGPoint) -> Void)? = {
+        let anyImage = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+        guard let symbol = dlsym(anyImage, "CGEventSetWindowLocation") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (CGEvent, CGPoint) -> Void).self)
+    }()
+
+    /// Address a mouse event to one window, as the window server would.
+    static func address(_ ev: CGEvent, to window: (id: CGWindowID, frame: CGRect), at p: CGPoint) {
+        guard let setWindowLocation else { return }
+        for field in [eventWindow, windowUnderPointer, windowThatCanHandle] {
+            ev.setIntegerValueField(field, value: Int64(window.id))
+        }
+        setWindowLocation(ev, CGPoint(x: p.x - window.frame.minX, y: p.y - window.frame.minY))
+    }
 
     /// The target app's on-screen window under `p`, else its frontmost normal window.
-    public static func windowID(pid: pid_t, at p: CGPoint) -> CGWindowID? {
+    static func window(pid: pid_t, at p: CGPoint) -> (id: CGWindowID, frame: CGRect)? {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
-        var fallback: CGWindowID?
+        var fallback: (id: CGWindowID, frame: CGRect)?
         for w in info {
             guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
                 let id = w[kCGWindowNumber as String] as? CGWindowID,
                 let b = w[kCGWindowBounds as String] as? [String: CGFloat]
             else { continue }
             let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            if r.contains(p) { return id }
-            if fallback == nil { fallback = id }
+            if r.contains(p) { return (id, r) }
+            if fallback == nil { fallback = (id, r) }
         }
         return fallback
     }
@@ -78,7 +97,9 @@ public final class CGEventPoster: EventPoster {
 
     func deliver(_ ev: CGEvent, _ target: PostTarget) {
         switch target {
-        case .system: ev.post(tap: .cghidEventTap)
+        // Not the HID level: a remote desktop's filter there (Jump Desktop) drops
+        // every event it did not make itself, and nothing arrives.
+        case .system: ev.post(tap: .cgSessionEventTap)
         case .process(let pid): ev.postToPid(pid)
         }
     }
@@ -118,11 +139,9 @@ public final class CGEventPoster: EventPoster {
             if e.kind == .mouseDown || e.kind == .mouseUp {
                 ev.setIntegerValueField(.mouseEventClickState, value: Int64(e.clickState))
             }
-            if case .process(let pid) = target, let wid = Self.windowID(pid: pid, at: point) {
-                // Events posted to a process skip the window server's hit test;
-                // without a window number AppKit cannot route the click.
-                ev.setIntegerValueField(Self.windowUnderPointer, value: Int64(wid))
-                ev.setIntegerValueField(Self.windowThatCanHandle, value: Int64(wid))
+            // Events posted to a process skip the window server's hit test.
+            if case .process(let pid) = target, let window = Self.window(pid: pid, at: point) {
+                Self.address(ev, to: window, at: point)
             }
             tag(ev, flags: e.flags)
             deliver(ev, target)
@@ -150,6 +169,9 @@ public final class CGEventPoster: EventPoster {
                 throw PostError.createFailed("scroll")
             }
             ev.location = point
+            if case .process(let pid) = target, let window = Self.window(pid: pid, at: point) {
+                Self.address(ev, to: window, at: point)
+            }
             tag(ev, flags: e.flags)
             deliver(ev, target)
         }

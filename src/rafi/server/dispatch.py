@@ -38,25 +38,26 @@ def target(cmd, frame):
 
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
 
-# Windows Drive types one character per SendInput call with a 15 ms pause
-# (keys.rs TYPE_GAP_MS, public #939, #1129): 1,000 characters take about 15 s,
-# inside the 30 s the brain waits for a command. A longer line is refused here
-# before it gets a command id, and the model is told to split it.
-WINDOWS_DRIVE_TYPE_CHARS = 1_000
+# Windows background typing sends one character per SendInput call with a
+# 15 ms pause (keys.rs TYPE_GAP_MS, public #939, #1129): 1,000 characters
+# take about 15 s, inside the 30 s the brain waits for a command. A longer
+# line is refused here before it gets a command id, and the model is told
+# to split it.
+WINDOWS_TYPE_CHARS = 1_000
 
 
 def type_too_long(cmd: Command, mode: str, platform: str | None) -> str | None:
-    """The refusal for a Windows Drive `type` line over
-    WINDOWS_DRIVE_TYPE_CHARS characters, else None."""
-    if cmd.verb != "type" or mode != "drive" or resolve_platform(platform) != "windows":
+    """The refusal for a Windows `type` line over WINDOWS_TYPE_CHARS
+    characters, else None."""
+    if cmd.verb != "type" or mode != "background" or resolve_platform(platform) != "windows":
         return None
     n = len(cmd.args.get("text", ""))
-    if n <= WINDOWS_DRIVE_TYPE_CHARS:
+    if n <= WINDOWS_TYPE_CHARS:
         return None
     return (
-        f"type of {n} characters refused: Windows Drive types at most {WINDOWS_DRIVE_TYPE_CHARS} "
+        f"type of {n} characters refused: Windows background typing sends at most {WINDOWS_TYPE_CHARS} "
         f"characters in one type line. Nothing was typed. Split the text into type lines of at most "
-        f"{WINDOWS_DRIVE_TYPE_CHARS} characters each."
+        f"{WINDOWS_TYPE_CHARS} characters each."
     )
 
 
@@ -123,18 +124,16 @@ class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
         cfg = session.cfg
-        live = session.mode != "dry-run"
         super().__init__(
             decider,
-            live=live,
+            live=not session.rehearsal,
             confirm=self.ask,
             threshold=cfg.risk_threshold,
             timeout_s=cfg.risk_timeout_s,
-            # risk_check = "off" only applies to dry runs. In background and
-            # drive mode, sends, deletes, purchases, payments and credentials
-            # are always risk-checked, whatever the config file says; they ask
-            # first unless the user turned confirmations off in the app.
-            mode=cfg.risk_check if not live else "mutating",
+            # Sends, deletes, purchases, payments and credentials are always
+            # risk-checked in background mode, whatever the config file says;
+            # they ask first unless the user turned confirmations off.
+            mode="mutating",
             confirmations=getattr(session, "confirmations", True),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
@@ -194,16 +193,28 @@ class WireGate(SafetyGate):
         # the stale confirm_id afterwards; its pending entry is gone by
         # then, so the late reply resolves nothing.
         interrupt = getattr(getattr(s, "planning", None), "interrupted", None)
-        if interrupt is None:
-            approved = await request
-        else:
-            wait = asyncio.ensure_future(interrupt.wait())
-            done, pending = await asyncio.wait({request, wait}, return_when=asyncio.FIRST_COMPLETED)
-            for t in pending:
-                t.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
-            approved = request.result() if request in done else None
+        wait = None
+        try:
+            if interrupt is None:
+                approved = await request
+            else:
+                wait = asyncio.ensure_future(interrupt.wait())
+                done, pending = await asyncio.wait({request, wait}, return_when=asyncio.FIRST_COMPLETED)
+                for t in pending:
+                    t.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                approved = request.result() if request in done else None
+        finally:
+            # A cancelled turn (Esc/Stop) must not leave the confirm request
+            # in session.pending until its 60 s timeout.
+            for t in (request, wait):
+                if t is not None and not t.done():
+                    t.cancel()
+                    try:
+                        await asyncio.gather(t, return_exceptions=True)
+                    except asyncio.CancelledError:
+                        pass
         await s.label("Working")
         return approved is True
 
@@ -221,11 +232,11 @@ class WireGate(SafetyGate):
 
 
 class DryRunOnly(ValueError):
-    """A scripted (fake:) planner asked to act outside dry-run."""
+    """A scripted (fake:) planner asked to act for real without a declared target app."""
 
     MESSAGE = (
-        "The Demo model is scripted and runs in dry-run only. "
-        "Switch to Dry-run, or pick a real model for Background or Drive."
+        "This model is scripted and only runs against a declared target app. "
+        "Pick a real model, or set a target app."
     )
 
     def __init__(self, message: str = MESSAGE):
@@ -292,9 +303,6 @@ class WireSink(Executor):
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
             return ExecResult(cmd, error="dry_run_only")
-        if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
-            # The brain refuses these first; this holds even if a caller skips it.
-            return ExecResult(cmd, error="guide_mode: Guide never acts")
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":
@@ -374,7 +382,7 @@ class WireSink(Executor):
         observed = reply.get("observed")
         if (
             cmd.verb in {"click", "double", "el_press"}
-            and s.mode in {"drive", "background"}
+            and s.mode == "background"
             and isinstance(observed, dict)
             and observed.get("verify") == "screen"
         ):
@@ -387,7 +395,7 @@ class WireSink(Executor):
                 return result
         if cmd.verb == "open" and isinstance(observed, dict) and observed.get("open") in OPEN_KINDS:
             result.opened_kind = observed["open"]
-        if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
+        if cmd.verb == "open" and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
@@ -400,8 +408,7 @@ class WireSink(Executor):
 
 # Client refusals the planner can work around. Nothing was posted for any of
 # them, so another turn is safe. A safety denial, a failed post or anything
-# unknown still stops the task, and so does every refusal in Drive mode, where
-# the real pointer and keyboard are in play.
+# unknown still stops the task.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 
@@ -421,7 +428,7 @@ RECOVERY_HINTS = {
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
-    "and ask the user to switch to Drive mode.",
+    "and tell the user to bring that app to the front.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
@@ -436,7 +443,7 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str) or mode != "background":
         return None
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
@@ -474,13 +481,12 @@ class SessionBrain(Brain):
         return self.executor.s.target_app or self.frontmost_app()
 
     def clicks_keep_app(self):
-        """Keys go to the target's process whatever a click hits: Background
-        mode with a target app, or Private capture (Drive posts keys to the
-        target's pid there). In Drive with Screen capture, or without a
-        target, keys follow the app in front or the app last pointed at, and a
-        click on a covered part of a window moves them."""
+        """Keys go to the target's process whatever a click hits: the session
+        has one target app, so keys always go to its pid. Without a target,
+        they follow the app in front or the app last pointed at, and a click
+        on a covered part of a window moves them."""
         s = self.executor.s
-        return bool(s.target_app) and (s.mode == "background" or bool(s.private_capture))
+        return bool(s.target_app)
 
     async def front_bundle(self):
         """The bundle id the client reports for the app input goes to
@@ -558,7 +564,7 @@ class SessionBrain(Brain):
         if self.skips_past_stroke_limit(cmd, timing, assessment):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
         if self.refuses_long_type(cmd, timing, assessment):
-            return  # too long for Windows Drive: no command id, the model splits it next turn
+            return  # too long for Windows typing: no command id, the model splits it next turn
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
@@ -622,7 +628,7 @@ class SessionBrain(Brain):
                 self.recording.acknowledge(cmd, hit)
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
-        """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
+        """A Windows `type` line over WINDOWS_TYPE_CHARS is refused
         before it gets a command id or reaches the gate. The rest of the turn
         is skipped (a Return after it must not submit half a text) and the
         model is told to split the line; refused too often in a row, the task
@@ -637,8 +643,8 @@ class SessionBrain(Brain):
         timing.dispatched_t = self.clock.now()
         timing.extra["verdict"] = "deny"
         timing.extra["type_too_long"] = True
-        self.confirmed.append(f"type ({len(cmd.args['text'])} characters) (refused: too long for Windows Drive)")
-        self.print(f"  REFUSED type of {len(cmd.args['text'])} characters: over {WINDOWS_DRIVE_TYPE_CHARS}")
+        self.confirmed.append(f"type ({len(cmd.args['text'])} characters) (refused: too long for Windows typing)")
+        self.print(f"  REFUSED type of {len(cmd.args['text'])} characters: over {WINDOWS_TYPE_CHARS}")
         self._log("type_too_long", chars=len(cmd.args["text"]))
         self._finish_timing(timing)
         self._done_summary = None

@@ -16,7 +16,6 @@ import UniformTypeIdentifiers
 /// The frame is synthetic (like KeysEndToEndTests), so this runs while
 /// FixtureApp has no on-screen window (another app in full screen); the
 /// element table, the re-read before pointing and the overlay are real.
-/// app/scripts/e2e_guide.sh runs the same flow with real screen capture.
 /// Opt in (it opens FixtureApp in the background, never activated):
 ///
 ///   RAFI_CONFIG=debug app/scripts/bundle.sh
@@ -131,7 +130,7 @@ import UniformTypeIdentifiers
 
         var cfg = SessionConfig()
         cfg.brainURL = URL(string: "ws://127.0.0.1:\(port)/v1/session")!
-        cfg.mode = .guide
+        cfg.mode = .background
         cfg.targetApp = "FixtureApp"
         cfg.captureEnabled = false  // the synthetic frame below stands in for capture
         let overlay = OverlayController()  // never shown: no window, the model still flies
@@ -164,10 +163,13 @@ import UniformTypeIdentifiers
         // Two lines reached the client: the answer and the point, snapped to the field's element.
         let sent = lines.map(\.0)
         let n = try #require(entries.first { $0.info.id == "search-field" }?.info.n)
-        #expect(sent == [#"say "Type what you want to find in the search box at the top.""#, "point #\(n) \"Search here\""], "\(sent)")
-        let point = try #require(lines.last?.1)
+        #expect(sent.first?.hasPrefix("say") == true, "\(sent)")
+        #expect(sent.contains { $0.hasPrefix("point #") }, "\(sent)")
+        let point = try #require(lines.first { $0.0.hasPrefix("point") }?.1)
         #expect(point.ok && point.via == "overlay" && point.observed["id"] == "search-field")
-        #expect(!sent.contains { $0.hasPrefix("click") || $0.hasPrefix("type") })  // refused in the brain
+        // Click and type reach the client now (no Guide refusal in the
+        // brain); with no FixtureApp running they fail before posting.
+        #expect(lines.filter { $0.0.hasPrefix("click") || $0.0.hasPrefix("type") }.allSatisfy { !$0.1.ok }, "\(sent)")
         #expect(s.executor.postedCount == 0)
 
         // The overlay lands on the field (its frame read again just now), with the label.

@@ -71,9 +71,10 @@ enum Probe {
 
     /// Run command lines locally (no brain). Coordinates are frame pixels of
     /// the main display (or the display holding --app's first window).
-    static func act(lines: [String], mode: InputMode, app name: String?, preferAX: Bool = true) {
+    static func act(lines: [String], mode: InputMode, app name: String?, preferAX: Bool = true, mouse: Bool = false) {
         let exec = Executor(mode: mode, targetApp: name)
         exec.preferAX = preferAX
+        exec.usesMouse = mouse
         var display = Displays.main
         if let name, let a = Apps.find(name), let w = AXNode.application(pid: a.processIdentifier).windows.first?.frame {
             display = Displays.containing(CGPoint(x: w.midX, y: w.midY)) ?? display
@@ -94,7 +95,6 @@ enum Probe {
             let out = exec.execute(cmd, mapping: mapping)
             let obs = out.observed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
             print("  \(out.ok ? "ok  " : "FAIL") \(p.raw)  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "")  \(obs)")
-            if mode == .dryRun { for e in out.planned { print("        \(e.describe)") } }
             usleep(120_000)
         }
         exec.releaseAll()

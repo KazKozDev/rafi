@@ -9,10 +9,11 @@ import SwiftUI
 // utility around it (popover, onboarding, settings, history).
 //
 //   Rafi.app                      normal launch
-//   RafiApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
+//   RafiApp --shot popover|onboarding|settings[-models|-voice|-controls|-system]|history|disclosure
+//            [--theme light|dark] [--frame-file PATH] [--png PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
-//   Rafi --self-test DIR          onboarding to the Demo model and a dry run with the
+//   Rafi --self-test DIR          onboarding with a fixed script and a dry run with the
 //                                     app's own brain, settings isolated (see SelfTest.swift)
 //   RafiApp --render-onboarding DIR
 //                                     every onboarding screen to PNG (ImageRenderer, light
@@ -90,8 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.overlay.model.visible = state.showBuddy
         state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
-        indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
-            .combineLatest(state.$label, state.$listening)
+        indicatorObserver = state.$status.combineLatest(state.$label, state.$live, state.$standby)
             .sink { [weak self] _ in
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `rafi-client doctor` reports for this app, not for a terminal
-        // Look for a signed-in Codex CLI up front, so a user on the Demo model
+        // Look for a signed-in Codex CLI up front, so a user with no key
         // or without a key is offered the ChatGPT plan without opening Settings.
         // A provider the user never chose is the first model that works here
         // (ModelChoice.firstWorking); the slow checks finish before connecting.
@@ -116,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             state.pickFirstModel { [weak self] in
                 guard let self else { return }
                 if self.state.modelOffer != nil, self.state.chatgptSignIn == .unchecked { self.state.checkChatGPTPlan() }
-                if !self.state.startAutoLiveAtLaunch() { self.state.connect() }
+                self.state.connect()
+                self.state.startStandby()
             }
         }
     }
@@ -286,12 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         stopHotkey = nil
         openHotkey = nil
         var taken: [String] = []
-        let talk = state.companion.talk
-        refreshIndicator()  // the tooltip names the chosen talk shortcut
-        let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
-                       up: { [weak self] in self?.state.stopListening() })
-        if h.registered { hotkey = h } else { taken.append(talk.display) }
+        refreshIndicator()
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
                            down: { [weak self] in self?.state.stop() }, up: {})
@@ -313,10 +309,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         state.openShortcutNote = openProblem
-        let held = systemHolds(talk)
         state.shortcutNote = !taken.isEmpty
             ? "\(taken.joined(separator: " and ")) is already used by another app. Pick another shortcut."
-            : (held ? SystemShortcuts.note(talk) : nil)
+            : nil
     }
 
     func applicationWillTerminate(_ n: Notification) {
@@ -337,10 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         b.title = ""
         b.imagePosition = .imageOnly
         if state.status == .connected {
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
-            b.setAccessibilityLabel("Rafi\(word). \(state.sendingText)")
+            b.toolTip = "\(state.sendingText).\(state.standbyText)"
+            b.setAccessibilityLabel("Rafi\(word). \(state.sendingText)\(state.standbyText)")
         } else {
-            b.toolTip = "Rafi: hold \(state.companion.talk.display) to talk. Not sending anything."
+            b.toolTip = "Rafi: not sending anything.\(state.standbyText)"
             b.setAccessibilityLabel("Rafi\(word)")
         }
     }
@@ -373,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         m.addItem(live)
         let profiles = NSMenu()
         profiles.autoenablesItems = false
-        for (i, option) in ModelProfile.primaryOptions.enumerated() {
+        for (i, option) in ModelProfile.options.enumerated() {
             let item = NSMenuItem(title: option.title, action: #selector(applyProfileFromMenu(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = NSNumber(value: i)
@@ -384,11 +379,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         profileItem.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
         profileItem.submenu = profiles
         m.addItem(profileItem)
-        let voice = NSMenuItem(title: "Local Whisper", action: #selector(toggleLocalVoiceFromMenu), keyEquivalent: "")
-        voice.target = self
-        voice.state = state.voiceLocal ? .on : .off
-        voice.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)
-        m.addItem(voice)
         m.addItem(.separator())
         let history = m.addItem(withTitle: "History", action: #selector(openHistoryWindow), keyEquivalent: "")
         history.target = self
@@ -404,13 +394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc func toggleLiveFromMenu() { state.setLive(!state.live) }
 
-    @objc func toggleLocalVoiceFromMenu() { state.setVoiceLocal(!state.voiceLocal) }
-
     @objc func applyProfileFromMenu(_ sender: NSMenuItem) {
         guard let n = sender.representedObject as? NSNumber,
-              ModelProfile.primaryOptions.indices.contains(n.intValue)
+              ModelProfile.options.indices.contains(n.intValue)
         else { return }
-        state.applyProfile(ModelProfile.primaryOptions[n.intValue].profile)
+        state.applyProfile(ModelProfile.options[n.intValue].profile)
     }
 
     @objc func openHistoryWindow() { show("history") }
@@ -522,7 +510,7 @@ enum StatusIcon {
     }
 }
 
-/// Global hotkey with press and release (push to talk), via Carbon.
+/// Global hotkey with press and release, via Carbon.
 final class Hotkey {
     var ref: EventHotKeyRef?
     var handler: EventHandlerRef?

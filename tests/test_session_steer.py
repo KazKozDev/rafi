@@ -41,10 +41,11 @@ def test_user_correction_steers_the_running_task(monkeypatch):
                 )
 
         monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: Planner())
-        session = Session(Config(provider="fake", decider="fake", stt="fake"), ws=SimpleNamespace(send=send))
+        session = Session(Config(provider="fake", decider="fake"), ws=SimpleNamespace(send=send))
         holder["session"] = session
         try:
             await session.receive(frame())
+            session.target_app = "FixtureApp"  # scripted planners act only into a declared target
             task = await session.start("open Downloads and sort the PDFs", user=True)
             await planning.wait()
             brain = session.planning
@@ -89,7 +90,8 @@ def _wire_gate(interrupted, answer):
 
     session = SimpleNamespace(
         cfg=Config(),
-        mode="drive",
+        mode="background",
+        rehearsal=False,
         held=set(),
         typed_line=None,
         cmd_id=1,

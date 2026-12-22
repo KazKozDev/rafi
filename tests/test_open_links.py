@@ -131,7 +131,7 @@ def test_wire_opens_without_planner_and_refuses_unknown_scheme():
         async with client("dry-run", decider="local") as (ws, session):
             await send(ws, "input.text.append", text="open example.com")
             command = (await until(ws, "computer.commands"))["cmds"][0]
-            assert command["line"] == 'open "https://example.com"' and command["mode"] == "dry-run"
+            assert command["line"] == 'open "https://example.com"' and command["mode"] == "background"
             await ack(ws, command)
             await asyncio.wait_for(session.job, 2)
             await send(ws, "input.text.append", text="open custom:unknown")

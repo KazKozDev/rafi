@@ -93,14 +93,13 @@ def _config_from_args(args) -> Config:
         "max_turns": getattr(args, "max_turns", None),
         "fps": getattr(args, "fps", None),
         "display": getattr(args, "display", None),
-        "stt": getattr(args, "stt", None),
         "stt_language": getattr(args, "stt_language", None),
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
     }
     extra = {"app_provider": args.app_provider} if getattr(args, "app_provider", None) else {}
     cfg = load_config(getattr(args, "config", None), overrides, **extra)
-    from .audio.stt import normalize_language
+    from .config import normalize_language
 
     try:
         cfg.stt_language = normalize_language(cfg.stt_language)
@@ -120,26 +119,18 @@ def _key_vendor(spec: str) -> str | None:
         "heuristic",
         "none",
         "fake",
-        "off",  # push to talk turned off (audio/stt.py OffSTT)
+        "off",  # no key needed
         "nemotron",
         "ollama",
-        "ollama-live",
         "lmstudio",
         "vllm",
         "openai-compatible",
-        "openai-compat-live",
-        "whisper-local",
         "chatgpt",
         "codex",
-        "parakeet",
-        "canary",
-        "whisper",
     }:
         return None
     if vendor == "structured":
         return _key_vendor(rest)
-    if vendor == "compat-live":
-        return _key_vendor(rest) if ":" in rest else None
     if vendor in {"jev", "typesafe"} and rest.startswith("openrouter:"):
         return "openrouter"
     return {
@@ -157,13 +148,6 @@ def _key_vendor(spec: str) -> str | None:
         "realtime": "openai",
         "qwen": "dashscope",
         "qwen-omni": "dashscope",
-        "deepseek-live": "deepseek",
-        "dashscope-live": "dashscope",
-        "alibaba-live": "alibaba",
-        "deepinfra-live": "deepinfra",
-        "fireworks-live": "fireworks",
-        "baseten-live": "baseten",
-        "openrouter-live": "openrouter",
     }.get(vendor, vendor)
 
 
@@ -671,59 +655,6 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     return line + ". Frames flow only from a client with a target app.", None
 
 
-LOCAL_STT_START = (
-    "whisper-server --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions -l auto -m <model.bin>"
-)
-
-
-def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
-    """(status line, fix or None) for speech-to-text. Sends no audio."""
-    from .audio import local_speech
-    from .audio.stt import LOCAL_VENDOR, language_name, probe_local
-
-    vendor, _ = split_spec(cfg.stt)
-    lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
-    if vendor == "fake":
-        return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
-    if vendor == "off":
-        # Not a problem to fix: typing works, and no audio goes anywhere.
-        return (
-            "off (your model runs on this computer; pick a speech model here with --stt parakeet:v3 "
-            "or Settings > Voice, or set stt to choose a hosted one)",
-            None,
-        )
-    if local_speech.is_local(cfg.stt):
-        # Built-in on-device model: check the runtime and the weights, nothing is sent.
-        issue = local_speech.problem(cfg.stt)
-        status = "ready" if issue is None else "not ready"
-        return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
-    if vendor != LOCAL_VENDOR:
-        where = "sent to " + (cfg.base_url(vendor) or vendor)
-        key = _key_vendor(cfg.stt)
-        missing = key is not None and cfg.api_key(key) is None
-        line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
-        fix = None
-        if missing:
-            fix = (
-                f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
-                "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
-            )
-        return line, fix
-    base = cfg.base_url_unchecked(LOCAL_VENDOR)
-    status = asyncio.run((probe or probe_local)(base))
-    line = f"{cfg.stt}, audio stays on this Mac: {status}{lang}"
-    if status.startswith("answers"):
-        return line, None
-    if status.startswith("REFUSED"):
-        return line, (
-            f"The local speech-to-text URL is not on this Mac ({base}). Set "
-            "RAFI_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:8178/v1."
-        )
-    return line, (
-        f"Voice is set to stay on this Mac, but no local Whisper server answers at {base}. "
-        f"Start one (README: Voice that stays on your Mac): {LOCAL_STT_START}"
-    )
-
 
 def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | None]:
     """(status line, fix or None) for "Use my ChatGPT plan". Runs only
@@ -830,7 +761,7 @@ def cmd_doctor(args) -> int:
         else:
             print_report(line.strip(), rest="  ")
     print()
-    print_report(f"Configured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
+    print_report(f"Configured: provider={cfg.provider} decider={cfg.decider}", rest="  ")
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print_report(line, rest="  ")
@@ -851,8 +782,6 @@ def cmd_doctor(args) -> int:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
     print_report(f"Pointer lane: {point_line}", rest="  ")
-    voice_line, voice_fix = voice_check(cfg)
-    print_report(f"Voice (speech-to-text): {voice_line}", rest="  ")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print_report(f"ChatGPT plan: {plan_line}", rest="  ")
     print_report("Agent CLIs signed in on this Mac (their own status command only):")
@@ -871,8 +800,6 @@ def cmd_doctor(args) -> int:
         fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
     if point_fix:
         fixes.append(point_fix)
-    if voice_fix:
-        fixes.append(voice_fix)
     if plan_fix:
         fixes.append(plan_fix)
     for note in doctor_notes(cfg):
@@ -926,7 +853,7 @@ async def _run_async(args, cfg: Config) -> int:
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
-    mode = "LIVE" if live else "dry-run (nothing is injected)"
+    mode = "LIVE" if live else "not live (nothing is injected)"
     out(f"rafi {__version__} | mode={mode} | session {tele.session_id}")
 
     provider = get_provider(cfg.provider, cfg)
@@ -1015,7 +942,7 @@ async def _run_async(args, cfg: Config) -> int:
         # app first (issue #236). Live only: dry-run never asks.
         front_app=make_front_app() if live else None,
         config=BrainConfig(
-            max_turns=cfg.turns_for("drive" if live else "dry-run"),
+            max_turns=cfg.turns_for("background"),
             max_seconds=cfg.max_seconds,
             max_tokens=cfg.max_tokens,
             frames_per_turn=cfg.frames_per_turn,
@@ -1058,31 +985,8 @@ async def _run_async(args, cfg: Config) -> int:
     task_text = args.text
     voice_task = None
     try:
-        if args.voice or args.voice_file:
-            from .audio.voice import TranscriptionFailed, VoiceDecisionFailed
-
-            try:
-                task_text = await _voice_start(args, cfg, decider, brain, out)
-            except TranscriptionFailed as exc:
-                out(
-                    f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. Nothing to do"
-                )
-                return 3
-            except VoiceDecisionFailed:
-                out(
-                    "voice decision failed. Speech was transcribed, but the model could not tell "
-                    "whether you were addressing Rafi. Check --decider and try again."
-                )
-                return 3
-            except Exception as exc:
-                out(f"voice input unavailable: {exc}")
-                return 2
-            if task_text is None:
-                out("no utterance addressed to the agent; nothing to do")
-                return 1
-            voice_task = brain._voice_task  # type: ignore[attr-defined]
         if not task_text:
-            out("nothing to do: pass --text or --voice/--voice-file")
+            out("nothing to do: pass --text")
             return 2
         # The database outlives this process. A new request owns its notes,
         # even if a previous command left an unfinished task active.
@@ -1135,136 +1039,21 @@ async def _run_async(args, cfg: Config) -> int:
     return 0 if result.status in ok else 1
 
 
-async def _voice_start(args, cfg: Config, decider, brain, out):
-    """Start the voice pipeline; return the first utterance addressed to us
-    (possibly a partial, before the user finished speaking)."""
-    from .audio import VoicePipeline, make_stt, mic_chunks, wav_chunks
-    from .audio.stt import missing_key
-    from .audio.voice import TranscriptionFailed, VoiceDecisionFailed
-    from .audio.early import early_enabled
-
-    if split_spec(cfg.stt)[0] == "off":
-        # public #1220: refuse before recording anything.
-        raise SystemExit(
-            f"speech-to-text: your model {cfg.provider} runs on this computer, so voice is not sent to a hosted "
-            "service. Pass --stt with a speech model on this computer (parakeet:v3) or the hosted one you want."
-        )
-    try:
-        stt = make_stt(cfg.stt, cfg)
-    except ValueError as exc:  # unknown spec, or a local STT URL that is not loopback
-        raise SystemExit(f"speech-to-text: {exc}") from None
-    if missing_key(stt):
-        # Listening without a key turns every utterance into a failure that a
-        # live microphone never reports: refuse before recording anything.
-        vendor = split_spec(stt.name)[0]
-        raise SystemExit(
-            f"No key for speech to text {stt.name}, so nothing was recorded. Set "
-            f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run rafi doctor."
-        )
-    first: asyncio.Future = asyncio.get_running_loop().create_future()
-
-    def on_intent(text: str) -> None:
-        out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
-        if not first.done():
-            first.set_result(text)
-
-    def on_final(text: str) -> None:
-        out(f"voice final: {text!r}")
-        brain.add_utterance(text)
-
-    pipe = VoicePipeline(
-        stt,
-        decider,
-        partial_every_s=cfg.partial_every_s,
-        on_intent=on_intent,
-        on_final=on_final,
-        early=early_enabled(cfg),
-    )
-    source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
-    out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
-
-    async def mic_with_feedback():
-        # A microphone has no end of file. Report each kind of final failure
-        # once while waiting for the first request, then let the user retry.
-        warned_stt = warned_decision = False
-        async for chunk in source:
-            yield chunk
-            if first.done():
-                continue
-            if not warned_stt and pipe.stt_failures:
-                out(f"speech-to-text failed ({pipe.stt_failures[-1]}). Check --stt. Still listening.")
-                warned_stt = True
-            if not warned_decision and pipe.had_final_decision_failure:
-                out(
-                    "voice decision failed. Rafi could not tell if you were addressing it. "
-                    "Check --decider. Still listening."
-                )
-                warned_decision = True
-
-    async def run_pipe() -> None:
-        try:
-            async with aclosing(source):
-                await pipe.run(source if args.voice_file else mic_with_feedback())
-        except asyncio.CancelledError:
-            first.cancel()
-            raise
-        except Exception as exc:
-            if not first.done():
-                first.set_exception(exc)
-            elif not first.cancelled():
-                out(f"voice input stopped: {exc}")
-        else:
-            if not first.done():
-                if pipe.stt_failures:
-                    # Speech was heard and could not be transcribed: not the
-                    # same as silence (public issue #166).
-                    n, reasons = len(pipe.stt_failures), ", ".join(dict.fromkeys(pipe.stt_failures))
-                    first.set_exception(
-                        TranscriptionFailed(
-                            f"{stt.name} could not transcribe {n} utterance{'s' if n > 1 else ''} ({reasons})"
-                        )
-                    )
-                elif pipe.had_final_decision_failure:
-                    first.set_exception(VoiceDecisionFailed())
-                else:
-                    first.set_result(None)
-
-    worker = asyncio.create_task(run_pipe())
-    brain._voice_task = worker  # type: ignore[attr-defined]
-    try:
-        return await first
-    except asyncio.CancelledError:
-        worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
-        raise
-
 
 def cmd_run(args) -> int:
     cfg = _config_from_args(args)
-    # A blank path is falsy below and would quietly fall back to the mic or --text.
-    if args.voice_file is not None and not args.voice_file.strip():
-        print("error: --voice-file requires a nonblank WAV path", file=sys.stderr)
-        return 2
-    if args.voice or args.voice_file:
-        from .audio import local_speech
-
-        if local_speech.is_local(cfg.stt) and (why := local_speech.problem(cfg.stt)):
-            print(f"error: {why}", file=sys.stderr)
-            return 2
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
-            print(
-                f"refusing --live: {cfg.provider} is a scripted model that does not look at the screen, "
-                "so it runs in dry-run only. Pick a real model for --live."
-            )
+            from .server.dispatch import DryRunOnly
+
+            print(f"refusing --live: {DryRunOnly.MESSAGE} Pick a real model for --live.")
             return 2
         if sys.platform == "win32" and args.no_tap:
             print("Windows live input requires the Esc and user-input hooks. Remove --no-tap.")
             return 2
     # Before the live confirmation and before capture starts.
-    if not (args.voice or args.voice_file or (args.text or "").strip()):
-        print("nothing to do: pass --text or --voice/--voice-file")
+    if not (args.text or "").strip():
+        print("nothing to do: pass --text")
         return 2
     if args.live:
         cfg.dry_run = False
@@ -1440,7 +1229,7 @@ def cmd_models(args) -> int:
 # ------------------------------------------------------------------------ main
 STT_LANGUAGE_HELP = (
     "spoken language as an ISO 639-1 code (es, fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) "
-    "or auto (default): sent to speech-to-text and named in the planner prompt"
+    "or auto (default): named in the planner prompt"
 )
 
 
@@ -1485,13 +1274,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
     )
     r.add_argument("--text", help="task text")
-    r.add_argument("--voice", action="store_true", help="listen on the microphone")
-    r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
-    r.add_argument(
-        "--stt",
-        help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe, deepseek:asr, or parakeet:v3 or "
-        "whisper-local to keep the audio on this Mac (setup: the README section Voice that stays on your Mac)",
-    )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     mode = r.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
@@ -1511,7 +1293,6 @@ def build_parser() -> argparse.ArgumentParser:
     common(d)
     d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
     d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
-    d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
@@ -1547,7 +1328,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--planner", default="gemini-computer-use:gemini-3.5-flash-lite", help="provider for the planner loop"
     )
     lb.add_argument("--decider", help="decider for the safety gate and check (default from config)")
-    lb.add_argument("--stt", help="speech-to-text for the planner path")
     lb.add_argument("--rafi", help="path to the native client (default app/build/rafi-client)")
     lb.add_argument("--fixture", help="path to FixtureApp.app (default app/build/FixtureApp.app)")
     lb.add_argument("--wav", help="request WAV (16-bit mono); default: generated with `say`")
@@ -1559,7 +1339,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
-    for key in ("provider", "decider", "stt", "config"):
+    for key in ("provider", "decider", "config"):
         serve.add_argument("--" + key)
     serve.add_argument(
         "--app-provider",
@@ -1572,19 +1352,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument(
         "--only-named-hosted",
         action="store_true",
-        help="use a hosted safety checker or speech-to-text only when you named it (config file, "
-        "RAFI_DECIDER / RAFI_STT or --decider / --stt), never just because its key is set",
+        help="use a hosted safety checker only when you named it (config file, "
+        "RAFI_DECIDER or --decider), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
-    speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
-    speech.add_argument("action", choices=["install", "status", "remove"])
-    speech.add_argument(
-        "model",
-        nargs="?",
-        default="parakeet:v3",
-        choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
-    )
-    speech.set_defaults(func=cmd_speech_model)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -1713,24 +1484,6 @@ def serve_notes(cfg: Config) -> list[str]:
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
-    if (
-        not _vendor_has_key(cfg, cfg.stt)
-        and _key_vendor(cfg.provider) == "deepseek"
-        and _vendor_has_key(cfg, cfg.provider)
-    ):
-        # Only when DeepSeek is the planner: it already gets the screen, so
-        # voice never goes to a company the app did not name.
-        notes.append(f"speech-to-text {cfg.stt} has no key, using deepseek:asr")
-        cfg.stt = "deepseek:asr"
-    if not _vendor_has_key(cfg, cfg.stt):
-        # As the checker above: a speech-to-text without its key is never
-        # reported in session.created as a company the app must name (public
-        # #1250), and push to talk says to pick a speech model instead.
-        notes.append(
-            f"speech-to-text {cfg.stt} has no key, so push to talk is off until you pick a speech model "
-            "on this computer or give it its key"
-        )
-        cfg.stt = "off"
     from_app = os.environ.get(APP_KEYS_ENV)
     key_vendor = _key_vendor(cfg.provider)
     if not _vendor_has_key(cfg, cfg.provider):
@@ -1759,18 +1512,8 @@ def serve_notes(cfg: Config) -> list[str]:
         supplied = set(filter(None, (from_app or "").split(",")))
         where = "from Rafi.app (Keychain)" if src in supplied else "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
-    from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
-
-    if split_spec(cfg.stt)[0] == LOCAL_VENDOR:
-        try:
-            notes.append(
-                f"speech-to-text {cfg.stt} at {loopback_url(cfg.base_url_unchecked(LOCAL_VENDOR))}: "
-                "audio stays on this Mac"
-            )
-        except LocalURLError as exc:
-            notes.append(f"speech-to-text {cfg.stt} is refused: {exc}")
     if cfg.stt_language:
-        notes.append(f"spoken language: {language_name(cfg.stt_language)} ({cfg.stt_language})")
+        notes.append(f"spoken language: {cfg.stt_language}")
     return notes
 
 
@@ -1831,12 +1574,6 @@ def cmd_serve(args):
         print(f"note: {note}", flush=True)
     if os.environ.get("RAFI_EXIT_WITH_APP") == "1":
         exit_with_app()
-    from .audio import local_speech
-
-    if local_speech.is_local(cfg.stt):
-        if why := local_speech.problem(cfg.stt):
-            print(f"note: push to talk will not work yet. {why}", flush=True)
-        local_speech.preload(cfg.stt)
     if cfg.pointer and cfg.pointer.strip().lower() not in ("off", "none"):
         from .point import PointerError, pointer_url
 
@@ -1878,60 +1615,6 @@ def cmd_serve(args):
     except KeyboardInterrupt:
         return 0
 
-
-def cmd_speech_model(args):
-    """Short lines Rafi.app reads. status: "unavailable" (wrong Python), or
-    "needs-runtime" if the local-stt extra is missing, then "<spec>
-    ready|missing" per model. install: "progress 0.42" lines, then "ready"
-    or "error <why>". The local-stt extra ships with the brain; nothing here
-    installs Python packages."""
-    import signal
-    import threading
-
-    from .audio import local_speech
-
-    if args.action == "remove":
-        try:
-            local_speech.remove(args.model)
-        except local_speech.LocalSpeechError as exc:
-            print(f"error {exc}", flush=True)
-            return 1
-        print("missing", flush=True)
-        return 0
-    runtime = local_speech.runtime_available()
-    if args.action == "status":
-        if not local_speech.python_supported():
-            print("unavailable", flush=True)
-            print(local_speech.UNSUPPORTED, file=sys.stderr)
-            return 0
-        if not runtime:
-            print("needs-runtime", flush=True)
-        for spec in local_speech.MODELS:
-            print(spec, "ready" if runtime and local_speech.installed(spec) else "missing", flush=True)
-        return 0
-    # Cancel in the app is a SIGTERM: exit through the cleanup, which deletes
-    # the partial file.
-    if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    shown = -1
-
-    def progress(p):
-        nonlocal shown
-        if int(p * 100) > shown:
-            shown = int(p * 100)
-            print(f"progress {p:.2f}", flush=True)
-
-    try:
-        if not local_speech.python_supported():
-            raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)
-        if not runtime:
-            raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
-        local_speech.install(args.model, progress)
-    except local_speech.LocalSpeechError as exc:
-        print(f"error {exc}", flush=True)
-        return 1
-    print("ready", flush=True)
-    return 0
 
 
 def cmd_mcp(args):

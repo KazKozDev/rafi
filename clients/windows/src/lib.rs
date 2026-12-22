@@ -11,8 +11,8 @@
 //!   windows; password fields are never read ([`uia`], `win::ax`).
 //! - input: UIA patterns (Invoke, Toggle, Select, Value, SetFocus) for
 //!   element lines and posted window messages for raw lines in background
-//!   mode, never moving the pointer ([`background`]); SendInput tagged with
-//!   EVENT_TAG only in drive mode, refused while a modifier is held ([`keys`]).
+//!   mode, never moving the pointer ([`background`]); SendInput, tagged with
+//!   EVENT_TAG, only lets go of held keys ([`keys`]).
 //! - user monitor: low-level keyboard and mouse hooks; Esc twice stops
 //!   everything, user input takes over ([`hooks`], `win::monitor`).
 //!

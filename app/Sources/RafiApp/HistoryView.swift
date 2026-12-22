@@ -39,13 +39,15 @@ struct HistoryView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(groups, id: \.0) { g in
-                    Section(g.0) {
+                    Section {
                         ForEach(g.1) { t in row(t).tag(t.id) }
+                    } header: {
+                        Text(g.0).font(T.headline).foregroundStyle(P.ink)
                     }
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(P.surfaceSunken)
+            .background(P.sidebar)
             .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
             .navigationSplitViewColumnWidth(230)
         } detail: {
@@ -89,19 +91,18 @@ struct HistoryView: View {
                 }
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .pageRow().pageCard()
                 }
                 legend
                 VStack(spacing: 0) {
                     ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in
                         actionRow(i + 1, s, scale: scale)
-                        if i < t.steps.count - 1 { Divider().overlay(P.hairline) }
                     }
                 }
+                .pageCard()
                 HStack(spacing: 8) {
-                    Button("Replay in Dry-run") {
-                        state.mode = .dryRun
+                    Button("Replay") {
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text
                     }.buttonStyle(SecondaryButton())
                     Button("Copy log") {
@@ -111,7 +112,7 @@ struct HistoryView: View {
                     }.buttonStyle(SecondaryButton())
                 }
             }
-            .padding(20)
+            .padding(PageLook.margin)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(P.surface)
@@ -151,7 +152,7 @@ struct HistoryView: View {
         return HStack(spacing: 10) {
             Text("\(n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 16, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.text).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
+                Text(s.text).font(T.body).foregroundStyle(P.ink).lineLimit(1)
                 Text(s.line).font(T.mono).foregroundStyle(P.ink3).lineLimit(1).truncationMode(.middle).help(s.line)
             }
             .frame(width: 188, alignment: .leading)
@@ -180,10 +181,10 @@ struct HistoryView: View {
             }
             .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
             Spacer()
-            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.monoStrong.monospacedDigit()).foregroundStyle(P.ink)
+            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink)
                 .fixedSize().frame(width: 58, alignment: .trailing)
         }
-        .padding(.vertical, 9)
+        .pageRow()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Action \(n), \(s.text), \(String(format: "%.1f", s.totalMs / 1000)) seconds: think \(Int(s.think ?? 0)) milliseconds, act \(Int(s.act ?? 0))")
     }

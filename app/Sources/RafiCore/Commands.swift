@@ -49,13 +49,13 @@ public enum Command: Equatable, Sendable {
     case typeElement(n: Int, text: String)
     case focusElement(n: Int)
     /// Open (or bring forward) an app, or open a folder, by name. No OS events,
-    /// but it acts: refused in Guide.
+    /// but it acts.
     case open(target: String)
-    /// Quit a running app by name. No OS events, but it acts: refused in Guide.
+    /// Quit a running app by name. No OS events, but it acts.
     case quit(target: String)
     /// Copy that part of the screenshot to the clipboard as a picture. The
     /// brain cuts it from the frame and sends it with the command; the client
-    /// only writes the clipboard. No OS events, but it acts: refused in Guide.
+    /// only writes the clipboard. No OS events, but it acts.
     case copyRegion(x: Int, y: Int, w: Int, h: Int)
     /// Guide: fly the pointer overlay to a place and show a label. Never acts.
     case pointAt(x: Int, y: Int, label: String)
@@ -73,9 +73,8 @@ public enum Command: Equatable, Sendable {
         }
     }
 
-    /// What Guide mode lets through: speech, notes, waits, a look, points and
-    /// ink. Everything else would post input or change the app and is refused
-    /// there. A case added later is refused until it is listed here.
+    /// Lines that never touch an app: speech, notes, waits, a look, points and
+    /// ink. A case added later counts as acting until it is listed here.
     public var isGuideSafe: Bool {
         switch self {
         case .say, .done, .note, .taskAdd, .taskActivate, .taskDone, .wait, .inspect,

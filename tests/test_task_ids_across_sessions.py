@@ -59,7 +59,7 @@ async def app_session(hub, tmp, name):
     """The app connected: one session for as long as the block runs."""
     before = set(hub.sessions)
     async with ws_connection(hub.websocket, f"{tmp}/{name}") as ws:
-        await send(ws, "session.create", mode="dry-run", modes=["dry-run"], **owner_fields())
+        await send(ws, "session.create", mode="background", modes=["background"], **owner_fields())
         await until(ws, "session.created", brain="rafi/0.2")
         (s,) = set(hub.sessions) - before
         yield ws, s
@@ -71,7 +71,7 @@ async def app_session(hub, tmp, name):
 
 
 def hub():
-    return Hub(Config(provider="fake", decider="fake", stt="fake:search"), owner_token=APP_OWNER_TOKEN)
+    return Hub(Config(provider="fake", decider="fake"), owner_token=APP_OWNER_TOKEN)
 
 
 def test_an_id_from_before_a_reconnect_never_answers_for_a_newer_task():

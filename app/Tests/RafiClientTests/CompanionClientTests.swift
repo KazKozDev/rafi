@@ -38,22 +38,17 @@ final class FakeInputs: AudioInputListing {
 /// fakes: no pasteboard, login item, microphone or posted events.
 @Suite struct CompanionClientTests {
     @Test func privateModeInsertRule() {
-        // Whole screen: no restriction.
-        #expect(ClientSession.insertRefusal(mode: .drive, targetApp: nil, targetFrontmost: false) == nil)
-        // Private mode: Background types into the shared app's process; Dry run types nothing.
+        // Background types into the shared app's process alone: never refused.
+        #expect(ClientSession.insertRefusal(mode: .background, targetApp: nil, targetFrontmost: false) == nil)
         #expect(ClientSession.insertRefusal(mode: .background, targetApp: "Notes", targetFrontmost: false) == nil)
-        #expect(ClientSession.insertRefusal(mode: .dryRun, targetApp: "Notes", targetFrontmost: false) == nil)
-        // Drive types into the frontmost app: only when that is the shared app.
-        #expect(ClientSession.insertRefusal(mode: .drive, targetApp: "Notes", targetFrontmost: true) == nil)
-        #expect(ClientSession.insertRefusal(mode: .drive, targetApp: "Notes", targetFrontmost: false)?.hasPrefix("off_target_app") == true)
+        #expect(ClientSession.insertRefusal(mode: .background, targetApp: "Notes", targetFrontmost: true) == nil)
     }
 
-    /// Drive without consent: if the Insert guard ever failed, the backend
-    /// would refuse (`mode_unavailable`), so this test can never type.
-    @Test func privateModeInsertInDriveIsRefusedOffTheSharedApp() async throws {
+    /// A wire mode other than the session's never runs: the backend refuses
+    /// (`mode_unavailable`), so this test can never type.
+    @Test func privateModeInsertWithWrongWireModeIsUnavailable() async throws {
         var config = SessionConfig()
-        config.mode = .drive
-        config.driveConsent = false
+        config.mode = .background
         config.targetApp = "NoSuchApp-RafiTests"
         config.flyToTargets = false
         let s = ClientSession(config: config)
@@ -73,10 +68,10 @@ final class FakeInputs: AudioInputListing {
         }
 
         let refused = try await runInsert()
-        #expect(!refused.ok && refused.error?.hasPrefix("off_target_app") == true && refused.via == "none")
+        #expect(!refused.ok && refused.error == "mode_unavailable" && refused.via == "none")
         #expect(!s.insertPending)
 
-        // Shared app frontmost: the guard lets it through (here the backend then refuses: no consent).
+        // Frontmost no longer matters: the wire mode still does not match.
         frontmost = true
         let passed = try await runInsert()
         #expect(passed.error == "mode_unavailable")
@@ -98,9 +93,9 @@ final class FakeInputs: AudioInputListing {
         #expect(pb.items.count == 1)
     }
 
-    @Test func insertGoesToTheBrainThenRunsInTheDryRunExecutor() async throws {
+    @Test func insertGoesToTheBrainThenRunsInTheSimulationExecutor() async throws {
         var config = SessionConfig()
-        config.mode = .dryRun
+        config.rehearsal = true
         config.flyToTargets = false
         let s = ClientSession(config: config)
         var sent: [Envelope] = []
@@ -113,17 +108,17 @@ final class FakeInputs: AudioInputListing {
         #expect(env.type == EventType.answerInsert)
         #expect(env.data["text"]?.string == "Meet at 3 pm. Bring slides.")
 
-        // 2. The brain sends the gated line back as a dry-run command.
+        // 2. The brain sends the gated line back as a command.
         var done: [(WireCommand, ExecOutcome)] = []
         s.events.commandDone = { done.append(($0, $1)) }
         let line = try #require(AnswerText.typeLine("Meet at 3 pm.\nBring slides."))
-        s.queue = [WireCommand(cmdID: "c_insert", line: line, frameSeq: nil, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: "c_insert", line: line, frameSeq: nil, mode: "background")]
         s.pump()
         for _ in 0..<100 where done.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         let (cmd, out) = try #require(done.first)
         #expect(cmd.cmd_id == "c_insert")
-        #expect(out.ok && out.via == "dry-run")
-        #expect(!out.planned.isEmpty)  // the keys it would type; dry run posts none
+        #expect(out.ok)  // simulated: recorded, never posted
+        #expect(!out.planned.isEmpty)  // the keys it would type
         let result = try #require(sent.last { $0.type == EventType.commandResults })
         #expect(result.data["results"]?.array?.first?["ok"]?.bool == true)
     }

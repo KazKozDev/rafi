@@ -70,8 +70,9 @@ The brain stays Python and ships inside each installer.
 
 ## Rules every client keeps
 
-- Dry-run is the default mode: plan every event, post nothing. Guide mode
-  explains, points and draws; the client refuses every acting command itself.
+- Background is the one mode: act on the bound app only, never with the
+  user's pointer. A session with no bound app only plans and posts nothing
+  (`session.create.rehearsal`).
 - Full-screen capture is the default. Private mode binds the session to one
   app instance (pid plus process start time) and fails closed: no window
   means no frame, and a frame from anything else, or after the process exits
@@ -80,7 +81,6 @@ The brain stays Python and ships inside each installer.
   everything under them are never read or listed. Another app's name never
   goes to the brain.
 - Esc twice stops everything. A client without UI denies every confirmation.
-- Guide mode never acts: the client refuses every input-posting line itself.
 - `session.create` names the client's `platform` (macos, windows, linux), so
   the brain plans ctrl shortcuts on Windows and Linux.
 - The brain listens on loopback only.
@@ -100,8 +100,7 @@ Windows, in order:
 3. Accessibility with UI Automation on the target's windows, one cache
    request, then `uia::to_ax`.
 4. Act without the pointer: InvokePattern, ValuePattern, SetFocus.
-5. Drive mode only: `keys::records` to SendInput, refused while the user holds
-   a modifier; low-level hooks for Esc twice and user takeover.
+5. Low-level hooks for Esc twice and user takeover.
 6. A Win32 fixture app with an end-to-end test, then an MSI with the brain.
 
 Linux, in order (all six are built; the end-to-end job is their first run on
@@ -112,8 +111,7 @@ real Linux, see `clients/README.md`):
 2. Accessibility over AT-SPI, only the application whose pid is the target,
    then `atspi::to_ax`.
 3. Act without the pointer: Action, EditableText, Component.GrabFocus.
-4. Wayland: the ScreenCast portal (monitor or window source) with PipeWire,
-   and the RemoteDesktop portal for drive mode.
+4. Wayland: the ScreenCast portal (monitor or window source) with PipeWire.
 5. Esc twice: XInput2 on X11, the GlobalShortcuts portal on Wayland.
 6. An end-to-end test with Xvfb, at-spi2-core and a GTK fixture app, then an
    AppImage with the brain.

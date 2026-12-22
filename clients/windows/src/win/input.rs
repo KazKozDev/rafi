@@ -1,10 +1,7 @@
 //! Input. Background mode: window messages posted to the bound target only
 //! (the window under the point, or the target's focused window), checked
 //! against the target's pid and start time; the pointer never moves.
-//! Drive mode: SendInput records tagged with EVENT_TAG in dwExtraInfo,
-//! refused while the user holds a modifier (keys the agent holds aside), kept
-//! on the target's window in Private mode; what the agent holds is tracked
-//! and released (`keys::drive`, `Input::release_all`).
+//! SendInput is only used to let go of a held key (`Input::release_all`).
 
 use std::time::Duration;
 
@@ -15,21 +12,20 @@ use rafi_client_core::protocol::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
-    KEYBDINPUT, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
+    GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId,
-    PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
 };
 
-use super::{monitor, probe};
+use super::probe;
 use crate::background::{self, Msg};
 use crate::keys::{self, EXTRA_INFO, Record};
 use crate::winlist;
 
-/// Holds what the agent holds down in drive mode, so the modifier guard
-/// skips it and `release_all` lets go of it.
+/// Holds what the agent holds down, so `release_all` lets go of it.
 #[derive(Default)]
 pub struct WinInput {
     held: Held,
@@ -209,72 +205,6 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
     }
 }
 
-impl WinInput {
-    fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
-        // SAFETY: GetAsyncKeyState only reads key state.
-        keys::modifier_guard(
-            &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
-            &keys::held_vks(&self.held),
-        )?;
-        if let Some(target) = target {
-            // Private mode: the pointer and the keys stay on the bound app,
-            // as in background mode. Checked before anything is sent.
-            let mut cursor = POINT::default();
-            // SAFETY: plain reads; results are checked before use.
-            let (cursor, front) = unsafe {
-                let _ = GetCursorPos(&mut cursor);
-                (cursor, GetForegroundWindow())
-            };
-            let on_target = |x: f64, y: f64| {
-                // SAFETY: a plain query; the window is checked against the target.
-                owned_by(
-                    unsafe {
-                        WindowFromPoint(POINT {
-                            x: x.floor() as i32,
-                            y: y.floor() as i32,
-                        })
-                    },
-                    target,
-                )
-            };
-            keys::require_on_target(
-                events,
-                (cursor.x as f64, cursor.y as f64),
-                &on_target,
-                owned_by(front, target),
-            )?;
-        }
-        let (screen, front_layout) = screen_and_layout();
-        let layout = self.held_layout.for_batch(front_layout);
-        // Checked again before each typed character after the first (#939
-        // review): Esc, a takeover, a held modifier or another window in
-        // front stops the line within one pause.
-        let user_input = monitor::user_input_count;
-        // SAFETY: GetAsyncKeyState only reads key state.
-        let modifiers =
-            |held: &Held| keys::modifier_guard(&|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0, &keys::held_vks(held));
-        // SAFETY: a plain read.
-        let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
-        let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
-        let driven = keys::drive(
-            events,
-            screen,
-            &layout_fn(layout),
-            &mut self.held,
-            &mut send,
-            &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
-            &mut |ms, held| {
-                std::thread::sleep(Duration::from_millis(ms));
-                watch.check(held)
-            },
-        );
-        self.held_layout.after_batch(&self.held, layout);
-        driven?;
-        Ok("hid-events")
-    }
-}
-
 impl Input for WinInput {
     fn name(&self) -> &'static str {
         "win32"
@@ -288,8 +218,6 @@ impl Input for WinInput {
     ) -> Result<&'static str, String> {
         match mode {
             Mode::Background => background(events, target.ok_or("no_target_app")?),
-            Mode::Drive => self.drive(events, target),
-            Mode::DryRun | Mode::Guide => Err("bad_command: nothing is posted in this mode".into()),
         }
     }
 

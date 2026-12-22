@@ -15,8 +15,8 @@ import Testing
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
 
-    /// A Guide session with an overlay (never shown) and a fake screen.
-    func session(fields: [CGRect] = [], mode: InputMode = .guide) -> (ClientSession, Box<[(String, ExecOutcome)]>, Box<[DrawEvent]>) {
+    /// A session with an overlay (never shown) and a fake screen.
+    func session(fields: [CGRect] = [], mode: InputMode = .background) -> (ClientSession, Box<[(String, ExecOutcome)]>, Box<[DrawEvent]>) {
         var cfg = SessionConfig()
         cfg.mode = mode
         cfg.inputTap = false
@@ -32,7 +32,7 @@ import Testing
 
     final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
-    func run(_ s: ClientSession, _ done: Box<[(String, ExecOutcome)]>, _ lines: [String], mode: String = "guide") async {
+    func run(_ s: ClientSession, _ done: Box<[(String, ExecOutcome)]>, _ lines: [String], mode: String = "background") async {
         let before = done.value.count
         s.queue += lines.enumerated().map { WireCommand(cmdID: "c\(before + $0.offset)", line: $0.element, mode: mode) }
         s.pump()
@@ -58,8 +58,8 @@ import Testing
         #expect(s.executor.postedCount == 0)
     }
 
-    @Test func drawLinesRunInEveryModeAndPostNothing() async {
-        for mode in [InputMode.dryRun, .background] {
+    @Test func drawLinesRunInBackgroundAndPostNothing() async {
+        for mode in [InputMode.background] {
             let (s, done, _) = session(mode: mode)
             await run(s, done, [#"box 10 10 50 50 "Next""#], mode: mode.rawValue)
             #expect(done.value.first?.1.ok == true, "\(mode)")
@@ -108,7 +108,13 @@ import Testing
         // Esc with nothing on screen says nothing.
         s.escapePressed()
         #expect(events.value.count == 1)
+        var stops = 0
+        s.events.stopped = { stops += 1 }
+        s.escapePressed()
+        #expect(stops == 0)  // Live stays open
         #expect(!s.stopped)  // one Esc never stops the session; Esc twice does (InputArbiter)
+        s.userStop()
+        #expect(stops == 1)
     }
 
     @Test func aClickOnTheOutlineDismissesButTheInsideStaysClickThrough() throws {

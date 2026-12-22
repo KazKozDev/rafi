@@ -133,12 +133,9 @@ def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-# Extras the DMG brain ships with. local-stt: on-device speech (public #115);
-# shipped here, hashed in the lock, so nothing installs packages at runtime.
-BRAIN_EXTRAS = ("local-stt",)
-# What each shipped extra must import in the staged brain (smoke): a broken
-# speech engine then fails the build instead of the first on-device request.
-EXTRA_IMPORTS = {"local-stt": ("onnxruntime", "onnx_asr", "numpy")}
+# Extras the DMG brain ships with, hashed in the lock, so nothing installs
+# packages at runtime.
+BRAIN_EXTRAS: tuple[str, ...] = ()
 
 
 _OPS = {
@@ -595,7 +592,7 @@ SMOKE_IMPORTS = (
     "mcp",
     "cryptography",
     "pydantic_core",
-) + tuple(m for name in BRAIN_EXTRAS for m in EXTRA_IMPORTS[name])
+)
 
 
 def smoke_code() -> str:

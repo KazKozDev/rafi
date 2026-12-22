@@ -1,35 +1,24 @@
 import Testing
 @testable import RafiCore
 
-/// Regression: an install left on the Demo model planned and never acted, with
-/// one small line to say so, while a Codex CLI signed in with ChatGPT sat unused.
+/// A provider with no key says so and offers a model that works.
 @Suite struct ModelChoiceTests {
     let noKeys: (String) -> Bool = { _ in false }
 
-    @Test func demoSaysPlainlyThatItNeverActs() {
-        #expect(ModelChoice.demoNotice.contains("Demo model"))
-        #expect(ModelChoice.demoNotice.contains("never clicks or types"))
-        #expect(ModelChoice.needsRealModel(provider: "Demo", keySaved: { _ in true }))
-    }
-
-    @Test func demoWithCodexSignedInOffersTheChatGPTPlan() {
-        let offer = ModelChoice.offer(provider: "Demo", chatgpt: .chatgpt, keySaved: noKeys)
-        #expect(offer?.provider == ChatGPTPlan.providerName)
-        #expect(offer?.title == "Use my ChatGPT plan")
-        #expect(offer?.note.contains("never clicks or types") == true)
+    @Test func demoIsNotOfferedAsAModel() {
+        #expect(!BrainLaunch.providers.contains { $0.scripted || $0.name == "Demo" })
     }
 
     @Test func chatGPTPlanIsOfferedOnlyWithAChatGPTSignIn() {
         for state in [ChatGPTPlan.SignIn.unchecked, .missing, .apiKey, .signedOut, .unknown] {
-            let offer = ModelChoice.offer(provider: "Demo", chatgpt: state, keySaved: noKeys)
-            #expect(offer != nil, "\(state)")
-            #expect(offer?.provider == nil, "\(state)")
+            let offer = ModelChoice.offer(provider: "OpenAI", chatgpt: state, keySaved: noKeys)
+            #expect(offer != nil && offer?.provider == nil, "\(state)")
             #expect(offer?.title == "Pick a real model", "\(state)")
         }
     }
 
-    @Test func demoWithASavedKeyOffersThatProvider() {
-        let offer = ModelChoice.offer(provider: "Demo", chatgpt: .missing, keySaved: { $0 == "GEMINI_API_KEY" })
+    @Test func aSavedKeyOffersThatProvider() {
+        let offer = ModelChoice.offer(provider: "OpenAI", chatgpt: .missing, keySaved: { $0 == "GEMINI_API_KEY" })
         #expect(offer?.provider == "Gemini")
         #expect(offer?.title == "Use Gemini")
     }
@@ -44,7 +33,7 @@ import Testing
         let offer = ModelChoice.offer(provider: "OpenAI", chatgpt: .signedOut, keySaved: noKeys)
         #expect(offer != nil)
         #expect(offer?.provider == nil)
-        #expect(offer?.note.contains("Settings > Connection") == true)
+        #expect(offer?.note.contains("Settings > Models") == true)
     }
 
     @Test func aWorkingModelGetsNoOffer() {
@@ -53,12 +42,14 @@ import Testing
         #expect(ModelChoice.offer(provider: "Local", chatgpt: .missing, keySaved: noKeys) == nil)
     }
 
-    @Test func savingAKeyLeavesTheDemoModel() {
-        #expect(ModelChoice.providerAfterSavingKey(current: "Demo", account: "ANTHROPIC_API_KEY") == "Anthropic")
-        #expect(ModelChoice.providerAfterSavingKey(current: "Demo", account: "OPENAI_API_KEY") == "OpenAI")
-        // A real provider the user picked is kept (the OpenAI key also serves voice).
-        #expect(ModelChoice.providerAfterSavingKey(current: "Gemini", account: "OPENAI_API_KEY") == nil)
-        #expect(ModelChoice.providerAfterSavingKey(current: "Demo", account: "NOT_A_KEY") == nil)
+    @Test func savingAKeyReplacesOnlyTheAppsOwnPick() {
+        func after(_ current: String, _ account: String, picked: Bool = true, saved: String = "") -> String? {
+            ModelChoice.providerAfterSavingKey(current: current, account: account, pickedForMe: picked, keySaved: { $0 == saved })
+        }
+        #expect(after("OpenAI", "ANTHROPIC_API_KEY") == "Anthropic")
+        #expect(after("OpenAI", "ANTHROPIC_API_KEY", picked: false) == nil)
+        #expect(after("OpenAI", "ANTHROPIC_API_KEY", saved: "OPENAI_API_KEY") == nil, "a working pick stays")
+        #expect(after("OpenAI", "NOT_A_KEY") == nil)
     }
 
     @Test func turningTheChatGPTPlanOffNeverGoesBackToDemo() {

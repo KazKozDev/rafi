@@ -238,21 +238,6 @@ def test_point_snaps_to_the_smallest_element_under_it():
     assert rec.seen == ['point #2 "Go"', "point 60 70"]
 
 
-def test_wire_sink_refuses_acting_lines_in_guide_even_without_the_brain():
-    class S:
-        mode, local = "guide", False
-
-        def scripted_ok(self, mode):
-            return True
-
-    sink = WireSink.__new__(WireSink)
-    sink.s, sink.scripted = S(), False
-    for line in ACTING[:-1]:  # the pointer lane line never reaches a sink
-        cmd = parse_line(line, width=W, height=H, elements=table(FIELD))
-        res = asyncio.run(sink.execute(cmd, None))
-        assert res.error and res.error.startswith("guide_mode"), line
-
-
 def test_prompt_switches_with_guide():
     assert system_prompt(guide=True) != system_prompt()
     grid = system_prompt(NORM1000, guide=True)
@@ -273,119 +258,16 @@ def test_prompt_switches_with_guide():
 
 
 # ------------------------------------------------------------ end to end
-def test_where_do_i_search_points_at_the_search_field(monkeypatch):
-    """FixtureApp's table, "where do I search", the scripted planner: the
-    client gets a spoken answer and a point at the search field's element
-    (snapped from the model's pixels), in mode guide, and no acting line.
-    A follow-up keeps the context."""
-    planner = FakeProvider(
-        script=[
-            'say "Type your search in the box at the top."\npoint 30 20 "Search here"\nclick 30 20\n',
-            'say "Then press the Search button."\npoint #2\n',
-        ]
-    )
-    monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)
-
-    async def run():
-        async with client(mode="guide", decider="fake") as (ws, s):
-            await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND, RESULT))
-            await asyncio.sleep(0.05)
-            await send(ws, "input.text.append", text="where do I search")
-            said = await until(ws, "say")
-            assert said["text"] == "Type your search in the box at the top."
-            cmds = []
-            for _ in range(2):
-                c = (await until(ws, "computer.commands"))["cmds"][0]
-                cmds.append(c)
-                await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
-            await until(ws, "task.updated", state="done")
-            assert [c["mode"] for c in cmds] == ["guide", "guide"]
-            say, point = cmds
-            assert say["line"] == 'say "Type your search in the box at the top."'
-            assert point["line"] == 'point #1 "Search here"' and point["element"] == dict(table="t1", n=1)
-            # The target is the field's centre in frame pixels.
-            assert (point["target"]["x"], point["target"]["y"]) == (
-                FIELD["x"] + FIELD["w"] // 2,
-                FIELD["y"] + FIELD["h"] // 2,
-            )
-            assert not s.acted  # nothing acting was acknowledged
-
-            await send(ws, "input.text.append", text="and then?")
-            for _ in range(2):
-                c = (await until(ws, "computer.commands"))["cmds"][0]
-                await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
-            assert c["line"] == "point #2" and c["element"]["n"] == 2
-            await until(ws, "task.updated", state="done")
-            follow = planner.calls[1]["messages"][1].content
-            assert "User asked: 'where do I search'" in follow and "Type your search" in follow
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize("target", ["FixtureApp", None])
-def test_instant_commands_are_refused_in_guide(target):
-    """Instant commands skip the model but not Guide: "scroll down" and "open
-    Safari" become scroll/open lines that the brain refuses, so no
-    computer.commands reaches the client (`until` asserts that) and the user
-    gets a plain error."""
-
-    async def run():
-        async with client(mode="guide", target=target) as (ws, s):
-            for text, verb in (("scroll down", "scroll"), ("open Safari", "open")):
-                await send(ws, "input.text.append", text=text)
-                err = await until(ws, "error", code="instant")  # fails on any computer.commands first
-                assert "Guide mode never acts" in err["message"], err
-                await asyncio.wait_for(s.job, 2)
-                note = s.tasks.notes(s.tasks.list()[-1].id)[-1]
-                assert verb in note and "refused: guide mode never acts" in note, note
-            assert not s.acted and s.last_scroll is None
-
-    asyncio.run(run())
-
-
-def test_guide_refuses_open_lines_from_act():
-    async def run():
-        async with client(mode="guide") as (ws, s):
-            out = await s.call("act", lines=['open "Safari"', "scroll 10 10 0 40"])
-            assert out == ['open "Safari" (refused: guide mode never acts)']  # the batch stops at the first refusal
-            assert not s.acted
-
-    asyncio.run(run())
-
-
-def test_confirmations_off_cannot_let_guide_act():
-    """A Background-default session switched to Guide, with confirmations
-    off and whole-screen capture: acting lines are still refused before the
-    safety gate, and nothing reaches the client."""
-
-    async def run():
-        async with client(mode="background", target=None, modes=["dry-run", "background", "drive", "guide"]) as (ws, s):
-            assert s.mode == "background" and s.capture_mode == "screen"
-            s.confirmations = False
-            await s.call("set_mode", mode="guide")
-            for line in ("click 10 10", "press cmd+delete", 'type "hi"'):
-                out = await s.call("act", lines=[line])
-                assert out == [f"{line} (refused: guide mode never acts)"], out
-            assert not s.acted
-
-    asyncio.run(run())
-
-
-def test_guide_needs_the_client_to_offer_it():
-    async def run():
-        async with client(mode="dry-run", modes=["dry-run", "background", "drive"]) as (ws, s):
-            with pytest.raises(ValueError):
-                s.validate_mode("guide")  # the client listed only dry-run, background and drive
-
-    asyncio.run(run())
-
-
-def test_scripted_planner_may_guide():
+def test_scripted_planner_may_only_act_in_background_for_a_target_app():
     from rafi.server.session import Session
     from rafi.config import Config
 
     s = Session(Config(provider="fake", decider="local"), ws=None)
-    assert s.scripted_ok("guide") and s.scripted_ok("dry-run") and not s.scripted_ok("drive")
+    s.local = False
+    assert not s.scripted_ok("background")  # no target app declared
+    s.target_app = "FixtureApp"
+    assert s.scripted_ok("background")
+    assert not s.scripted_ok("guide") and not s.scripted_ok("dry-run") and not s.scripted_ok("drive")
 
 
 @pytest.mark.parametrize("lines", [parse_all('say "x"\npoint 1 1\ncircle 1 1 1\nclear\n', width=W, height=H)])

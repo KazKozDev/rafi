@@ -21,7 +21,7 @@ import RafiCore
     }
 
     @Test func appSwitchNeedsANewPID() {
-        let ex = Executor(mode: .drive, poster: RecordingPoster())
+        let ex = Executor(mode: .background, poster: RecordingPoster())
         ex.frontmostWait = 0
         var pid: Int32? = 100
         ex.frontmostPID = { pid }
@@ -35,7 +35,7 @@ import RafiCore
     }
 
     @Test func clickNeedsEvidenceAndNeverReplays() {
-        let ex = Executor(mode: .drive, poster: RecordingPoster())
+        let ex = Executor(mode: .background, poster: RecordingPoster())
         var calls = 0
         let cmd = Command.click(x: 1, y: 2, button: .left, count: 1)
         let out = ex.checkedInput(cmd) {
@@ -43,15 +43,27 @@ import RafiCore
             return ExecOutcome(ok: true, via: "hid-events")
         }
         #expect(out.observed["verify"] == "screen" && calls == 1)
-        ex.mode = .dryRun
-        let dry = ex.checkedInput(cmd) { ExecOutcome(ok: true, via: "dry-run") }
-        #expect(dry.observed["verify"] == nil)
+        ex.mode = .background
+        let again = ex.checkedInput(cmd) { ExecOutcome(ok: true, via: "ax-press") }
+        #expect(again.observed["verify"] == "screen")
     }
 
     @Test func noFieldDoesNotClaimSuccessfulTyping() {
-        let ex = Executor(mode: .drive, poster: RecordingPoster())
+        let ex = Executor(mode: .background, poster: RecordingPoster())
         ex.frontmostPID = { nil }
         let result = ex.checkedInput(.type(text: "example")) { ExecOutcome(ok: true, via: "hid-events") }
         #expect(!result.ok && result.error == "type_unverified")
+    }
+
+    @Test func textInAFieldThePageOpenedMeanwhileCounts() {
+        let was = AXNode.application(pid: 1), now = AXNode.application(pid: 2)
+        func field(_ value: String, secure: Bool = false) -> Executor.AXTextField {
+            Executor.AXTextField(isSecure: secure, readValue: { value }, isSettable: { _ in false }, set: { _, _ in false })
+        }
+        #expect(Executor.typedElsewhere("word", was: was, now: now, field: field("a word")))
+        #expect(Executor.typedElsewhere("word", was: nil, now: now, field: field("word")))
+        #expect(!Executor.typedElsewhere("word", was: now, now: now, field: field("word")))
+        #expect(!Executor.typedElsewhere("word", was: was, now: now, field: field("other")))
+        #expect(!Executor.typedElsewhere("word", was: was, now: now, field: field("word", secure: true)))
     }
 }

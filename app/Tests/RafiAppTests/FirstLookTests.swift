@@ -45,7 +45,7 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(!s.needsDisclosure)
     #expect(specs() == ["fake:demo"], "the brain runs the scripted Demo model, not OpenAI")
     #expect(s.brainAccounts.isEmpty, "no Keychain key is read for it")
-    #expect(s.effectiveMode == .dryRun)
+    #expect(s.sessionRehearses, "the first look never sends real input")
     #expect(s.pendingText.map(\.text) == ["scroll down"])
     #expect(s.firstLookState == .running)
     #expect(s.provider == "OpenAI", "the user's choice is untouched")
@@ -93,7 +93,7 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(s.firstLookMS == 84)
     #expect(!s.firstLook)
     #expect(s.session == nil)
-    #expect(s.forcedMode == nil)
+    #expect(!s.rehearsing)
     #expect(s.demo == .idle, "the practice page's own dry run is untouched")
     #expect(s.brainProviderSpec == "openai:gpt-6-luna", "the next connect restarts the brain with the chosen model")
     #expect(!s.brainAccounts.isEmpty)
@@ -109,7 +109,7 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(s.firstLookState == .failed(BrainLaunch.notInstalledMessage))
     #expect(!s.firstLook)
     #expect(s.pendingText.isEmpty)
-    #expect(s.forcedMode == nil)
+    #expect(!s.rehearsing)
 }
 
 @MainActor @Test func theAgentPageOffersItAndSaysNothingLeavesTheMac() async {
@@ -149,22 +149,17 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(s.session == nil)
 }
 
-@MainActor @Test func stopAndAModeChangeEndTheFirstLook() {
+@MainActor @Test func stopEndsTheFirstLookAndItCanRunAgain() {
     let (s, _) = firstRunState()
     s.stopOwnBrain = {}
     s.runFirstLook()
     s.stop()
     #expect(!s.firstLook)
-    #expect(s.forcedMode == nil)
+    #expect(!s.rehearsing)
     #expect(s.firstLookState == .failed("Stopped before it finished."))
 
     s.runFirstLook()
     #expect(s.firstLook)
-    s.session = ClientSession(config: SessionConfig())
-    s.mode = s.mode == .guide ? .background : .guide
-    #expect(!s.firstLook)
-    #expect(s.session == nil)
-    #expect(s.firstLookState == .failed("Stopped: the mode changed."))
 }
 
 @MainActor @Test func noFirstLookWithAUserRunBrain() {
@@ -175,4 +170,22 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(!s.firstLook)
     #expect(specs().isEmpty)
     #expect(s.firstLookState == .idle)
+}
+
+@MainActor @Test func theSelfTestScriptAlwaysRehearsesAndARealModelDoesNot() {
+    let (s, _) = firstRunState()
+    #expect(!s.sessionRehearses)
+    s.useScript()
+    #expect(s.sessionRehearses)
+}
+
+@MainActor @Test func aPreviewTheBrainRefusesFailsInsteadOfHanging() {
+    let (s, _) = firstRunState()
+    s.rehearsing = true
+    s.demo = .running
+    s.previewRefused(ErrorEvent(code: "instant", message: "progress"))
+    #expect(s.demo == .running, "an unrelated error does not end it")
+    s.previewRefused(ErrorEvent(code: "dry_run_only", message: "refused"))
+    #expect(s.demo == .failed("refused"))
+    #expect(!s.rehearsing)
 }

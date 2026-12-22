@@ -1,7 +1,7 @@
 @echo off
 rem Rafi (the Start menu entry): start the bundled brain in its own window
 rem unless one already answers, then ask for tasks and run each one with the
-rem Windows client in its default mode, dry-run: nothing is clicked or typed.
+rem Windows client without --private, so it only plans: nothing is clicked or typed.
 rem No program of its own: cmd.exe runs this, and the brain runs through
 rem rafi-brain.cmd (python.exe -I -B).
 setlocal EnableExtensions DisableDelayedExpansion
@@ -48,7 +48,7 @@ if not defined RAFI_OWNER_TOKEN goto no_token
 set "RAFI_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session"
 echo Starting the Rafi brain in its own window...
 rem --only-named-hosted: a key in the environment alone never picks a hosted
-rem safety checker or speech-to-text (as the client's own brain start).
+rem safety checker (as the client's own brain start).
 start "Rafi brain" /min "%HERE%rafi-brain.cmd" --only-named-hosted
 for /l %%i in (1,1,60) do (
   timeout /t 1 /nobreak >nul

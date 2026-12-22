@@ -32,7 +32,6 @@ class App:
                 app_response_timeout_s=0.1,
                 log_sessions=True,
                 runs_dir=str(tmp_path / "logs"),
-                stt="fake:Run weekly report.",
             ),
             self,
         )
@@ -49,6 +48,10 @@ class App:
             self.commands.append(cmd)
             if self.after:
                 self.after = self.after(self)
+            elif getattr(self, "last_elements", None) is not None:
+                # Background mode verifies each action changed the screen:
+                # show a fresh frame (same elements, new pixels) after it.
+                self.frame(*self.last_elements)
             if self.reply is None:
                 self.blocked.set()
                 return
@@ -64,8 +67,16 @@ class App:
         seq = self.session.ring.seq + 1
         # A post-Esc frame must be strictly later, even on a coarse Windows clock.
         self.session.clock.t0_mono -= 0.05
-        self.session.media(HEADER.pack(1, 0.1, seq) + jpeg())
+        # Alternate pixels: background mode verifies an action changed the screen.
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (128, 96), "white" if seq % 2 else "gray").save(buf, "JPEG")
+        self.session.media(HEADER.pack(1, 0.1, seq) + buf.getvalue())
         self.session.elements.put(table(*elements, seq=seq))
+        self.last_elements = elements
 
     def data(self, kind):
         return [e["data"] for e in self.events if e["type"] == kind]
@@ -85,7 +96,7 @@ class App:
 
 
 @asynccontextmanager
-async def app(tmp_path, monkeypatch, *, mode="dry-run", enabled=True):
+async def app(tmp_path, monkeypatch, *, mode="background", enabled=True):
     def unexpected(*args):
         pytest.fail("a clean replay must not construct a planner")
 
@@ -123,7 +134,7 @@ def test_save_then_replay_uses_the_current_elements_and_zero_planner_requests(tm
             assert replay["state"] == "done" and "routine" not in replay
             assert second.lines == ['type #9 "Jev"', "press #8"]
             assert [c["element"]["table"] for c in second.commands] == ["table2", "table3"]
-            assert all(c["mode"] == "dry-run" for c in second.commands)
+            assert all(c["mode"] == "background" for c in second.commands)
             assert len(second.data("computer.safety.finished")) == len(second.data("clock.report")) == 2
             events = read_run(second.session.telemetry.path)
             assert [e["type"] for e in events] == ["task_start", "run_done"]
@@ -208,16 +219,10 @@ def test_missing_ack_is_not_a_reason_to_repeat_an_action(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
-def test_guide_target_capture_and_consent_remain_boundaries(tmp_path, monkeypatch):
+def test_routine_capture_and_target_remain_boundaries(tmp_path, monkeypatch):
     async def run():
-        async with app(tmp_path, monkeypatch, mode="guide") as client:
+        async with app(tmp_path, monkeypatch) as client:
             await client.register()
-            with pytest.raises(ValueError):
-                await client.ask()
-            client.session.modes.add("drive")
-            with pytest.raises(ValueError, match="consent"):
-                await client.session.start("run weekly report", mode="drive", user=True)
-            client.session.mode = "dry-run"
             client.session.capture_mode = "screen"
             with pytest.raises(ValueError):
                 await client.ask()
@@ -274,7 +279,7 @@ def test_spoken_request_resolves_a_new_name_and_empty_registration_removes_it(tm
             await client.register(name="old name")
             await client.register()
             assert list(client.session.routines) == ["weekly report"]
-            await client.session.listen(b"\x00\x30" * 24000)
+            await client.receive("input.text.append", text="Run weekly report.")
             await client.session.job
             assert client.lines == ['type #1 "Jev"', "press #2"]
             await client.receive("routines.set", routines=[])

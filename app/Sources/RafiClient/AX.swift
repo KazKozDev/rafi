@@ -163,6 +163,18 @@ public struct AXNode: CustomStringConvertible {
         "AXLink", "AXDisclosureTriangle", "AXMenuBarItem", "AXTab",
     ]
 
+    /// Whether a web page (Safari, Chrome, Electron, a web view) holds it.
+    public var isInWebPage: Bool {
+        var node = parent
+        for _ in 0..<Self.webDepth {
+            guard let n = node else { return false }
+            if n.role == "AXWebArea" { return true }
+            node = n.parent
+        }
+        return false
+    }
+    static let webDepth = 60
+
     public var isText: Bool { Self.textRoles.contains(role) }
     public var isPressable: Bool { Self.pressRoles.contains(role) || actions.contains(kAXPressAction) && role != "AXWindow" }
 

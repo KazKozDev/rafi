@@ -7,7 +7,7 @@ import Testing
 
 /// An approved pointer action runs as soon as its target checks out; the
 /// companion flies alongside instead of holding the action until it lands (#70).
-/// Offline: dry-run records the click and posts nothing, and the overlay is never shown.
+/// Offline: the simulation executor records the click and posts nothing, and the overlay is never shown.
 @Suite(.serialized) struct FlightDispatchTests {
     static let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1512, heightPt: 982, scale: 1)
 
@@ -18,7 +18,7 @@ import Testing
 
     func session() -> (ClientSession, OverlayController) {
         var cfg = SessionConfig()
-        cfg.mode = .dryRun
+        cfg.rehearsal = true
         cfg.captureEnabled = false
         let overlay = OverlayController()
         let s = ClientSession(config: cfg, overlay: overlay)
@@ -35,14 +35,14 @@ import Testing
         s.events.commandDone = { c, out in done.append((c.line, out, overlay.model.flight != nil, BuddyModel.now)) }
 
         let ready = BuddyModel.now
-        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")]
         s.pump()
         // With Reduce Motion on, the companion jumps there and a click used to wait 150 ms.
         let lands = overlay.model.flight.map { $0.startTime + $0.duration } ?? ready + 0.15
         // No frame step runs here, so a click held for the landing would never come.
         await waitUntil { !done.isEmpty }
         let first = try #require(done.first)
-        #expect(first.out.ok && first.out.via == "dry-run")
+        #expect(first.out.ok)  // simulated: recorded, never posted
         #expect(first.flying || Theme.Motion.reduce)
         #expect(first.at < lands, "acted \(Int((first.at - ready) * 1000)) ms after ready; the flight lands at \(Int((lands - ready) * 1000)) ms")
         #expect(first.out.planned.filter { $0.kind == .mouseDown }.count == 1)
@@ -167,7 +167,7 @@ import Testing
         let ripples = Ripples(overlay.model)
         var done = 0
         s.events.commandDone = { _, _ in done += 1 }
-        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")]
         s.pump()
         #expect(!overlay.model.previewing)
         await waitUntil { done == 1 }
@@ -185,7 +185,7 @@ import Testing
         let table = s.tables.add([ElementEntry(info: info, actionable: true, snapshot: snap, ref: AXNode.application(pid: 1))])
         var done: [(out: ExecOutcome, flying: Bool)] = []
         s.events.commandDone = { _, out in done.append((out, overlay.model.flight != nil)) }
-        s.queue = [WireCommand(cmdID: "c1", line: "press #1", frameSeq: 1, mode: "dry-run",
+        s.queue = [WireCommand(cmdID: "c1", line: "press #1", frameSeq: 1, mode: "background",
                                element: .init(table: table, n: 1))]
         s.pump()
         await waitUntil { !done.isEmpty }
@@ -200,7 +200,7 @@ import Testing
         let (s, overlay) = session()
         var done = 0
         s.events.commandDone = { _, _ in done += 1 }
-        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")]
         s.pump()
         s.userStop()  // same main-queue turn: the result can no longer be reported
         overlay.model.advance(pointer: .zero, now: BuddyModel.now + 2)
@@ -223,7 +223,7 @@ import Testing
         // Hold the executor queue so the stop arrives before the click runs.
         let gate = DispatchSemaphore(value: 0)
         s.work.async { gate.wait() }
-        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+        s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")]
         s.pump()
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { gate.signal() }
         s.userStop()  // waits on the executor queue, so the queued click runs after the stop
@@ -252,7 +252,7 @@ import Testing
             s.events.commandDone = { _, _ in done += 1 }
             let gate = DispatchSemaphore(value: 0)
             s.work.async { gate.wait() }
-            s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
+            s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")]
             s.pump()
             DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { gate.signal() }
             stop(s)

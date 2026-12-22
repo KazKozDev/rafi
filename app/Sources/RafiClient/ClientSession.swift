@@ -4,12 +4,16 @@ import RafiCore
 
 public struct SessionConfig {
     public var brainURL = URL(string: Rafi.defaultBrainURL)!
-    /// Background (acting, pointer untouched) by default; Dry-run on request.
+    /// The one mode: background (acting, pointer untouched).
     public var mode: InputMode = .background
-    public var driveConsent = false
+    /// Commands are only planned and recorded; nothing reaches an app, the
+    /// clipboard or the pointer. For onboarding's first look and the scripted
+    /// self-test. Not a mode the user picks. The brain is told, so it does
+    /// not wait for the screen to change.
+    public var rehearsal = false
     /// The owner token of the brain the app started (BrainProcess), proved
-    /// (never sent) in session.create so that brain honors the user's Drive
-    /// consent, confirmations and Live provider, and required back from it
+    /// (never sent) in session.create so that brain honors the user's
+    /// confirmations and Live provider, and required back from it
     /// before anything else leaves the app. nil for any other brain: there
     /// the brain's own settings decide and this client can only be stricter.
     public var ownerToken: String?
@@ -34,15 +38,15 @@ public struct SessionConfig {
     /// alongside the action: the action never waits for it to land.
     public var flyToTargets = true
     /// Stop a running command when the user touches the mouse or keyboard.
-    /// nil = by mode: on for drive and dry-run, off for background (the user
-    /// keeps working while Rafi acts inside another app; Esc twice still
-    /// stops everything).
+    /// nil = off (background mode: the user keeps working while Rafi acts
+    /// inside another app; Esc twice still stops everything).
     public var interruptOnUserInput: Bool? = nil
-    /// Guide never acts, so the user's own clicks (following the pointer)
-    /// never stop it.
-    public var interruptsOnInput: Bool { interruptOnUserInput ?? (mode != .background && mode != .guide) }
+    public var interruptsOnInput: Bool { interruptOnUserInput ?? usesMouse }
+    /// Use the real mouse and keyboard, like a person. Touching them while
+    /// Rafi is acting takes control back.
+    public var usesMouse = false
     /// How much pointer motion counts as a takeover (Settings > Safety).
-    /// Applies in Drive and Dry-run; Background keeps Standard.
+    /// Background keeps Standard (see PointerTolerance.effective).
     public var pointerTolerance: PointerTolerance = .standard
     public var takeoverTolerance: PointerTolerance { pointerTolerance.effective(for: mode) }
     /// Live mode: play the agent's voice (brain -> client PCM). Off for rafi-client.
@@ -55,18 +59,13 @@ public struct SessionConfig {
     public var speech: SpeechSettings?
     /// The OpenAI key for the optional cloud voice, read only when it is picked.
     public var speechKey: () -> String? = { nil }
-    /// Push to talk's last speech path (OnDeviceSpeech.swift): nil = none
-    /// (rafi-client). The app passes Apple's on-device recognizer.
-    public var onDeviceSpeech: OnDeviceRecognizer?
-    /// The language Apple's on-device speech listens for.
-    public var speechLocale: Locale = .current
-    /// Install the listen-only takeover tap. Drive always installs it; only
-    /// the app's `--self-test` (a dry run) turns it off, so the test never
+    /// Install the listen-only takeover tap. Only
+    /// the app's `--self-test` and first look (rehearsals) turn it off, so the test never
     /// asks for Input Monitoring.
     public var inputTap = true
     /// With capture off: send a plain gray frame twice a second instead of
     /// the screen. Only the app's `--self-test` uses it, with the scripted
-    /// Demo model (which never looks at the frame), so the test proves the
+    /// fixed script (which never looks at the frame), so the test proves the
     /// brain and the session without recording anything.
     public var blankFrames = false
     /// The model sees its own drawings in the frames (Settings > Drawings,
@@ -106,6 +105,9 @@ public struct SessionEvents {
     public var liveState: (LiveState) -> Void = { _ in }
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
+    public var liveTopic: (LiveTopicAnswer) -> Void = { _ in }
+    /// The user pressed Esc twice or Stop.
+    public var stopped: () -> Void = {}
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
@@ -134,15 +136,15 @@ public final class ClientSession {
     private var takeoverPending = false
     var acceptsTakeover: Bool {
         config.interruptsOnInput && !takeoverPending && !stopped &&
-            (planning || busy || !executor.held.isEmpty)
+            (busy || !executor.held.isEmpty || (planning && !config.usesMouse))
     }
     var capturer: ScreenCapturer?
     var tap: UserInputTap?
     var history: FrameHistory
     var frames: [UInt32: Mapping] = [:]
     var latest: Mapping?
-    /// Runs dry-run commands. Internal so tests can read what it recorded.
-    let simulation = Executor(mode: .dryRun)
+    /// Records simulated commands without posting. Internal so tests can read what it recorded.
+    let simulation = Executor(mode: .background, poster: RecordingPoster())
     /// Changes on every stop. A command checks it on the executor queue right
     /// before it runs, and `halt` changes it before it waits on that queue,
     /// so a command still queued when the user stops never posts input.
@@ -155,10 +157,8 @@ public final class ClientSession {
 
     func backend(for command: WireCommand) -> Executor? {
         guard !stopped else { return nil }
-        if command.mode == InputMode.dryRun.rawValue { return simulation }
-        guard command.mode == config.mode.rawValue,
-              config.mode != .drive || config.driveConsent else { return nil }
-        return executor
+        guard command.mode == config.mode.rawValue else { return nil }
+        return config.rehearsal ? simulation : executor
     }
 
     var queue: [WireCommand] = []
@@ -211,8 +211,11 @@ public final class ClientSession {
         speakLive = config.speakLive
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
+        executor.usesMouse = config.usesMouse
+        simulation.simulated = true
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
-        simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
+        executor.bringsOpenedAppForward = config.captureMode == .screen
+        simulation.targetApp = config.targetApp  // element commands check the target even in a rehearsal
         connection = BrainConnection(url: config.brainURL)
         history = FrameHistory(staleMs: config.staleMs)
         let browser: () -> URL? = { [weak self] in
@@ -229,7 +232,7 @@ public final class ClientSession {
             return bundle
         }
         executor.targetBrowser = browser
-        // Private Drive types only while the app capture is bound to is in front.
+        // Private mode: keys go only to the process capture is bound to.
         executor.boundTarget = { [weak self] in
             guard let self, self.config.isPrivate else { return nil }
             return self.capturer?.bound
@@ -282,8 +285,8 @@ public final class ClientSession {
             self?.events.disconnected(why)
             self?.close()
         }
-        // Connect only after the takeover tap is installed in drive mode.
-        if config.inputTap || config.mode == .drive {
+        // Connect only after the takeover tap is installed when requested.
+        if config.inputTap {
             let t = UserInputTap(clock: clock)
             t.tolerance = config.takeoverTolerance
             t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
@@ -294,10 +297,6 @@ public final class ClientSession {
                 DispatchQueue.main.async { self?.escapePressed() }
             }
             if !t.start() {
-                if config.mode == .drive {
-                    events.disconnected("Drive requires Input Monitoring")
-                    return
-                }
                 events.log("input tap unavailable; user takeover detection is off")
             }
             tap = t
@@ -340,10 +339,9 @@ public final class ClientSession {
     func opened() {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities, rehearsal: config.rehearsal)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
-            o["drive_consent"] = .bool(config.driveConsent)
             if let token = config.ownerToken {
                 // Prove the token without sending it, and ask the brain to prove it too.
                 let nonce = BrainLaunch.newOwnerToken()
@@ -508,88 +506,25 @@ public final class ClientSession {
 
     /// `replay: true` (History's replay) asks the brain to start it as a
     /// model task: the title may be model text, so it is never remembered.
-    public func sendText(_ text: String, replay: Bool = false) {
+    /// `live`: the Live model takes it, in one conversation with the voice.
+    public func sendText(_ text: String, replay: Bool = false, live: LiveStart? = nil) {
         resumeInput()
-        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil))
+        let options = live.map { o in
+            var o = o
+            o.speak = speakLive
+            return o
+        }
+        send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil, live: replay ? nil : options))
+    }
+
+    /// Ask whether `text`, heard on this Mac with Live closed, is meant for Rafi.
+    public func askTopic(id: String, text: String) {
+        send(EventType.liveTopic, LiveTopic(id: id, text: text.prefixScalars(600)))
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
         guard mayTalk else { return }
-        talk.keep(chunk)
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
-    }
-
-    /// This push to talk's audio, kept on this Mac only for the on-device
-    /// fallback; replaced by the next push to talk. The microphone's thread
-    /// appends while the main thread starts, ends and takes it: one lock.
-    final class TalkAudio: @unchecked Sendable {
-        private let lock = NSLock()
-        private var pcm = Data()
-        private var keeping = false
-
-        func begin(keeping on: Bool) { lock.withLock { pcm = Data(); keeping = on } }
-        func end() { lock.withLock { keeping = false } }
-        func keep(_ chunk: Data) {
-            lock.withLock {
-                if keeping, pcm.count + chunk.count <= SpeechFallback.maxBytes { pcm.append(chunk) }
-            }
-        }
-        /// The recording, emptied: used once.
-        func take() -> Data { lock.withLock { defer { pcm = Data() }; return pcm } }
-        var copy: Data { lock.withLock { pcm } }
-    }
-
-    let talk = TalkAudio()
-    /// The kept recording (tests).
-    var talkPCM: Data { talk.copy }
-    var saidOnDeviceNotice = false
-
-    /// The brain could not transcribe this recording (`speech_fallback`):
-    /// Apple's on-device speech tries the copy kept on this Mac. The text goes
-    /// to the brain like a typed request; when nothing on this Mac can
-    /// transcribe it, the brain's message (which says what to set up) shows.
-    func transcribeOnDevice(_ pcm: Data, after e: ErrorEvent) async {
-        let recognizer = config.onDeviceSpeech
-        let locale = config.speechLocale
-        let choice = await SpeechFallback.choose(brainAsked: e.speech_fallback == true, recognizer: recognizer,
-                                                 locale: locale, hasAudio: !pcm.isEmpty)
-        var text: String?
-        if choice == .appleOnDevice, let recognizer {
-            text = try? await recognizer.transcribe(pcm, locale: locale)
-        }
-        let heard = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        await MainActor.run { self.finishOnDevice(heard, after: e) }
-    }
-
-    func finishOnDevice(_ text: String, after e: ErrorEvent) {
-        guard !text.isEmpty else {
-            overlay?.model.showError(CompanionNotice.error(code: e.code, message: e.message).short)
-            events.error(e)
-            return
-        }
-        events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
-        if saidOnDeviceNotice {
-            overlay?.model.transcript(text)
-        } else {
-            saidOnDeviceNotice = true
-            overlay?.model.say(SpeechFallback.notice)
-        }
-        resumeInput()
-        send(EventType.inputTextAppend, InputTextAppend(text: text, spoken: true))
-    }
-
-    /// Push to talk pressed (not Live, which streams continuously).
-    public func beginTalk() {
-        talk.begin(keeping: config.onDeviceSpeech != nil)
-    }
-
-    /// Push to talk released. Carries the pointer at that moment, so a spoken
-    /// "click" (an instant command) lands where the user points. Typed text
-    /// carries none: the pointer is then on the popover, not on the app.
-    public func endAudio() {
-        talk.end()
-        let p = Displays.pointer
-        send(EventType.inputAudioEnd, ["pointer": ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())])
     }
 
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
@@ -625,19 +560,18 @@ public final class ClientSession {
     }
 
     /// Private mode: Insert types only into the shared app. Background mode
-    /// already types into that app's process alone; Drive types into the
-    /// frontmost app, so there the shared app must be frontmost. Nil = allowed.
+    /// already types into that app's process alone. Nil = allowed.
     static func insertRefusal(mode: InputMode, targetApp: String?, targetFrontmost: Bool) -> String? {
-        guard let app = targetApp, !app.isEmpty, mode == .drive, !targetFrontmost else { return nil }
-        return "off_target_app: Private mode inserts only into \(app); switch to it and try again"
+        nil
     }
 
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
-    public func startLive(provider: String? = nil, instructions: String? = nil, earlyNavigation: Bool = false, qwenAudio: Bool = false) {
+    public func startLive(provider: String? = nil, earlyNavigation: Bool = false, qwenAudio: Bool = false, autoClose: Bool = false) {
         stopped = false
         tap?.resetKillSwitch()
-        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive, instructions: instructions, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio ? true : nil))
+        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio ? true : nil,
+                                            autoClose: autoClose ? true : nil))
     }
 
     public func stopLive() {
@@ -880,11 +814,7 @@ public final class ClientSession {
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
         guard coarse != lastState else { return }
         lastState = coarse
-        var data = (try? JSONValue.from(s)) ?? [:]
-        if case .object(var o) = data {
-            o["drive_consent"] = .bool(config.driveConsent)
-            data = .object(o)
-        }
+        let data = (try? JSONValue.from(s)) ?? [:]
         connection.send(Envelope(type: EventType.clientState, session: sessionID, ts: clock.now(), data: data))
     }
 
@@ -958,9 +888,11 @@ public final class ClientSession {
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
             }
+        case EventType.liveTopicAnswer:
+            if let t = try? env.payload(LiveTopicAnswer.self) { events.liveTopic(t) }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
-                if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
+                if t.role != "user" { overlay?.model.say(t.text) }  // the user's own words are not shown
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:
@@ -976,13 +908,6 @@ public final class ClientSession {
             if let c = try? env.payload(ClockReport.self) { events.clock(c) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
-                if e.code == "audio", e.speech_fallback == true, config.onDeviceSpeech != nil {
-                    let pcm = talk.take()
-                    if !pcm.isEmpty {
-                        Task { await self.transcribeOnDevice(pcm, after: e) }
-                        return
-                    }
-                }
                 if e.code == "insert" || e.code == "bad_event" { insertPending = false }  // that Insert will not come down
                 // A plain line that fits; the app puts the whole reason in the answer card.
                 overlay?.model.showError(CompanionNotice.error(code: e.code, message: e.message).short)
@@ -1046,7 +971,7 @@ public final class ClientSession {
     /// A `say` line: the bubble, and the voice unless Live is talking itself.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if !stopped, live == nil || (speakLive && live?.provider?.hasPrefix("compat-live:") == true) {
+        if !stopped, live == nil {
             speaker?.speak(text)
         }
         events.say(text)
@@ -1329,7 +1254,7 @@ public final class ClientSession {
 
     func commandResult(_ cmd: WireCommand, _ out: ExecOutcome) -> CommandResult {
         var obs = out.observedJSON
-        if case .object(var o) = obs, !out.planned.isEmpty, config.mode == .dryRun {
+        if case .object(var o) = obs, !out.planned.isEmpty, config.rehearsal {
             o["planned"] = .array(out.planned.prefix(12).map { .string($0.describe) })
             obs = .object(o)
         }
@@ -1384,6 +1309,7 @@ public final class ClientSession {
         if scope == .escape {
             voice.flush()
             escapePressed()
+            events.stopped()
         }
         inFlight = nil
         busy = false

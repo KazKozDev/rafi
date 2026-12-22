@@ -46,10 +46,8 @@ func onboardingState() -> AppState {
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt  // no `codex` process in tests
     s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]  // no CLI runs in tests
-    s.speechModel = ""
     s.provider = "OpenAI"
     s.model = "gpt-6-luna"
-    s.captureMode = .screen
     s.voiceOn = true
     s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
     return s
@@ -64,10 +62,7 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
     OBAccessibilityLog.entries = []
     OBAccessibilityLog.recording = true
     defer { OBAccessibilityLog.recording = false }
-    var install = SpeechInstall()  // no brain is asked in tests
-    for m in LocalSpeechModel.all { install.status(line: "\(m.id) missing") }
-    let r = ImageRenderer(content: OnboardingView(state: state, flow: .walked(to: step), previewGrants: [true, false, false],
-                                                  speechPreview: install)
+    let r = ImageRenderer(content: OnboardingView(state: state, flow: .walked(to: step), previewGrants: [true, false, false])
         .environment(\.onboardingStatic, true))
     r.scale = 0.25  // only the view bodies matter here, not the pixels
     let image = r.cgImage
@@ -78,16 +73,14 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
     .agent: ["Step 1 of 3: Agent", "Pick your agent", "See it work first: try scroll down", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Try Demo", "Skip", "Continue"],
-    .share: ["Step 1 of 3: Agent, what is sent", "Data access", "Rafi sends your screen",
-             "Share: Whole screen", "Share: One app", "Back", "Allow sharing"],
+             "Configure manually", "Skip", "Continue"],
+    .share: ["Step 1 of 3: Agent, what is sent", "Data access", "Rafi sends your screen", "Back", "Allow sharing"],
     .permissions: ["Step 2 of 3: Permissions", "Let Rafi see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
-    .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
-             "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
+    .voice: ["Step 3 of 3: Voice", "Talk to it", "Also speak replies",
              "Play a test reply", "Skip", "Continue"],
-    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Background",
-                "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open Rafi from any app",
+    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen",
+                "Press Escape twice to stop everything", "asks first", "to open Rafi from any app",
                 "Open Rafi at login", "Remember my recent tasks", "Back", "Done"],
 ]
 
@@ -128,33 +121,30 @@ let expectedLabels: [OnboardingStep: [String]] = [
 @MainActor
 @Test func theAgentPageOffersSignedInAccountsBeforeManualSetup() async {
     let state = onboardingState()
+    state.provider = "Alibaba DashScope"
     var labels = await spoken(.agent, state).map(\.label)
     #expect(labels.contains("Use ChatGPT") && labels.contains("Configure manually"))
     // Folded while an account is signed in and no key is saved: no key field yet.
-    #expect(!labels.contains("OpenAI API key"))
+    #expect(!labels.contains("Alibaba DashScope API key"))
     // Nothing signed in: the manual setup is open, with the checked key field.
     state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut]
     labels = await spoken(.agent, state).map(\.label)
     #expect(!labels.contains("Use ChatGPT"))
     #expect(labels.contains("No connected accounts."))
-    #expect(labels.contains("OpenAI API key") && labels.contains("Check and save key"))
-    // A Claude sign-in leads to an Anthropic key, never to the Claude plan.
+    #expect(labels.contains("Alibaba DashScope API key") && labels.contains("Check and save key"))
+    // A Claude sign-in would need an Anthropic key, which is not offered.
     state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
     labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Add Anthropic key"))
+    #expect(!labels.contains("Add Anthropic key") && labels.contains("No connected accounts."))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
 }
 
 @MainActor
-@Test func theDisclosureFitsBothCaptureModes() {
+@Test func theDisclosureFitsItsWindow() {
     let state = onboardingState()
     state.brainReportsSpecs = ["dashscope:test"]
-    state.brainReportsVoiceLocal = true
     state.companion.memoryEnabled = true
-    let screen = NSHostingView(rootView: DisclosureView(state: state)).fittingSize
-    state.captureMode = .app
-    let single = NSHostingView(rootView: DisclosureView(state: state)).fittingSize
-    #expect(screen.width == 480 && single.width == screen.width)
-    #expect(screen.height > 200 && single.height > screen.height)
-    #expect(single.height < 420)
+    let size = NSHostingView(rootView: DisclosureView(state: state)).fittingSize
+    #expect(size.width == 480)
+    #expect(size.height > 200 && size.height < 420)
 }

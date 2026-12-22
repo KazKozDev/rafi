@@ -50,7 +50,19 @@ import Testing
         let u = try #require(speech.utterance("  \(Self.reply)\n"))
         #expect(u.speechString == Self.reply)
         let out = ProcessInfo.processInfo.environment["RAFI_REPLY_WAV"]
-        let r = await Self.render(u, to: out)
+        // A machine without a speech voice never calls back: give up after
+        // 20 s (the expects below then fail) instead of hanging the suite.
+        final class Box: @unchecked Sendable { var value: (frames: Int, rate: Double, peak: Float)? }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            box.value = await Self.render(u, to: out)
+            done.signal()
+        }
+        if done.wait(timeout: .now() + 20) == .timedOut {
+            Issue.record("speech render never called back within 20 s (no voice on this machine?)")
+        }
+        let r = box.value ?? (frames: 0, rate: 0, peak: 0)
         #expect(r.rate > 0)
         let seconds = Double(r.frames) / r.rate
         // Three words at normal speed: well under a second is silence or a

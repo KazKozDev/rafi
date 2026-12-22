@@ -120,10 +120,6 @@ impl Input for FakeInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
-        assert!(
-            !mode.posts_nothing(),
-            "dry-run and guide must never reach an input backend"
-        );
         let cut = self.fail_after.borrow_mut().take();
         for e in events.iter().take(cut.unwrap_or(usize::MAX)) {
             self.posted.borrow_mut().push((mode, e.clone()));
@@ -155,7 +151,7 @@ impl Input for FakeInput {
 impl FakeInput {
     fn release_with(&mut self, ups: Vec<PlannedEvent>) -> Result<Vec<String>, String> {
         let names = self.held.borrow().names();
-        let mode = self.posted.borrow().last().map(|(m, _)| *m).unwrap_or(Mode::Drive);
+        let mode = self.posted.borrow().last().map(|(m, _)| *m).unwrap_or(Mode::Background);
         self.posted.borrow_mut().extend(ups.into_iter().map(|e| (mode, e)));
         self.held.borrow_mut().clear();
         self.released.borrow_mut().push(names.clone());

@@ -63,7 +63,8 @@ fn brain() -> Option<(Brain, String)> {
 fn the_brain_plans_ctrl_for_the_windows_client() {
     let Some((_b, url)) = brain() else { return };
     let (backends, h) = fakes::backends(None);
-    let cfg = ClientConfig::new(rafi_windows::CLIENT_NAME);
+    let mut cfg = ClientConfig::new(rafi_windows::CLIENT_NAME);
+    cfg.rehearsal = true;
     assert_eq!(cfg.platform.as_deref(), Some("windows"));
     let t = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
     let mut c = Client::new(cfg, t, backends);
@@ -83,5 +84,5 @@ fn the_brain_plans_ctrl_for_the_windows_client() {
     let planned = c.results[0].observed.as_ref().unwrap()["planned"].to_string();
     assert!(planned.contains("key_down control"), "{planned}");
     assert!(!planned.contains("cmd"), "{planned}");
-    assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+    assert!(h.posted.borrow().is_empty(), "a rehearsal posts nothing");
 }

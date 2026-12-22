@@ -1,32 +1,21 @@
-//! Which hosted services the brain sends the screen, text or audio to, read
-//! from its `session.created` (provider, decider, stt), so the client says it
-//! at the start of every run, as the Mac app's disclosure does. A brain can
-//! use a company because its key is in the shell it was started from; this
-//! line is where the user sees that.
+//! Which hosted services the brain sends the screen or text to, read from
+//! its `session.created` (provider, decider), so the client says it at the
+//! start of every run, as the Mac app's disclosure does. A brain can use a
+//! company because its key is in the shell it was started from; this line is
+//! where the user sees that.
 //!
-//! Same rule as the app (`Disclosure.recipient`): offline checks, push to
-//! talk turned off and speech-to-text on this computer send nothing; a
-//! self-hosted server (Ollama, LM Studio, vLLM, Nemotron, OpenAI-compatible)
-//! is named only when its address is not loopback. Unlike the app, a vendor
-//! this list does not know is named by its own id rather than left out.
+//! Same rule as the app (`Disclosure.recipient`): offline checks send
+//! nothing; a self-hosted server (Ollama, LM Studio, vLLM, Nemotron,
+//! OpenAI-compatible) is named only when its address is not loopback. Unlike
+//! the app, a vendor this list does not know is named by its own id rather
+//! than left out.
 
 use std::net::IpAddr;
 
 use crate::protocol::SessionCreated;
 
-/// Specs that send nothing anywhere, including the speech models the brain
-/// runs itself (audio/local_speech.py).
-const OFFLINE: &[&str] = &[
-    "local",
-    "heuristic",
-    "none",
-    "fake",
-    "off",
-    "whisper-local",
-    "parakeet",
-    "canary",
-    "whisper",
-];
+/// Specs that send nothing anywhere.
+const OFFLINE: &[&str] = &["local", "heuristic", "none", "fake", "off"];
 
 fn company(vendor: &str) -> Option<&'static str> {
     Some(match vendor {
@@ -147,28 +136,22 @@ pub fn env_base_url(vendor: &str) -> Option<String> {
 }
 
 /// Who receives what: each hosted service with the brain's jobs that send
-/// to it, in the order planner, safety check, speech-to-text.
+/// to it, in the order planner, safety check.
 fn recipients_with_jobs(
     created: &SessionCreated,
     base_url: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<(String, Vec<&'static str>)> {
     // A job the brain did not report (an older brain) may leave the computer:
-    // it is named as unknown. Speech-to-text the brain keeps here is not a job.
-    let stt = if created.voice_local == Some(true) {
-        Some(None)
-    } else {
-        created.stt.as_deref().map(Some)
-    };
+    // it is named as unknown.
     let jobs = [
-        ("planner", created.provider.as_deref().map(Some)),
-        ("safety check", created.decider.as_deref().map(Some)),
-        ("speech-to-text", stt),
+        ("planner", created.provider.as_deref()),
+        ("safety check", created.decider.as_deref()),
     ];
     let mut to: Vec<(String, Vec<&'static str>)> = Vec::new();
     for (job, spec) in jobs {
         let name = match spec {
             None => "an unknown service".to_string(),
-            Some(spec) => match spec.and_then(|s| recipient(s, base_url)) {
+            Some(spec) => match recipient(spec, base_url) {
                 Some(name) => name,
                 None => continue,
             },
@@ -194,12 +177,11 @@ pub fn recipients(created: &SessionCreated, base_url: &dyn Fn(&str) -> Option<St
 pub fn line(created: &SessionCreated, base_url: &dyn Fn(&str) -> Option<String>) -> String {
     let to = recipients_with_jobs(created, base_url);
     if to.is_empty() {
-        return "hosted services: none, the brain's planner, safety check and speech-to-text stay on this computer"
-            .into();
+        return "hosted services: none, the brain's planner and safety check stay on this computer".into();
     }
     let parts: Vec<String> = to.iter().map(|(n, js)| format!("{n} ({})", js.join(", "))).collect();
     format!(
-        "hosted services the brain sends screen, text or audio to: {}",
+        "hosted services the brain sends screen or text to: {}",
         parts.join("; ")
     )
 }
@@ -212,70 +194,54 @@ mod tests {
         None
     }
 
-    fn created(provider: &str, decider: &str, stt: &str, voice_local: bool) -> SessionCreated {
+    fn created(provider: &str, decider: &str) -> SessionCreated {
         SessionCreated {
             session: "s".into(),
             brain: "rafi/0.2".into(),
             provider: Some(provider.into()),
             decider: Some(decider.into()),
-            stt: Some(stt.into()),
-            voice_local: Some(voice_local),
             owner_proof: None,
         }
     }
 
     #[test]
     fn a_key_in_the_shell_shows_up_as_a_named_company() {
-        let c = created(
-            "anthropic:claude-sonnet-5",
-            "openai:gpt-6-luna",
-            "openai:gpt-4o-mini-transcribe",
-            false,
-        );
+        let c = created("anthropic:claude-sonnet-5", "openai:gpt-6-luna");
         assert_eq!(
             line(&c, &none),
-            "hosted services the brain sends screen, text or audio to: Anthropic (planner); \
-             OpenAI (safety check, speech-to-text)"
+            "hosted services the brain sends screen or text to: Anthropic (planner); OpenAI (safety check)"
         );
     }
 
     #[test]
     fn recipients_are_the_companies_the_line_names() {
-        let c = created(
-            "anthropic:claude-sonnet-5",
-            "openai:gpt-6-luna",
-            "openai:gpt-4o-mini-transcribe",
-            false,
-        );
+        let c = created("anthropic:claude-sonnet-5", "openai:gpt-6-luna");
         assert_eq!(recipients(&c, &none), ["Anthropic", "OpenAI"]);
-        let local = created("ollama:qwen2.5vl:7b", "local", "off", false);
+        let local = created("ollama:qwen2.5vl:7b", "local");
         assert!(recipients(&local, &none).is_empty());
     }
 
     #[test]
     fn an_older_brain_that_does_not_say_is_named_as_unknown() {
-        let mut old = created("ollama:qwen2.5vl:7b", "local", "", false);
-        old.stt = None;
-        old.voice_local = None;
+        let mut old = created("ollama:qwen2.5vl:7b", "local");
+        old.decider = None;
         assert_eq!(
             line(&old, &none),
-            "hosted services the brain sends screen, text or audio to: an unknown service (speech-to-text)"
+            "hosted services the brain sends screen or text to: an unknown service (safety check)"
         );
-        old.voice_local = Some(true);
-        assert!(line(&old, &none).starts_with("hosted services: none"));
     }
 
     #[test]
-    fn offline_jobs_and_local_voice_are_not_named() {
-        let c = created("ollama:qwen2.5vl:7b", "local", "openai:gpt-4o-mini-transcribe", true);
+    fn offline_jobs_are_not_named() {
+        let c = created("ollama:qwen2.5vl:7b", "local");
         assert_eq!(
             line(&c, &none),
-            "hosted services: none, the brain's planner, safety check and speech-to-text stay on this computer"
+            "hosted services: none, the brain's planner and safety check stay on this computer"
         );
-        let off = created("openrouter:google/gemini-3.1-flash-lite", "local", "off", false);
+        let hosted = created("openrouter:google/gemini-3.1-flash-lite", "local");
         assert_eq!(
-            line(&off, &none),
-            "hosted services the brain sends screen, text or audio to: OpenRouter (Google model) (planner)"
+            line(&hosted, &none),
+            "hosted services the brain sends screen or text to: OpenRouter (Google model) (planner)"
         );
     }
 
@@ -292,10 +258,7 @@ mod tests {
         );
         assert_eq!(recipient("jev", &none).as_deref(), Some("TypeSafe"));
         assert_eq!(recipient("groq:whisper-large-v3", &none).as_deref(), Some("Groq"));
-        assert_eq!(recipient("whisper-local", &none), None);
-        for local in ["parakeet:v3", "canary:180m-flash", "whisper:small", "off"] {
-            assert_eq!(recipient(local, &none), None, "{local}");
-        }
+        assert_eq!(recipient("off", &none), None);
         assert_eq!(recipient("someco:model", &none).as_deref(), Some("someco"));
     }
 

@@ -25,8 +25,8 @@ import Testing
     #expect(state.model == BrainLaunch.provider(named: "Local").defaultModel)
     #expect(applied == 1)
 
-    state.chooseModel("Demo")
-    #expect(state.provider == "Demo")
+    state.chooseModel("Gemini")
+    #expect(state.provider == "Gemini")
     #expect(applied == 2)
 
     state.chooseModel("Anthropic")
@@ -44,7 +44,7 @@ import Testing
     #expect(state.session == nil && !state.brain.running)
 
     state.chooseModel("Local")
-    state.chooseModel("Demo")
+    state.chooseModel("Gemini")
 
     // Had it connected, the disclosure would have been asked for.
     #expect(state.session == nil)
@@ -98,7 +98,26 @@ import Testing
     #expect(AppState.store.string(forKey: "model") != marker)
 }
 
-@Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
-    #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
-    #expect(!OnboardingView.demoLine.contains("Nothing leaves"))
+/// Private mode is gone: who shared one app only is asked again before the
+/// whole screen goes anywhere; everyone else keeps the consent they gave.
+@MainActor
+@Test func anInstallLeftOnPrivateModeIsAskedAgain() throws {
+    let suite = "ai.rafi.app.private-mode-tests"
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    for (mode, asked) in [("app", true), ("screen", false)] {
+        store.removePersistentDomain(forName: suite)
+        store.set("OpenAI", forKey: "provider")
+        store.set(true, forKey: "onboarded")
+        store.set(["OpenAI", "Google"], forKey: "disclosureRecipients")
+        store.set(mode, forKey: "captureMode")
+        store.set("Safari", forKey: "privateApp")
+        let state = AppState(store: store)
+        #expect((state.consent.accepted == nil) == asked, "\(mode)")
+        #expect(state.disclosureAccepted == !asked, "\(mode)")
+        #expect(store.object(forKey: "captureMode") == nil && store.object(forKey: "privateApp") == nil)
+        // Only the first launch after the update asks: the answer sticks.
+        state.consent.accept(["OpenAI", "Google"])
+        #expect(AppState(store: store).disclosureAccepted, "\(mode)")
+    }
 }

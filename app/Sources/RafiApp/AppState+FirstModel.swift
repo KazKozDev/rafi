@@ -7,7 +7,7 @@ import SwiftUI
 /// provider that works on this Mac (`ModelChoice.firstWorking`, picks from
 /// model_picks.json): a saved key whose best model passed every safety check
 /// (cheapest first), the ChatGPT plan, another saved key, a pulled Ollama
-/// vision model, else the Demo model. An existing install keeps its model.
+/// vision model, else the default provider, which asks for its key. An existing install keeps its model.
 /// The app's default and the brain's are the same spec
 /// (`ModelChoice.defaultSpec`). The disclosure always names the company of
 /// the provider picked here before anything is sent: `connect()` waits for
@@ -22,7 +22,8 @@ extension AppState {
         guard providerPickedForMe else { done(); return }
         let fromKeys = ModelChoice.firstWorking(keySaved: keyIsSaved, chatgpt: .unchecked, ollamaModels: [])
         applyFirstModel(fromKeys)
-        guard ModelChoice.mayImprove(provider: provider) else { done(); return }
+        guard ModelChoice.needsRealModel(provider: provider, keySaved: keyIsSaved)
+            || ModelChoice.mayImprove(provider: provider) else { done(); return }
         // Both checks call back on the main queue; the pick runs after the second.
         var remaining = 2
         var pulled: [String] = []
@@ -107,7 +108,7 @@ struct ModelPicksNote: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(lines, id: \.self) { Text($0) }
             }
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
         }
     }

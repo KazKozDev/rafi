@@ -5,9 +5,9 @@ import SwiftUI
 /// Sizes shared by the renderer and the click test, so a click lands on what
 /// is drawn.
 enum DrawMetrics {
-    static let labelFont = NSFont.systemFont(ofSize: 12.5)
+    static let labelFont = NSFont.systemFont(ofSize: 13)
     static let textFont = NSFont.systemFont(ofSize: 15)
-    static let cardFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+    static let cardFont = NSFont.systemFont(ofSize: 13, weight: .regular)
     static let badge: CGFloat = 26
     static let close: CGFloat = 18
     static let cardWidth: CGFloat = 260

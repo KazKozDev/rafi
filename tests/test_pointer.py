@@ -412,7 +412,7 @@ def test_background_point_goes_through_session_brain_and_wire_sink(monkeypatch):
         await ws.send(json.dumps(dict(type=kind, data=data)))
 
     async def run():
-        hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        hub = Hub(Config(provider="fake", decider="fake"))
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
                 await send(

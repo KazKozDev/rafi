@@ -88,7 +88,7 @@ import Testing
 
     // MARK: - Private mode: only the shared app opens, whatever name is used
 
-    private func executor(target: String, dir: URL, mode: InputMode = .dryRun) -> (Executor, () -> [OpenTarget]) {
+    private func executor(target: String, dir: URL, mode: InputMode = .background) -> (Executor, () -> [OpenTarget]) {
         let ex = Executor(mode: mode, targetApp: target, poster: RecordingPoster())
         ex.resolveOpen = { ApplicationNames.installed($0, directories: [dir.path]) }
         var opened: [OpenTarget] = []
@@ -145,13 +145,13 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let shared = try writeApp(in: dir, file: "SharedApp", id: "example.sharedapp", localized: "Partagé")
         let other = try writeApp(in: dir, file: "Other", id: "example.other", localized: "Autre")
-        for mode in [InputMode.dryRun, .background, .drive] {
+        for mode in [InputMode.background] {
             for target in ["SharedApp", "example.sharedapp"] {
                 let (ex, opened) = executor(target: target, dir: dir, mode: mode)
                 #expect(ex.open("Partagé").ok)
                 #expect(ex.open("Autre").error == "off_target_app")
                 #expect(ex.targetApp == target)
-                #expect(opened().map(path) == (mode == .dryRun ? [] : [real(shared)]))
+                #expect(opened().map(path) == [real(shared)])
             }
             let ex = Executor(mode: mode, poster: RecordingPoster())
             ex.resolveOpen = { ApplicationNames.installed($0, directories: [dir.path]) }
@@ -160,7 +160,7 @@ import Testing
             ex.runningPID = { _ in nil }
             #expect(ex.open("Autre").ok)
             #expect(ex.targetApp == nil)
-            #expect(opened.map(path) == (mode == .dryRun ? [] : [real(other)]))
+            #expect(opened.map(path) == [real(other)])
         }
     }
 
@@ -177,7 +177,7 @@ import Testing
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RAFI_CHECK_RUNNING_BROWSERS"] == "1"))
     func resolveRunningBrowsersWithoutPostingInput() throws {
-        let ex = Executor(mode: .dryRun)
+        let ex = Executor(mode: .background)
         for (name, id) in [("Safari", "com.apple.Safari"), ("Сафари", "com.apple.Safari"),
                            ("Brave", "com.brave.Browser.nightly"), ("Брейв", "com.brave.Browser.nightly")] {
             let app = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)

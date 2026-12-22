@@ -154,8 +154,10 @@ public enum KeychainStore {
 
     public static func has(account: String) -> Bool {
         if useSystemKeychain {
+            // The legacy-service fallback is the real app's key migration; a
+            // test service must stay isolated from the user's old keys.
             return systemHas(service: service, account: account)
-                || systemHas(service: legacyService, account: account)
+                || (service == "ai.rafi.app" && systemHas(service: legacyService, account: account))
         }
         return !(allLocalKeys()[account] ?? "").isEmpty
     }

@@ -7,7 +7,7 @@
 //! Element lines (press #N, type #N, focus #N) do not come here: they go
 //! through UI Automation patterns ([`crate::uia`]), which is the preferred
 //! path. Posted messages do not change the keyboard state, so shortcuts with
-//! modifiers (ctrl+s) are refused here: they need drive mode.
+//! modifiers (ctrl+s) are refused here: a background app would not see the modifier.
 
 use rafi_client_core::lines::Button;
 use rafi_client_core::plan::PlannedEvent;
@@ -108,7 +108,9 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
             }
             PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => {
                 if MODIFIER_NAMES.contains(&key.to_ascii_lowercase().as_str()) {
-                    return Err("bad_command: shortcuts with modifiers need drive mode on Windows".into());
+                    return Err(
+                        "bad_command: shortcuts with modifiers cannot be sent to a background app on Windows".into(),
+                    );
                 }
                 let vk = match keys::virtual_key(key)? {
                     Vk::Code(vk) => vk,
@@ -227,7 +229,7 @@ mod tests {
             PlannedEvent::KeyDown { key: "control".into() },
             PlannedEvent::KeyDown { key: "s".into() },
         ];
-        assert!(messages(&ev).unwrap_err().contains("drive mode"));
+        assert!(messages(&ev).unwrap_err().contains("shortcuts with modifiers"));
     }
 
     #[test]

@@ -55,7 +55,7 @@ def test_session_create_reads_the_platform(monkeypatch):
     async def create(**extra):
         s = Session(Config(provider="fake", decider="fake"))
         try:
-            await s.create({"mode": "dry-run", "modes": ["dry-run"], **extra})
+            await s.create({"mode": "background", "modes": ["background"], "target_app": "FixtureApp", **extra})
             return s.platform, s.brain().cfg.platform, WireGate(s, None)
         finally:
             s.tasks.close()
@@ -124,10 +124,10 @@ def test_a_windows_session_plans_ctrl_end_to_end(monkeypatch):
     as_brain_host(monkeypatch, "windows")
 
     async def run():
-        hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+        hub = Hub(Config(provider="fake", decider="fake"))
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
-                await send(ws, "session.create", mode="dry-run", modes=["dry-run"], platform="windows")
+                await send(ws, "session.create", mode="background", modes=["background"], target_app="FixtureApp", platform="windows")
                 await until(ws, "session.created", brain="rafi/0.2")
                 await ws.send(frame())
                 await send(ws, "media.frame.meta", seq=17, display=1)

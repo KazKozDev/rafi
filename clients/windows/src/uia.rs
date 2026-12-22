@@ -285,7 +285,10 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
             AxAction::Insert(_) => false,
         };
         if wants_focus {
-            return Err("background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode".into());
+            return Err(
+                "background_focus: focusing would steal the foreground in Background mode; use coordinates instead"
+                    .into(),
+            );
         }
     }
     let p = e.patterns;

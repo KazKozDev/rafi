@@ -52,6 +52,7 @@ class OpenAIRealtimeBackend:
     prefers_crops = True
     keep_images = 2
     vendor = "openai"
+    response_per_result = True  # every tool result starts a response of its own
     function_call_event = "response.output_item.done"
 
     def __init__(
@@ -182,13 +183,18 @@ class OpenAIRealtimeBackend:
         )
         await self._send({"type": "response.create"})
 
-    async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
+    async def send_screen(self, frame: Frame) -> None:
+        """The screen after an action. Frames stream by themselves here."""
+
+    async def send_tool_result(self, call_id: str, name: str, result: dict, frame: Frame | None = None) -> None:
         await self._send(
             {
                 "type": "conversation.item.create",
                 "item": {"type": "function_call_output", "call_id": call_id, "output": json.dumps(result)},
             }
         )
+        if frame is not None:
+            await self.send_screen(frame)
         await self._send({"type": "response.create"})
 
     async def events(self) -> AsyncIterator[LiveEvent]:
@@ -196,7 +202,8 @@ class OpenAIRealtimeBackend:
             try:
                 ev = json.loads(await self._ws.recv())
             except ConnectionClosed as exc:
-                yield LiveEvent("error", text=f"closed ({exc.code})")
+                why = exc.rcvd.reason if exc.rcvd is not None else ""
+                yield LiveEvent("error", text=f"closed ({exc.code}) {why}".strip()[:200])
                 yield LiveEvent("closed")
                 return
             kind = ev.get("type", "")
@@ -233,7 +240,7 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("turn_complete")
             elif kind == "error":
                 err = ev.get("error") or {}
-                yield LiveEvent("error", text=str(err.get("code") or err.get("message") or "error"))
+                yield LiveEvent("error", text=": ".join(str(err[k]) for k in ("code", "message") if err.get(k)) or "error")
 
     async def close(self) -> None:
         cm, self._cm, self._ws = self._cm, None, None

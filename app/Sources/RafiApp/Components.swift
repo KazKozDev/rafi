@@ -14,62 +14,8 @@ struct Keycap: View {
             .foregroundStyle(P.ink2)
             .padding(.horizontal, 6)
             .frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5).fill(P.surface))
+            .background(RoundedRectangle(cornerRadius: 5).fill(P.fill))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(lit ? P.canopy : P.hairlineStrong, lineWidth: lit ? 1.5 : 0.5))
-    }
-}
-
-/// Dry-run | Background | Drive | Guide, styled like the mock (white selected segment on a sunken track).
-struct ModeSegments: View {
-    @Binding var mode: InputMode
-    var driveAllowed: Bool
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(InputMode.allCases, id: \.self) { m in
-                let disabled = m == .drive && !driveAllowed
-                Button { if !disabled { mode = m } } label: {
-                    Text(m.title)
-                        .font(T.label)
-                        .foregroundStyle(disabled ? P.ink3 : mode == m ? Color.black : P.ink)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                        .background {
-                            if mode == m {
-                                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(.white)
-                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(disabled)
-                .help(disabled ? "Turn on Allow Drive mode in Settings first" : m.note)
-                .accessibilityLabel(m.title)
-                .accessibilityAddTraits(mode == m ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 9).fill(P.surfaceSunken))
-        .animation(Theme.Motion.snappy, value: mode)
-    }
-}
-
-extension InputMode {
-    var title: String {
-        switch self {
-        case .dryRun: return "Dry-run"
-        case .background: return "Background"
-        case .drive: return "Drive"
-        case .guide: return "Guide"
-        }
-    }
-    var note: String {
-        switch self {
-        case .dryRun: return "Shows what it would do. Nothing is clicked."
-        case .background: return "Acts in your apps while you keep working. Your pointer stays put."
-        case .drive: return "Uses your real mouse and keyboard. Move to take over."
-        case .guide: return "Explains, points and draws. You do the clicking; it never acts."
-        }
     }
 }
 
@@ -101,43 +47,161 @@ struct StepGlyph: View {
     }
 }
 
-struct SectionHeader: View {
-    let text: String
-    var trailing: AnyView? = nil
-    var body: some View {
-        HStack {
-            Text(text).font(T.caption).foregroundStyle(P.ink3)
-            Spacer()
-            trailing
-        }
-    }
+/// Buttons: one height, regular text, a quiet fill and no border, so a row
+/// stays a row. The one main action of a page is white.
+enum ButtonLook {
+    static let height: CGFloat = 26
+    static let padding: CGFloat = 10
 }
 
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.headline).foregroundStyle(.black)
-            .padding(.horizontal, 17).frame(minHeight: 36)
-            .background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
+        configuration.label.font(T.body).foregroundStyle(P.surface)
+            .padding(.horizontal, ButtonLook.padding + 2).frame(minHeight: ButtonLook.height)
+            .background(P.ink, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
+            .contentShape(Rectangle())
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
     }
 }
 
 struct SecondaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.headline).foregroundStyle(P.ink)
-            .padding(.horizontal, 16).frame(minHeight: 36)
-            .background(P.surfaceSunken, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairlineStrong))
+        configuration.label.font(T.body).foregroundStyle(P.ink)
+            .padding(.horizontal, ButtonLook.padding).frame(minHeight: ButtonLook.height)
+            .background(hovered && enabled ? P.fillStrong : P.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
+            .contentShape(Rectangle())
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .onHover { hovered = $0 }
     }
 }
 
+/// Text only: Back, Skip, "Check again". `strong` for a link in a page's text.
 struct LinkButton: ButtonStyle {
-    var color: Color = P.ink2
+    var strong = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.callout).foregroundStyle(color).opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label.font(T.body).foregroundStyle(strong || hovered ? P.ink : P.ink2)
+            .frame(minHeight: ButtonLook.height)
+            .contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .onHover { hovered = $0 }
+    }
+}
+
+/// An icon alone: add or remove a key, the command bar's icons.
+struct GlyphButton: ButtonStyle {
+    var active = false
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(T.body)
+            .foregroundStyle(active ? P.surface : hovered ? P.ink : P.ink2)
+            .frame(width: ButtonLook.height, height: ButtonLook.height)
+            .background(active ? P.ink : hovered ? P.fill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .onHover { hovered = $0 }
+    }
+}
+
+// MARK: - Page
+
+/// The page every tab and step follows: a title, then sections, each a
+/// `headline` over one card of rows.
+enum PageLook {
+    static let margin: CGFloat = 24
+    static let rowPadding: CGFloat = 12
+    static let rowHeight: CGFloat = 40
+    static let sectionGap: CGFloat = 22
+}
+
+/// A section: its name, then its rows in one card.
+struct PageSection<Rows: View>: View {
+    var title: String?
+    @ViewBuilder var rows: Rows
+    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.rows = rows()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title).font(T.headline).foregroundStyle(P.ink).accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 0) { rows }.pageCard()
+        }
+    }
+}
+
+/// A line of a section: what it is, a note under it, and its control on the
+/// right. Each row draws the line above itself; the card hides the first.
+struct PageRow<Control: View>: View {
+    let title: String
+    var icon: String?
+    var note: String?
+    @ViewBuilder var control: Control
+    init(_ title: String, icon: String? = nil, note: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.icon = icon
+        self.note = note
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let icon {
+                Image(systemName: icon).font(T.body).foregroundStyle(P.ink2).frame(width: 20).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(T.body).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            control.font(T.body)
+        }
+        .pageRow()
+    }
+}
+
+extension View {
+    /// Row metrics and the line above it, for rows with their own layout.
+    func pageRow() -> some View {
+        padding(.horizontal, PageLook.rowPadding).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: PageLook.rowHeight, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(P.hairline).frame(height: 1).padding(.leading, PageLook.rowPadding)
+            }
+    }
+
+    /// A choice in a row: the standard macOS pop-up button. The row carries its name.
+    func rowPicker() -> some View {
+        labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).controlSize(.regular).fixedSize()
+    }
+
+    func pageCard() -> some View {
+        padding(.top, -1)
+            .background(P.card)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
+    }
+}
+
+/// The drawn part of every switch.
+struct SwitchKnob: View {
+    let isOn: Bool
+    var body: some View {
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule().fill(isOn ? P.canopy : P.ink.opacity(0.14)).frame(width: 32, height: 19)
+            Circle().fill(isOn ? P.surface : P.ink).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
+                .frame(width: 17, height: 17).padding(1)
+        }
+        .animation(Theme.Motion.snappy, value: isOn)
     }
 }
 
@@ -146,14 +210,10 @@ struct LinkButton: ButtonStyle {
 struct CanopySwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
-            configuration.label
+            configuration.label.foregroundStyle(P.ink)
             Spacer()
             Button { configuration.isOn.toggle() } label: {
-                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? P.canopy : P.ink.opacity(0.12)).frame(width: 32, height: 19)
-                    Circle().fill(configuration.isOn ? P.surface : P.ink).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 17, height: 17).padding(1)
-                }
-                .animation(Theme.Motion.snappy, value: configuration.isOn)
+                SwitchKnob(isOn: configuration.isOn)
             }
             .buttonStyle(.plain)
         }
@@ -162,12 +222,6 @@ struct CanopySwitch: ToggleStyle {
                 .toggleStyle(.switch)
         }
     }
-}
-
-struct FormHeader: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.headline).foregroundStyle(P.ink) }
 }
 
 func formatDuration(_ s: Double) -> String {

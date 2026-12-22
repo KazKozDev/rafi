@@ -551,12 +551,9 @@ class Stub:
     [
         ("Notes", "background", False, True),  # Background with a target: keys go to its pid
         ("Notes", "background", True, True),
-        ("Notes", "drive", True, True),  # Private Drive: keys go to the target's pid
-        ("Notes", "drive", False, False),  # Drive with Screen capture: a click can bring another app forward
         (None, "background", False, False),  # no target: keys go to the app last pointed at
-        (None, "drive", False, False),
     ],
-    ids=["background", "background-private", "private-drive", "drive-screen", "no-target", "drive-no-target"],
+    ids=["background", "background-private", "no-target"],
 )
 def test_clicks_keep_the_app_only_where_keys_go_to_the_targets_process(target, mode, private, keeps):
     s = Stub(target_app=target, mode=mode, private_capture=private)

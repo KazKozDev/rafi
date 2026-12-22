@@ -5,7 +5,6 @@ public enum EventType {
     // client -> brain
     public static let sessionCreate = "session.create"
     public static let inputTextAppend = "input.text.append"
-    public static let inputAudioEnd = "input.audio.end"
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
     public static let taskActivate = "task.activate"
@@ -16,6 +15,8 @@ public enum EventType {
     public static let mediaFrameMeta = "media.frame.meta"
     public static let liveStart = "live.start"
     public static let liveStop = "live.stop"
+    /// Is what was heard with Live closed meant for Rafi?
+    public static let liveTopic = "live.topic"
     public static let axResult = "ax.result"
     public static let axElements = "ax.elements"
     /// The user's local memory as short planner context ("" = none).
@@ -28,6 +29,7 @@ public enum EventType {
     // brain -> client
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
+    public static let liveTopicAnswer = "live.topic.answer"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
     public static let sessionCreated = "session.created"
@@ -96,12 +98,8 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
 }
 
 public enum InputMode: String, Codable, CaseIterable, Sendable {
-    case dryRun = "dry-run"
+    /// The one mode: Rafi acts. The app uses the real mouse and keyboard.
     case background
-    case drive
-    /// Explain, point and draw; never act. The executor refuses every acting
-    /// command in this mode (Command.isGuideSafe) and posts no OS event.
-    case guide
 }
 
 public struct SessionCreate: Codable, Equatable, Sendable {
@@ -118,19 +116,22 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
+    /// The client only records commands (SessionConfig.rehearsal).
+    public var rehearsal: Bool?
 
     public init(client: String = Rafi.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true,
-                capabilities: [String]? = Rafi.capabilities) {
+                capabilities: [String]? = Rafi.capabilities, rehearsal: Bool = false) {
         self.client = client
         self.displays = displays
-        self.modes = mode == .dryRun ? ["dry-run"] : ["dry-run", mode.rawValue]
+        self.modes = [mode.rawValue]
         self.mode = mode.rawValue
         self.input_backend = inputBackend
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
         self.capabilities = capabilities
+        self.rehearsal = rehearsal ? true : nil
     }
 }
 
@@ -139,26 +140,11 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// Live backends available in the app. The scripted fake remains CLI-only.
 public enum LiveProviders {
     public static let qwenOmni = "qwen:qwen3.8-omni-flash-realtime"
-    /// The native full-duplex model: mic audio streams straight to it (no
-    /// local STT layer). The brain falls back to the half-duplex Gemini
-    /// Live models when it cannot connect; the OpenAI-compatible
-    /// STT-pipeline backends remain explicit preset choices.
-    public static let appDefault = "gemini-duplex:gemini-live-duplex-1"
-    public static let compatVendors: Set<String> = [
-        "compat-live", "dashscope-live", "alibaba-live", "deepseek-live",
-        "deepinfra-live", "fireworks-live", "baseten-live", "openrouter-live",
-        "openai-compat-live", "ollama-live",
-    ]
-    public static let appVendors: Set<String> = Set([
+    /// Mic audio streams straight to it.
+    public static let appDefault = qwenOmni
+    public static let appVendors: Set<String> = [
         "gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai",
-    ]).union(compatVendors)
-
-    /// True when the Live backend transcribes via local/configured STT rather than
-    /// streaming raw microphone PCM to a cloud audio model.
-    public static func usesLocalSTT(_ spec: String?) -> Bool {
-        guard let s = spec, let vendor = s.split(separator: ":").first.map({ $0.lowercased() }) else { return false }
-        return compatVendors.contains(vendor)
-    }
+    ]
 
     /// `spec` when the app may use it, else the default. The Omni model has
     /// one canonical Live spec: the chat name (`qwen3.8-omni-flash`) and the
@@ -179,67 +165,6 @@ public enum LiveProviders {
     }
 }
 
-/// A speech model the brain can run on this Mac (src/rafi/audio/local_speech.py).
-public struct LocalSpeechModel: Equatable, Sendable, Identifiable {
-    public let id: String  // the brain's --stt spec
-    public let name: String
-    public let size: String
-    public let note: String
-
-    public static let all: [LocalSpeechModel] = [
-        .init(id: "parakeet:v3", name: "Parakeet v3", size: "670 MB",
-              note: "Fast and accurate · 25 European languages."),
-        .init(id: "canary:180m-flash", name: "Canary 180M Flash", size: "580 MB",
-              note: "Fastest · English, French, German and Spanish."),
-        .init(id: "whisper:small", name: "Whisper Small", size: "250 MB",
-              note: "Smallest · 99 languages · Best for full sentences."),
-        .init(id: "whisper:turbo", name: "Whisper Turbo", size: "1.1 GB",
-              note: "99 languages · Up to 4 GB RAM · Slow on Intel."),
-    ]
-
-    /// The saved choice, or nil (cloud) when it names no model here.
-    public static func named(_ id: String?) -> LocalSpeechModel? { all.first { $0.id == id } }
-
-    /// `speech-model status` lines: "<spec> ready" or "<spec> missing".
-    public static func status(line: String) -> (id: String, state: SpeechModelState)? {
-        let parts = line.split(separator: " ").map(String.init)
-        guard parts.count == 2, named(parts[0]) != nil, let s = SpeechModelState(line: parts[1]) else { return nil }
-        return (parts[0], s)
-    }
-}
-
-/// One line of `rafi speech-model install` output.
-public enum SpeechModelState: Equatable, Sendable {
-    case checking, unavailable, missing, ready
-    case downloading(Double)
-    case failed(String)
-
-    public init?(line: String) {
-        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
-        switch parts.first {
-        case "unavailable": self = .unavailable
-        case "missing": self = .missing
-        case "ready": self = .ready
-        case "progress":
-            guard parts.count == 2, let p = Double(parts[1]) else { return nil }
-            self = .downloading(min(1, max(0, p)))
-        case "error": self = .failed(parts.count == 2 ? parts[1] : "The speech model could not be installed.")
-        default: return nil
-        }
-    }
-
-    /// Why `rafi speech-model remove` failed, or nil when it removed the
-    /// model (exit status 0). The tool prints `error <reason>` and exits 1
-    /// when files stay behind; without such a line the reason is a general one.
-    public static func removalError(succeeded: Bool, output: [String]) -> String? {
-        if succeeded { return nil }
-        for line in output.reversed() where line.hasPrefix("error ") {
-            if case .failed(let why)? = SpeechModelState(line: line), !why.isEmpty { return why }
-        }
-        return "The speech model could not be removed."
-    }
-}
-
 public struct LiveStart: Codable, Equatable, Sendable {
     public var provider: String?
     /// Play the live model's voice. Spoken replies are opt-in: the brain sends
@@ -247,11 +172,13 @@ public struct LiveStart: Codable, Equatable, Sendable {
     public var speak: Bool?
     public var qwenAudio: Bool?
     public var earlyNavigation: Bool?
-    public var instructions: String?
-    public init(provider: String? = nil, speak: Bool? = nil, instructions: String? = nil, earlyNavigation: Bool? = nil, qwenAudio: Bool? = nil) {
+    /// Close Live by itself once the request is done.
+    public var autoClose: Bool?
+    public init(provider: String? = nil, speak: Bool? = nil, earlyNavigation: Bool? = nil, qwenAudio: Bool? = nil,
+                autoClose: Bool? = nil) {
+        self.autoClose = autoClose
         self.qwenAudio = qwenAudio
         self.earlyNavigation = earlyNavigation
-        self.instructions = instructions
         self.provider = provider
         self.speak = speak
     }
@@ -262,12 +189,45 @@ public struct LiveState: Codable, Equatable, Sendable {
     public var provider: String?
     public var fps: Double?
     public var error: String?
+    /// "idle": the request is done and Live closed by itself.
+    public var reason: String?
+    public init(on: Bool, provider: String? = nil, fps: Double? = nil, error: String? = nil, reason: String? = nil) {
+        self.on = on
+        self.provider = provider
+        self.fps = fps
+        self.error = error
+        self.reason = reason
+    }
+}
+
+/// `text` was recognised on this Mac while Live is closed: is it for Rafi?
+public struct LiveTopic: Codable, Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public init(id: String, text: String) {
+        self.id = id
+        self.text = text
+    }
+}
+
+public struct LiveTopicAnswer: Codable, Equatable, Sendable {
+    public var id: String
+    public var on_topic: Bool
+    public init(id: String, onTopic: Bool) {
+        self.id = id
+        self.on_topic = onTopic
+    }
 }
 
 public struct LiveTranscript: Codable, Equatable, Sendable {
     public var role: String  // user | agent
     public var text: String
     public var final: Bool?
+    public init(role: String, text: String, final: Bool? = nil) {
+        self.role = role
+        self.text = text
+        self.final = final
+    }
 }
 
 public struct LiveActivity: Codable, Equatable, Sendable {
@@ -402,20 +362,19 @@ public struct InputNack: Codable, Equatable, Sendable {
     }
 }
 
-/// A typed request. `replay: true` (History's "Replay in Dry-run") starts it
+/// A typed request. `replay: true` (History's Replay) starts it
 /// as a model task (origin "model"): a replayed title may be model text, so
 /// it never becomes a remembered task or preference. Absent = typed by the user.
 public struct InputTextAppend: Codable, Equatable, Sendable {
     public var text: String
     public var replay: Bool?
     public var routine_only: Bool? = nil
-    /// The app's on-device transcript of a push to talk the brain could not
-    /// transcribe: handled as speech (docs/PROTOCOL.md).
-    public var spoken: Bool? = nil
-    public init(text: String, replay: Bool? = nil, spoken: Bool? = nil) {
+    /// Hand it to the Live model, opening Live with these options.
+    public var live: LiveStart?
+    public init(text: String, replay: Bool? = nil, live: LiveStart? = nil) {
+        self.live = live
         self.text = text
         self.replay = replay
-        self.spoken = spoken
     }
 }
 
@@ -517,10 +476,6 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var brain: String?
     public var provider: String?
     public var decider: String?
-    /// The brain's speech-to-text spec. Absent from older brains.
-    public var stt: String? = nil
-    /// The brain's speech-to-text runs on this Mac (whisper-local). Absent from older brains.
-    public var voice_local: Bool?
     /// The brain's half of the owner proof (BrainLaunch.ownerProof), only
     /// to the app that started it. Absent from any other brain.
     public var owner_proof: String? = nil
@@ -726,14 +681,10 @@ public struct ClockReport: Codable, Equatable, Sendable {
 public struct ErrorEvent: Codable, Equatable, Sendable {
     public var code: String
     public var message: String
-    /// Push to talk only: the brain could not transcribe the recording, so the
-    /// app may transcribe its own copy on device (docs/PROTOCOL.md).
-    public var speech_fallback: Bool?
 
-    public init(code: String, message: String, speech_fallback: Bool? = nil) {
+    public init(code: String, message: String) {
         self.code = code
         self.message = message
-        self.speech_fallback = speech_fallback
     }
 }
 

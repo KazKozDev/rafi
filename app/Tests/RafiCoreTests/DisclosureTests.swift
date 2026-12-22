@@ -14,16 +14,13 @@ import Testing
     @Test func voiceThatStaysOnTheMacIsNotListedAsSent() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true)
             == "Rafi sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac.")
-        // Live is refused while voice stays local, so its company is not a recipient.
+        // Local voice is gone: Live is the only voice path, so its company is
+        // a recipient either way; voiceLocal only changes the wording below.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:gemini-4-live", openAIKey: true, voiceLocal: true)
-            == ["Anthropic", "OpenAI"])
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:gemini-4-live", openAIKey: true)
             == ["Anthropic", "Google", "OpenAI"])
-        #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], voiceLocal: true)
+        #expect(Disclosure.indicator(recipients: ["OpenAI"], voiceLocal: true)
             == "Sending your screen and app text to OpenAI; your voice stays on this Mac")
-        #expect(Disclosure.indicator(capture: .app, targetApp: "Safari", recipients: ["OpenAI"], active: false, voiceLocal: true)
-            == "Private: Safari only, shared with OpenAI when you ask; your voice stays on this Mac")
-        #expect(!Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], voiceLocal: true).contains("voice and"))
+        #expect(!Disclosure.indicator(recipients: ["OpenAI"], voiceLocal: true).contains("voice and"))
     }
 
     @Test func localVoiceWorksWithConsentAndNamedCompanies() {
@@ -35,19 +32,17 @@ import Testing
             == ["OpenAI"])
         #expect(Disclosure.recipients(provider: "Local", liveProvider: "gemini-live:x", openAIKey: false,
                                       localBaseURL: "http://gpu-box.lan:11434/v1", voiceLocal: true)
-            == ["the Ollama server at gpu-box.lan"])
-        // Consent: what was accepted with local voice covers the same set; once the
-        // brain no longer reports local voice and Live is on, its company is new and asked for.
+            == ["the Ollama server at gpu-box.lan", "Google"])
+        // Consent: the set is the same with or without the old local-voice flag.
         var consent = Disclosure.Consent()
         let local = Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:x", openAIKey: false, voiceLocal: true)
         consent.accept(local)
-        #expect(consent.covers(local))
         let cloud = Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:x", openAIKey: false)
-        #expect(!consent.covers(cloud) && consent.unaccepted(cloud) == ["Google"])
+        #expect(consent.covers(local) && consent.covers(cloud) && consent.unaccepted(cloud).isEmpty)
         // The setup-level first run passes it through.
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
                                     openAIKey: false, voiceLocal: true)
-            == "Rafi sends your screen and the text of the app you are using to Anthropic, while it is running. Your voice stays on this Mac.")
+            == "Rafi sends your screen and the text of the app you are using to Anthropic and Google, while it is running. Your voice stays on this Mac.")
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true, openAIKey: false)
             .contains("to Anthropic and Google"))
     }
@@ -60,7 +55,7 @@ import Testing
         // The setup-level overload passes both through.
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
                                     openAIKey: false, voiceLocal: true, memoryOn: true)
-            == "Rafi sends your screen and the text of the app you are using to Anthropic, while it is running. Your voice stays on this Mac. "
+            == "Rafi sends your screen and the text of the app you are using to Anthropic and Google, while it is running. Your voice stays on this Mac. "
             + Disclosure.memorySent)
     }
 
@@ -113,8 +108,7 @@ import Testing
         let text = Disclosure.firstRun(provider: ChatGPTPlan.providerName, model: nil, liveProvider: "gemini-live:gemini-4-live",
                                        liveOn: false, openAIKey: false)
         #expect(text == "Rafi sends your screen, your voice and the text of the app you are using to OpenAI, while it is running.")
-        #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil,
-                                        recipients: Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil,
+        #expect(Disclosure.menuBarTitle(recipients: Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil,
                                                                           openAIKey: false)) == "Screen → OpenAI")
     }
 
@@ -239,26 +233,19 @@ import Testing
 
     /// Idle: frames stay with the brain on this Mac until you ask.
     @Test func idleIndicatorSaysSharedWhenYouAsk() {
-        #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil, recipients: ["OpenAI"], active: false)
+        #expect(Disclosure.menuBarTitle(recipients: ["OpenAI"], active: false)
             == "Shared with OpenAI when you ask")
-        #expect(Disclosure.menuBarTitle(capture: .app, targetApp: "Safari", recipients: ["OpenAI", "Google"], active: false)
-            == "Shared with OpenAI and Google when you ask")
-        #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], active: false)
+        #expect(Disclosure.indicator(recipients: ["OpenAI"], active: false)
             .hasPrefix("Shared with OpenAI when you ask"))
-        #expect(!Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], active: false).contains("Sending"))
-        #expect(Disclosure.menuBarTitle(capture: .app, targetApp: nil, recipients: ["OpenAI"]) == "Private: no app picked")
-        #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil, recipients: []) == "Stays on this Mac")
+        #expect(!Disclosure.indicator(recipients: ["OpenAI"], active: false).contains("Sending"))
+        #expect(Disclosure.menuBarTitle(recipients: []) == "Stays on this Mac")
     }
 
     @Test func indicatorSaysWhatAndToWhom() {
-        #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"])
+        #expect(Disclosure.indicator(recipients: ["OpenAI"])
             == "Sending your screen, voice and app text to OpenAI")
-        #expect(Disclosure.indicator(capture: .app, targetApp: "Safari", recipients: ["OpenAI", "Google"])
-            == "Private: sending only Safari to OpenAI and Google")
-        #expect(Disclosure.indicator(capture: .app, targetApp: nil, recipients: ["OpenAI"]).contains("pick an app"))
-        #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: []) == "Your screen, voice and app text stay on this Mac")
-        #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil, recipients: ["OpenAI", "Google"]) == "Screen → OpenAI, Google")
-        #expect(Disclosure.menuBarTitle(capture: .app, targetApp: "Safari", recipients: ["OpenAI"]) == "Safari → OpenAI")
+        #expect(Disclosure.indicator(recipients: []) == "Your screen, voice and app text stay on this Mac")
+        #expect(Disclosure.menuBarTitle(recipients: ["OpenAI", "Google"]) == "Screen → OpenAI, Google")
     }
 
     @Test func sessionCreateCarriesCaptureAndConfirmations() throws {
@@ -283,7 +270,7 @@ import Testing
                                   brainSpecs: specs, baseURL: baseURL)
         }
         #expect(r(["ollama:qwen2.5vl:7b", "local", "off"]).isEmpty)
-        #expect(r(["ollama:qwen2.5vl:7b", "heuristic", "whisper-local", "parakeet:v3"]).isEmpty)
+        #expect(r(["ollama:qwen2.5vl:7b", "heuristic"]).isEmpty)
         #expect(r(["ollama:qwen2.5vl:7b", "openai:gpt-6-luna", "openai:gpt-4o-mini-transcribe"]) == ["OpenAI"])
         #expect(r(["anthropic:claude-sonnet-5", "openai:gpt-6-luna"]) == ["Anthropic", "OpenAI"])
         #expect(r(["structured:openrouter:google/gemini-2.5-flash"]) == ["OpenRouter (Google model)"])
@@ -291,7 +278,6 @@ import Testing
         #expect(r(["jev"]) == ["TypeSafe"])
         #expect(r(["groq:whisper-large-v3"]) == ["Groq"])
         #expect(r(["someco:model"]) == ["someco"])  // unknown here: named by its id, never left out
-        #expect(r([Disclosure.unknownSpeechSpec]) == ["an unknown speech-to-text service"])
         #expect(r(["nemotron"]).isEmpty)  // its default address is this Mac
         #expect(r(["nemotron"], baseURL: { _ in "http://127.0.0.1:8000/v1" }).isEmpty)
         #expect(r(["nemotron"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["the Nemotron server at gpu-box.lan"])

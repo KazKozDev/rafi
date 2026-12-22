@@ -92,7 +92,7 @@ public struct BuddySheetView: View {
                         .frame(height: 120)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(s.0 == .error ? "Error" : s.1).font(Theme.Typography.headline).foregroundStyle(Theme.Palette.ink)
-                            Text(s.2).font(Theme.Typography.callout).foregroundStyle(Theme.Palette.ink2)
+                            Text(s.2).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink2)
                         }
                         .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .topLeading)
                         .padding(10)

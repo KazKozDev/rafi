@@ -23,7 +23,6 @@ extension AppState {
             provider = ChatGPTPlan.providerName
             model = BrainLaunch.provider(named: provider).defaultModel
         } else {
-            // Never back to the Demo model: the user already chose a real one.
             let before = defaults.string(forKey: "providerBeforeChatGPT")
             provider = ModelChoice.providerAfterChatGPTOff(previous: before)
             model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
@@ -33,7 +32,7 @@ extension AppState {
     }
 
     /// What the popover offers while the selected model cannot do real work
-    /// (the Demo model, or a provider with no key): the ChatGPT plan when the
+    /// (a provider with no key): the ChatGPT plan when the
     /// Codex CLI is signed in, else a provider whose key is saved, else Settings.
     var modelOffer: ModelChoice.Offer? {
         ModelChoice.offer(provider: provider, chatgpt: chatgptSignIn, keySaved: keyIsSaved)
@@ -56,14 +55,22 @@ extension AppState {
         return true
     }
 
-    /// A key was saved for `account`. On the Demo model this selects that
-    /// key's provider, so Demo never silently stays on; then the brain restarts.
+    /// A key was saved for `account`. When the app's own pick has no key,
+    /// this selects the saved key's provider; then the brain restarts.
     func keySaved(account: String) {
         AppState.keyPresence.clear()
-        if let name = ModelChoice.providerAfterSavingKey(current: provider, account: account) {
+        if let name = ModelChoice.providerAfterSavingKey(current: provider, account: account, pickedForMe: providerPickedForMe,
+                                                               keySaved: keyIsSaved) {
             provider = name
             model = ModelChoice.preselectedModel(provider: name)
         }
+        brainSettingsChanged()
+    }
+
+    /// A saved key was removed: forget the cached presence like a save does,
+    /// without the provider switch a save may make.
+    func keyRemoved(account: String) {
+        AppState.keyPresence.clear()
         brainSettingsChanged()
     }
 
@@ -292,11 +299,11 @@ struct ChatGPTPlanRow: View {
             }
             .disabled(!state.useChatGPTPlan && !state.chatgptSignIn.usable)
             .accessibilityHint(ChatGPTPlan.explainer)
-            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.ink2)
+            Text(ChatGPTPlan.explainer).font(T.body).foregroundStyle(P.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
-                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(.system(size: 11))
+                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(T.caption)
                 Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
             }
@@ -318,7 +325,7 @@ struct ChatGPTSignInControls: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Finish signing in on the page Codex opened in your browser.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Finish signing in on the page Codex opened in your browser.").font(T.body).foregroundStyle(P.ink2)
                     Button("Cancel") { state.cancelChatGPTSignIn?() }.buttonStyle(LinkButton())
                 }
                 if let page {
@@ -329,7 +336,7 @@ struct ChatGPTSignInControls: View {
             }
         case .failed(let why):
             HStack(spacing: 8) {
-                Text(why).font(T.callout).foregroundStyle(P.cutaway).fixedSize(horizontal: false, vertical: true)
+                Text(why).font(T.body).foregroundStyle(P.cutaway).fixedSize(horizontal: false, vertical: true)
                 if state.chatgptSignIn != .missing {
                     Button("Try again") { state.signInToChatGPT() }.buttonStyle(LinkButton())
                 }

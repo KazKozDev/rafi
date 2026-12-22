@@ -29,6 +29,11 @@ public enum Theme {
         public static let hairlineStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.16, da: 0.16)
         public static let surface = dynamic(0xFFFFFF, 0x101011)
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x1D1D20)
+        public static let sidebar = dynamic(0xF2F3F5, 0x0E0E0F)
+        /// A page's card, and a quiet fill under a button or the chosen tab.
+        public static let card = dynamic(0xF6F7F9, 0x161618)
+        public static let fill = dynamic(0x15171C, 0xFFFFFF, la: 0.06, da: 0.08)
+        public static let fillStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.11, da: 0.14)
         public static let materialTint = dynamic(0xFFFFFF, 0x101011, la: 0.72, da: 0.96)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
     }
@@ -50,23 +55,23 @@ public enum Theme {
             startPoint: .top, endPoint: .bottom)
     }
 
+    /// The app's whole type scale. Every page uses these and nothing else:
+    /// `title` once per page, `headline` for a section or a task name, `body`
+    /// for rows, buttons and text, `caption` for notes, `prompt` for the
+    /// command bar.
     public enum Typography {
-        public static let command = Font.system(size: 17)
-        public static let display = Font.system(size: 26)
-        public static let title = Font.system(size: 20)
-        public static let headline = Font.system(size: 14)
-        public static let body = Font.system(size: 14, weight: .medium)
-        public static let bubble = Font.system(size: 15)
-        public static let label = Font.system(size: 13)
-        public static let callout = Font.system(size: 13)
-        public static let caption = Font.system(size: 12, weight: .medium)
+        public static let title = Font.system(size: 15, weight: .semibold)
+        public static let prompt = Font.system(size: 15)
+        public static let headline = Font.system(size: 13, weight: .semibold)
+        public static let body = Font.system(size: 13)
+        public static let caption = Font.system(size: 12)
         public static let mono = Font.system(size: 12, design: .monospaced)
-        public static let monoStrong = Font.system(size: 12, design: .monospaced)
+        public static let monoStrong = Font.system(size: 12, weight: .semibold, design: .monospaced)
     }
 
     public enum Radius {
         public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
-        public static let field: CGFloat = 8, button: CGFloat = 10, segment: CGFloat = 7, keycap: CGFloat = 8
+        public static let field: CGFloat = 8, button: CGFloat = 6, segment: CGFloat = 7, keycap: CGFloat = 8
     }
 
     public enum Space {

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rafi_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use rafi_client_core::backend::{Accessibility, AxAction, Capture};
 use rafi_client_core::plan::PlannedEvent;
 use rafi_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
 use rafi_client_core::protocol::Mode;
@@ -180,7 +180,7 @@ fn xvfb_end_to_end() {
         PlannedEvent::KeyDown { key: "escape".into() },
         PlannedEvent::KeyUp { key: "escape".into() },
     ];
-    xtest.post(&esc, Mode::Drive, None).unwrap();
+    xtest.inject(&esc).unwrap();
     let mut seen = Vec::new();
     wait_for("the raw Escape", || {
         seen.extend(monitor.drain());
@@ -210,7 +210,7 @@ fn xvfb_end_to_end() {
             .read_line(&mut line)
             .unwrap();
         let port = line.trim().strip_prefix("PORT ").unwrap().to_string();
-        let real = rafi_linux::real_backends(Mode::DryRun, Some("rafi-fixture")).unwrap_or_else(|err| {
+        let real = rafi_linux::real_backends(Some("rafi-fixture")).unwrap_or_else(|err| {
             let x11 = X11::connect().unwrap().candidates(&ProcProbe);
             let atspi = DbusSource::connect().map(|mut d| d.app_names()).unwrap_or_default();
             panic!("{err}\nX11 candidates: {x11:?}\nAT-SPI apps: {atspi:?}")
@@ -219,14 +219,15 @@ fn xvfb_end_to_end() {
         let args = Args {
             brain: format!("ws://127.0.0.1:{port}/v1/session"),
             text: Some("show me a dry run".into()),
-            mode: Mode::DryRun,
+            mode: Mode::Background,
+            rehearsal: true,
             private: Some("rafi-fixture".into()),
             fake: false,
             seconds: 20,
             yes: false,
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
-        let monitor = rafi_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
+        let monitor = rafi_linux::require_monitor(args.rehearsal, real.monitor).unwrap();
         let hooks = RunHooks {
             target: real.target.unwrap_or(FAKE_TARGET),
             user_events: rafi_linux::user_monitor(monitor),

@@ -3,8 +3,7 @@
 The Rafi lead's conditions for the port:
 - it answers in the same shape as the other deciders (Answer rows, and the
   gate's Verdict);
-- bad, malformed or empty output fails closed: the gate asks, the speech
-  check skips the utterance;
+- bad, malformed or empty output fails closed: the gate asks;
 - no real provider call in tests (every request goes to a MockTransport);
 - no key is sent, and no key, URL or reply body reaches a message or log.
 """
@@ -20,7 +19,6 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from rafi.audio.voice import VoicePipeline
 from rafi.commands import parse_line
 from rafi.decide.base import Answer, MalformedDecision, Question
 from rafi.decide.jev import JevDecider
@@ -150,14 +148,6 @@ def test_gate_asks_on_bad_output(reply):
         v = asyncio.run(SafetyGate(NemotronDecider(), platform="macos").check(cmd, None, task))
     assert v.action == "confirm" and v.risk is None
     assert v.backend.startswith(f"nemotron:{MODEL} (malformed reply)")
-
-
-@pytest.mark.parametrize("reply", list(MALFORMED.values())[:8], ids=list(MALFORMED)[:8])
-def test_speech_check_skips_the_utterance_on_bad_output(reply):
-    loop = VoicePipeline(stt=None, decider=NemotronDecider())
-    with server(reply):
-        probability, _ = asyncio.run(loop._addressed("open safari"))
-    assert probability is None
 
 
 def test_an_unreachable_server_is_a_failed_decider_like_any_other():

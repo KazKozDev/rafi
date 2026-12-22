@@ -58,7 +58,7 @@ async def run(mode, observed, monkeypatch):
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *a, **k: planner)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # never used: the stub plans
     hub = Hub(
-        Config(provider="openai:gpt-6-luna", decider="local", stt="fake:search", app_response_timeout_s=0.3),
+        Config(provider="openai:gpt-6-luna", decider="local", app_response_timeout_s=0.3),
         owner_token=APP_OWNER_TOKEN,
     )
     seq = 0
@@ -76,8 +76,7 @@ async def run(mode, observed, monkeypatch):
                 ws,
                 "session.create",
                 mode=mode,
-                modes=["dry-run", "background", "drive"],
-                drive_consent=True,
+                modes=["background"],
                 **owner_fields(),
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[0, 0])],
             )
@@ -120,7 +119,6 @@ def test_background_open_says_the_app_stays_behind_and_keys_go_to_it(monkeypatch
 @pytest.mark.parametrize(
     "mode, observed",
     [
-        ("drive", {"via": "workspace", "open": "app", "opened_app": "Safari"}),  # Drive brings it forward
         ("background", {"via": "workspace", "open": "folder"}),  # a folder names no app for keys
         ("background", {"via": "workspace", "open": "url"}),
         ("background", {"via": "workspace"}),  # an older client that does not say what it opened

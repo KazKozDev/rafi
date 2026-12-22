@@ -1,7 +1,7 @@
 //! One client session with the brain: send frames and element tables, run the
 //! brain's commands through the mode gate, answer confirmations and queries.
 //!
-//! Defaults are the safe ones: dry-run mode (plan, post nothing), full-screen
+//! Defaults are the safe ones: background mode (pointer untouched), full-screen
 //! capture unless the user picks Private mode, confirmations denied by a
 //! client without UI, Esc twice stops everything.
 
@@ -27,8 +27,12 @@ pub struct ClientConfig {
     pub client_name: String,
     pub mode: Mode,
     pub scope: CaptureScope,
-    pub drive_consent: bool,
     pub confirm: ConfirmPolicy,
+    /// Opt-in takeover: user input stops the agent (the macOS client's
+    /// interrupt-on-input setting). Off in background mode by default.
+    pub interrupt_on_input: bool,
+    /// Plan and acknowledge commands, post nothing (`session.create.rehearsal`).
+    pub rehearsal: bool,
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
@@ -42,10 +46,11 @@ impl ClientConfig {
     pub fn new(client_name: &str) -> Self {
         ClientConfig {
             client_name: client_name.to_string(),
-            mode: Mode::DryRun,
+            mode: Mode::Background,
             scope: CaptureScope::FullScreen { display: 1 },
-            drive_consent: false,
             confirm: ConfirmPolicy::Deny,
+            interrupt_on_input: false,
+            rehearsal: false,
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
         }
@@ -153,6 +158,11 @@ pub struct Client<T: Transport> {
     refusals: Vec<InputRefusal>,
 }
 
+/// The observation of a command that was only planned.
+fn rehearsed(planned: Vec<String>) -> Value {
+    json!({ "via": "dry-run", "planned": planned })
+}
+
 impl<T: Transport> Client<T> {
     pub fn new(cfg: ClientConfig, t: T, b: Backends) -> Self {
         let guard = FrameGuard::new(&cfg.scope);
@@ -203,10 +213,7 @@ impl<T: Transport> Client<T> {
 
     /// Send `session.create` and wait for `session.created`.
     pub fn start(&mut self, timeout: Duration) -> Result<SessionCreated, String> {
-        let mut modes = vec![Mode::DryRun];
-        if self.cfg.mode != Mode::DryRun {
-            modes.push(self.cfg.mode);
-        }
+        let modes = vec![Mode::Background];
         let target_app = match &self.cfg.scope {
             CaptureScope::Private { name, .. } => Some(name.clone()),
             CaptureScope::FullScreen { .. } => None,
@@ -228,14 +235,10 @@ impl<T: Transport> Client<T> {
             displays,
             modes,
             mode: self.cfg.mode,
-            input_backend: if self.cfg.mode.posts_nothing() {
-                "dry-run".into()
-            } else {
-                self.b.input.name().into()
-            },
+            input_backend: self.b.input.name().into(),
+            rehearsal: self.cfg.rehearsal.then_some(true),
             target_app,
             capabilities,
-            drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
             platform: self.cfg.platform.clone(),
             owner_nonce: None,
             owner_proof: None,
@@ -529,13 +532,13 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "noop" }));
         }
         let target = self.binding();
-        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        safety::check_mode(self.cfg.mode, c.mode, target.is_some() || self.cfg.rehearsal)?;
         if line.is_element() {
             return self.run_element(c, &line);
         }
         if matches!(&line, Line::Release { key } if key == "all") {
-            if self.cfg.mode == Mode::DryRun {
-                return Ok(json!({ "via": "dry-run", "planned": ["release all"] }));
+            if self.cfg.rehearsal {
+                return Ok(rehearsed(vec!["release all".into()]));
             }
             // The brain's own `release all` ends a drag where the pointer is.
             let released = self.release(false);
@@ -555,9 +558,8 @@ impl<T: Transport> Client<T> {
             .map(|(_, m)| *m)
             .ok_or("no_frame_mapping")?;
         let events = plan::plan(&line, &mapping)?;
-        if self.cfg.mode == Mode::DryRun {
-            let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
-            return Ok(json!({ "via": "dry-run", "planned": planned }));
+        if self.cfg.rehearsal {
+            return Ok(rehearsed(events.iter().map(ToString::to_string).collect()));
         }
         match self.b.input.post(&events, self.cfg.mode, target) {
             Ok(via) => Ok(json!({ "via": via })),
@@ -583,7 +585,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    /// Let go of every key and button the agent holds (drive mode), as a stop
+    /// Let go of every key and button the agent holds, as a stop
     /// does: a held mouse button goes back to where it went down first.
     /// Returns the names released; a failure is logged, never fatal.
     pub fn release_input(&mut self) -> Vec<String> {
@@ -591,9 +593,6 @@ impl<T: Transport> Client<T> {
     }
 
     fn release(&mut self, back: bool) -> Vec<String> {
-        if self.cfg.mode.posts_nothing() {
-            return Vec::new();
-        }
         let res = if back {
             self.b.input.let_go()
         } else {
@@ -633,8 +632,8 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
+    /// that app (`Notepad` is `notepad.exe`). The clients have no launcher
+    /// yet, so acting says so instead of acknowledging it.
     fn open(&self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
@@ -642,15 +641,15 @@ impl<T: Transport> Client<T> {
         {
             return Err("off_target_app".into());
         }
-        if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+        if self.cfg.rehearsal {
+            return Ok(rehearsed(vec!["open".into()]));
         }
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
 
     /// `quit "name"`: no input events. A session with a target app quits only
-    /// that app, like `open`. Dry-run plans it; acting says the client cannot
-    /// quit apps yet, as `open` does for launching them.
+    /// that app, like `open`. Acting says the client cannot quit apps yet,
+    /// as `open` does for launching them.
     fn quit(&self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
@@ -658,8 +657,8 @@ impl<T: Transport> Client<T> {
         {
             return Err("off_target_app".into());
         }
-        if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["quit"] }));
+        if self.cfg.rehearsal {
+            return Ok(rehearsed(vec!["quit".into()]));
         }
         Err("bad_command: this client cannot quit apps yet".into())
     }
@@ -710,20 +709,17 @@ impl<T: Transport> Client<T> {
         }
         // Background mode must not steal foreground focus (#747): a Focus
         // action (or Press on a text field, which focuses) is refused
-        // recoverably so the planner can use coordinates or ask for Drive.
-        // Dry-run above already planned it without posting anything.
-        if self.cfg.mode == Mode::Background
-            && (matches!(action, AxAction::Focus)
-                || (matches!(action, AxAction::Press)
-                    && matches!(current.role.as_str(), "field" | "combobox" | "document")))
+        // recoverably so the planner can use coordinates instead.
+        if matches!(action, AxAction::Focus)
+            || (matches!(action, AxAction::Press) && matches!(current.role.as_str(), "field" | "combobox" | "document"))
         {
             return Err(
-                "background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode"
+                "background_focus: focusing would steal the foreground in Background mode; use coordinates instead"
                     .into(),
             );
         }
         let read_back = json!({ "role": current.role, "title": current.title, "label": current.label });
-        if self.cfg.mode == Mode::DryRun {
+        if self.cfg.rehearsal {
             let verb = match action {
                 AxAction::Press => "press",
                 AxAction::Focus => "focus",
@@ -739,11 +735,11 @@ impl<T: Transport> Client<T> {
     /// session for good; other user input NACKs what is in flight.
     ///
     /// Takeover follows the macOS client: it applies while commands are in
-    /// flight or the agent holds a key or button, and not in background or
-    /// guide mode (the user keeps working elsewhere there). Esc twice applies
-    /// in every mode. Both let go of whatever the agent holds.
+    /// flight or the agent holds a key or button, and not in background mode
+    /// (the user keeps working elsewhere there). Esc twice always applies.
+    /// Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
-        let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
+        let interrupts = self.cfg.interrupt_on_input;
         let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
@@ -787,7 +783,6 @@ impl<T: Transport> Client<T> {
             held,
             frontmost_app: privacy::frontmost_for_wire(frontmost, &self.cfg.scope),
             pointer,
-            drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
         };
         self.send(ev::CLIENT_STATE, &state)
     }

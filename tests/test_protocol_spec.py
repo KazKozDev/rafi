@@ -4,7 +4,7 @@ the Python brain and the Swift client. No sockets, no models, no OS input.
 - the schema is valid and every example validates;
 - the brain receives exactly the client-to-brain events and emits exactly the
   brain-to-client events, with keyword fields the spec knows;
-- every text frame a fake dry-run session emits validates;
+- every text frame a fake session emits validates;
 - Protocol.swift declares the same events, and its Codable fields agree with
   the spec (names, JSON types, and what may be missing or null).
 """
@@ -119,7 +119,7 @@ def test_media_header_and_modes_match_the_brain():
     assert media["header_struct"] == HEADER.format
     assert media["header_bytes"] == HEADER.size
     assert set(SPEC["x-modes"]) == MODES
-    assert SPEC["x-default-mode"] == "dry-run"
+    assert SPEC["x-default-mode"] == "background"
 
 
 # ------------------------------------------------------------------ Python brain (static)
@@ -247,7 +247,7 @@ def confirmed_combo(session) -> str:
 
 
 @pytest.mark.parametrize("brain_os", ["darwin", "win32"])
-def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
+def test_every_frame_of_a_fake_session_validates(brain_os, monkeypatch):
     # Both key-name rules run on every host: the Windows one as a brain on
     # Windows sees it (key names and the gate follow the brain's OS when the
     # client names no platform).
@@ -262,11 +262,12 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
 
     async def run():
         ws = FakeWS()
-        s = Session(Config(provider="fake:demo", decider="fake", stt="fake:search"), ws)
+        s = Session(Config(provider="fake:demo", decider="fake"), ws)
         sent: list = []
         create = DEFS["SessionCreate"]["examples"][0]
         assert not errors(envelope("session.create", create))
         await s.create(create)
+        s.target_app = "FixtureApp"  # scripted planners act only into a declared target
         s.media(HEADER.pack(1, 0.5, 17) + jpeg())
         await client_says(
             s, "media.frame.meta", sent, seq=17, width=128, height=96, display=1, scale=2.0, changed_rect=[]
@@ -276,7 +277,7 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
         await drive(s, ws, sent, lambda ev: ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped"))
         # A gated action in background mode for a target-bound client: confirm.request, then denial.
         # (Deleting asks; holding keys no longer does.)
-        s.mode, s.modes, s.target_app = "background", {"dry-run", "background"}, "FixtureApp"
+        s.mode, s.modes, s.target_app = "background", {"background"}, "FixtureApp"
         used.append(confirmed_combo(s))
         work = asyncio.create_task(s.call("act", lines=[used[-1]]))
         await drive(s, ws, sent, lambda ev: ev["type"] == "confirm.request")

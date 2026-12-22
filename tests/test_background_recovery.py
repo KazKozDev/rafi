@@ -5,7 +5,7 @@ planner's habit of opening Spotlight first (`press cmd+space`) came back from
 the client as `no_target_app`, and the task stopped on step 1. Now the app
 client's prompt says `open "Name"` instead of Spotlight, Background mode is
 explained every turn, and a client refusal that posted nothing goes back to
-the planner as feedback (twice in a row at most). Drive mode, safety denials
+the planner as feedback (twice in a row at most). Safety denials
 and unknown errors still stop the task. System shortcuts such as cmd+space are
 now refused in the brain before they reach the client (test_issue86_background_done),
 so these tests use another line the client refuses.
@@ -92,7 +92,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     as_brain_host(monkeypatch, "windows")
     seen = []
     planner(monkeypatch, [["click 10 10"], ['done "typed"']], seen)
-    refusal = "background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode"
+    refusal = "background_focus: focusing would steal the foreground in Background mode; use coordinates instead"
 
     async def run():
         async with client("background", platform="windows") as (ws, s):
@@ -110,7 +110,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     asyncio.run(run())
     feedback = seen[1][1]
     assert "click 10 10 did not run (background_focus)" in feedback
-    assert RECOVERY_HINTS["background_focus"] in feedback and "Drive mode" in feedback
+    assert RECOVERY_HINTS["background_focus"] in feedback and "bring that app to the front" in feedback
 
 
 @pytest.mark.parametrize(
@@ -170,8 +170,6 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
 @pytest.mark.parametrize(
     "mode, error",
     [
-        ("drive", "no_target_app"),  # the real pointer and keyboard: fail closed
-        ("drive", "background_focus: focusing would steal the foreground"),  # never recovered in Drive
         ("background", "target_changed"),  # held input was released: not something to retry blindly
         ("background", "something new"),
     ],
@@ -195,7 +193,7 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
 
 def test_recoverable_table_and_prompts():
     assert recoverable("no_target_app", "background") == RECOVERY_HINTS["no_target_app"]
-    assert recoverable("off_target_app", "background") and recoverable("open_not_found", "dry-run")
+    assert recoverable("off_target_app", "background") and recoverable("open_not_found", "background")
     assert recoverable("element_disabled: Save", "background") == RECOVERY_HINTS["element_disabled"]
     assert (
         recoverable("background_focus: focusing would steal the foreground", "background")
@@ -374,13 +372,13 @@ def test_copy_grammar():
     assert "copy X Y W H" not in system_prompt(platform="macos")
 
 
-def test_drive_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
+def test_open_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     seen = []
     planner(monkeypatch, [['open "Δ42"', 'done "OK"']], seen)
 
     async def run():
-        async with client("drive", platform="macos", drive_consent=True) as (ws, s):
+        async with client("background", platform="macos") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
             await send(ws, "input.text.append", text="Δ42")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
@@ -399,11 +397,10 @@ def test_drive_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("mode", ["background", "drive"])
-def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(monkeypatch, mode):
+def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(monkeypatch):
     """A localized name only changes which app `open` targets. What the client
     reports back never touches the --exclude-app bundle list, the app Private
-    mode shares, or what is captured; Background drops the name entirely."""
+    mode shares, or what is captured."""
     from rafi.server.dispatch import WireSink
 
     as_brain_host(monkeypatch, "macos")
@@ -419,16 +416,13 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     monkeypatch.setattr(WireSink, "execute", recording)
 
     async def run():
-        create = dict(platform="macos", target_app="FixtureApp", capture="app")
-        if mode == "drive":
-            create["drive_consent"] = True
-        async with client(mode, **create) as (ws, s):
+        async with client("background", platform="macos", target_app="FixtureApp", capture="app") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
             s.cfg.exclude_bundle_ids = ["com.example.hidden"]
             await send(ws, "input.text.append", text="Partagé")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
-            assert cmd["line"] == 'open "Partagé"' and cmd["mode"] == mode
-            # The client says "Other" came forward: Drive checks the reported name.
+            assert cmd["line"] == 'open "Partagé"' and cmd["mode"] == "background"
+            # The client says "Other" came forward: the reported name is recorded.
             await send(ws, "client.state", frontmost_app="Other")
             await send(
                 ws,
@@ -445,4 +439,4 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     asyncio.run(run())
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
-    assert opened[0].opened_app == ("Other" if mode == "drive" else None)
+    assert opened[0].opened_app == "Other"

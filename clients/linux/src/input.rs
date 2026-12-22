@@ -2,9 +2,8 @@
 //!
 //! Background mode never touches the pointer or the keyboard: on Linux it
 //! acts only through AT-SPI on the bound target's elements (`press #N`,
-//! `type #N`, `focus #N`), so coordinate input is refused there. Drive mode
-//! posts system input through XTest (X11) or the RemoteDesktop portal
-//! (Wayland); both use the operations below.
+//! `type #N`, `focus #N`), so coordinate input is refused there. The
+//! operations below serve the XTest input the monitor's test sends.
 
 use rafi_client_core::backend::Input;
 use rafi_client_core::lines::Button;
@@ -78,9 +77,9 @@ pub fn ops(events: &[PlannedEvent]) -> Result<Vec<Op>, String> {
     Ok(out)
 }
 
-pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys need drive mode";
+pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys cannot be sent to an app in the background";
 
-/// Background and dry-run input: posts nothing. Drive mode gets a real backend.
+/// Background input: posts no coordinates or keys.
 pub struct ElementsOnly;
 
 impl Input for ElementsOnly {
@@ -95,8 +94,6 @@ impl Input for ElementsOnly {
     ) -> Result<&'static str, String> {
         match mode {
             Mode::Background => Err(BACKGROUND_REFUSAL.into()),
-            Mode::Drive => Err("bad_command: drive mode was not set up for this session".into()),
-            Mode::DryRun | Mode::Guide => Err("bad_command: this mode posts nothing".into()),
         }
     }
 }
@@ -190,6 +187,5 @@ mod tests {
         let mut i = ElementsOnly;
         let r = i.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
         assert_eq!(r, Err(BACKGROUND_REFUSAL.into()));
-        assert!(i.post(&[], Mode::Guide, None).is_err());
     }
 }

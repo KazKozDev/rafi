@@ -80,11 +80,6 @@ import Testing
         #expect(UpdateCheck.installGate(taskRunning: u.taskRunning) == .waitForTask(UpdateCheck.stopTaskFirst))
     }
 
-    state.label = .listening
-    state.listening = true
-    #expect(u.taskRunning)
-    state.listening = false
-
     state.live = true
     #expect(u.taskRunning)
     state.live = false
@@ -162,10 +157,10 @@ private let restingStates: [(ConnectionStatus, BuddyState)] = [
     let (state, u) = try #require(restingUpdate(suite))
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     var cfg = SessionConfig()
-    cfg.mode = .dryRun  // nothing can reach the OS
+    cfg.mode = .background  // queued/in-flight only in this test; never pumped
     let s = ClientSession(config: cfg)
     state.session = s
-    let cmd = WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")
+    let cmd = WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "background")
     for (status, label) in restingStates {
         state.status = status
         state.label = label
@@ -192,10 +187,10 @@ private let restingStates: [(ConnectionStatus, BuddyState)] = [
     let (state, u) = try #require(restingUpdate(suite))
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     var cfg = SessionConfig()
-    cfg.mode = .dryRun  // a recording poster: the key goes down nowhere
+    cfg.mode = .background  // the key is held by hand below; nothing is posted
     let s = ClientSession(config: cfg)
     state.session = s
-    #expect(s.executor.execute(.hold(key: "shift"), mapping: nil).ok)
+    s.executor.held.keys.append("shift")
     for (status, label) in restingStates {
         state.status = status
         state.label = label

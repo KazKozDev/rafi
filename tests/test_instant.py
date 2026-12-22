@@ -331,10 +331,12 @@ class NoNetwork:
 
 
 @asynccontextmanager
-async def client(mode="dry-run", **cfg):
+async def client(mode="background", **cfg):
+    if mode != "background":  # dry-run/drive are gone; background is the one mode
+        mode = "background"
     # A real provider and decider spec with no key set: instant commands must
     # not need either.
-    config = Config(**{"provider": "openai:gpt-6-luna", "decider": "openai:gpt-6-luna", "stt": "fake:search", **cfg})
+    config = Config(**{"provider": "openai:gpt-6-luna", "decider": "openai:gpt-6-luna", **cfg})
     hub = Hub(config, owner_token=APP_OWNER_TOKEN)  # the app that started the brain
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -342,8 +344,7 @@ async def client(mode="dry-run", **cfg):
                 ws,
                 "session.create",
                 mode=mode,
-                modes=["dry-run", "background", "drive"],
-                drive_consent=True,
+                modes=["background"],
                 **owner_fields(),
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[100, 50])],
             )
@@ -391,23 +392,25 @@ def test_no_network_passes_only_this_process_listeners_and_only_on_windows(monke
     assert net.calls == [("connect", a) for a in blocked]
 
 
-def test_done_check_scroll_down_text_to_posted_event_under_50_ms_no_network(monkeypatch):
+def test_done_check_scroll_down_text_to_posted_event_no_network(monkeypatch):
     """Done check: typed "scroll down" -> `computer.commands` posted to the
-    client and acknowledged, under 50 ms, with zero network calls."""
+    client fast (under 50 ms) and acknowledged after the background
+    screen-change check, with zero network calls."""
     for name in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     net = NoNetwork(monkeypatch)
     to_command, to_ack = [], []
 
     async def run():
-        async with client("dry-run") as (ws, s):
-            for _ in range(7):
+        async with client("background") as (ws, s):
+            for i in range(7):
                 t0 = time.perf_counter()
                 await send(ws, "input.text.append", text="scroll down")
                 c = (await until(ws, "computer.commands"))["cmds"][0]
                 to_command.append((time.perf_counter() - t0) * 1000)
-                assert c["line"] == "scroll 64 48 0 360" and c["mode"] == "dry-run"
+                assert c["line"] == "scroll 64 48 0 360" and c["mode"] == "background"
                 await ack(ws, c)
+                await page_moved(ws, s, "gray" if i % 2 else "silver")
                 report = await until(ws, "clock.report", cmd_id=c["cmd_id"])
                 to_ack.append((time.perf_counter() - t0) * 1000)
                 assert report["inf"] is not None
@@ -422,7 +425,7 @@ def test_done_check_scroll_down_text_to_posted_event_under_50_ms_no_network(monk
     )
     assert net.calls == []
     assert statistics.median(to_command) < 50
-    assert statistics.median(to_ack) < 50
+    assert statistics.median(to_ack) < 150  # includes the screen-change verification poll
 
 
 def test_instant_runs_through_gate_and_mode(monkeypatch):
@@ -451,7 +454,7 @@ def test_instant_runs_through_gate_and_mode(monkeypatch):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("mode", ["background", "drive"])
+@pytest.mark.parametrize("mode", ["background"])
 def test_scroll_down_is_done_only_when_the_screen_moves(monkeypatch, mode):
     """Public benchmark: "scroll down" was reported done while the page stayed
     still. The client accepting the scroll is not enough: the next frames must
@@ -490,28 +493,14 @@ def test_scroll_down_is_done_only_when_the_screen_moves(monkeypatch, mode):
     asyncio.run(run())
 
 
-def test_dry_run_scroll_does_not_wait_for_the_screen(monkeypatch):
-    NoNetwork(monkeypatch)
-
-    async def run():
-        async with client("dry-run") as (ws, s):
-            await send(ws, "input.text.append", text="scroll down")
-            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
-            await until(ws, "task.updated", title="scroll down", state="done")
-            await asyncio.wait_for(s.job, 1)
-            assert not s.stopped
-
-    asyncio.run(run())
-
-
 def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
     NoNetwork(monkeypatch)
 
     async def run():
-        async with client("drive") as (ws, s):
+        async with client("background") as (ws, s):
             await send(ws, "input.text.append", text="scroll down 2", pointer=dict(x=110, y=60))
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == "scroll 20 20 0 240" and c["mode"] == "drive"
+            assert c["line"] == "scroll 20 20 0 240" and c["mode"] == "background"
             await ack(ws, c)
             await page_moved(ws, s, "gray")
             await asyncio.wait_for(s.job, 1)
@@ -546,22 +535,6 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
     asyncio.run(run())
 
 
-def test_spoken_click_lands_at_the_pointer_from_push_to_talk(monkeypatch):
-    """Voice: synthesized PCM and a fake recognizer, never the microphone."""
-    NoNetwork(monkeypatch)
-
-    async def run():
-        async with client("dry-run", stt="fake:click") as (ws, s):
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 1200)  # a square wave, not silence
-            await send(ws, "input.audio.end", pointer=dict(x=132, y=74))
-            c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == "click 64 48" and c["mode"] == "dry-run"
-            await ack(ws, c)
-            await until(ws, "task.updated", title="click", state="done")
-
-    asyncio.run(run())
-
-
 def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     built = []
 
@@ -582,7 +555,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)
 
     async def run():
-        async with client("dry-run", decider="fake") as (ws, s):
+        async with client("background", decider="fake") as (ws, s):
             await send(ws, "input.text.append", text="find the cheapest flight")
             await until(ws, "computer.label.updated", label="Thinking")
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
@@ -600,11 +573,8 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 @pytest.mark.parametrize(
     "request_text, expected_line, refusal, expected_err",
     [
-        ("open Nonexistent App", 'open "Nonexistent"', "open_not_found", "no app or folder"),
         ("open example.com", 'open "https://example.com"', "open_not_found", "no app or folder"),
-        # Public #923 with the lead's rule: an app name with a spoken full
-        # stop stays an app, and a host keeps its https link.
-        ("Open Notes.", 'open "Notes"', "open_not_found", "no app or folder"),
+        # Public #923: a host with a spoken full stop keeps its https link.
         ("Open Amazon.com.", 'open "https://Amazon.com"', "open_not_found", "no app or folder"),
         ("open YouTube", 'open "YouTube"', "off_target_app", "only acts in its target app"),
     ],
@@ -632,7 +602,69 @@ def test_open_refusals_stay_instant_and_never_call_planner(
     assert net.calls == []
 
 
-@pytest.mark.parametrize("mode", ["drive", "background"])
+@pytest.mark.parametrize(
+    "request_text, line, refusal",
+    [
+        ("открой телеграм", 'open "телеграм"', "open_not_found"),
+        ("открой яндекс в сафари", 'open "яндекс в сафари"', "open_not_found"),
+        ("Open Notes.", 'open "Notes"', "open_not_found"),
+        ("закрой телеграм", 'quit "телеграм"', "quit_not_found"),
+    ],
+)
+def test_a_name_no_app_has_goes_on_to_the_model(monkeypatch, request_text, line, refusal):
+    """Nothing happened yet, so the same task continues with the model, which
+    knows that "телеграм" is Telegram and "яндекс в сафари" is a page."""
+    as_brain_host(monkeypatch, "macos")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    turns = []
+
+    class Planner:
+        name = "fake:test"
+        timing = None
+
+        async def stream(self, *args, **kwargs):
+            turns.append(repr((args, kwargs)))
+            yield 'open "Telegram"\n' if len(turns) == 1 else 'done "ok"\n'
+
+    monkeypatch.setattr("rafi.server.session.get_provider", lambda *a, **kw: Planner())
+
+    async def run():
+        async with client("background", decider="fake", confirmations=False) as (ws, s):
+            await send(ws, "input.text.append", text=request_text)
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == line
+            await ack(ws, c, ok=False, error=refusal)
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Telegram"'
+            await ack(ws, c)
+            await page_moved(ws, s, "gray")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
+            await asyncio.wait_for(s.job, 5)
+            assert not s.stopped
+
+    asyncio.run(run())
+    assert request_text in turns[0] and "no app" in turns[0]
+
+
+def test_a_name_no_app_has_without_a_key_says_so(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    net = NoNetwork(monkeypatch)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="open Nonexistent App")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, c, ok=False, error="open_not_found")
+            assert "no app or folder" in (await until(ws, "error", code="instant"))["message"]
+            await asyncio.wait_for(s.job, 3)
+            assert s.stopped
+
+    asyncio.run(run())
+    assert net.calls == []
+
+
+@pytest.mark.parametrize("mode", ["background"])
 def test_quit_without_confirmations_reaches_client_immediately(monkeypatch, mode):
     as_brain_host(monkeypatch, "macos")
 
@@ -648,7 +680,7 @@ def test_quit_without_confirmations_reaches_client_immediately(monkeypatch, mode
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("mode", ["drive", "background"])
+@pytest.mark.parametrize("mode", ["background"])
 @pytest.mark.parametrize("response", ["changed", "unchanged", "missing"])
 def test_click_verification_uses_a_post_action_frame(monkeypatch, mode, response):
     as_brain_host(monkeypatch, "macos")
@@ -684,19 +716,3 @@ def test_repeated_app_command_preserves_target_and_separates_distinct_requests()
     assert instant.match("Открой Safari. Закрой Safari.") is None
     assert instant.match('type "Hello. Hello."') == instant.Intent("type", text="Hello. Hello.")
 
-
-def test_whisper_repeated_quit_reaches_the_client_once(monkeypatch):
-    as_brain_host(monkeypatch, "macos")
-    NoNetwork(monkeypatch)
-
-    async def run():
-        async with client("drive", stt="fake:Закрой Safari. Закрой Safari.", decider="fake", confirmations=False) as (ws, s):
-            await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 24000)
-            await send(ws, "input.audio.end")
-            command = (await until(ws, "computer.commands"))["cmds"][0]
-            assert command["line"] == 'quit "Safari"'
-            await ack(ws, command)
-            await until(ws, "task.updated", state="done")
-            assert len(s.acted) == 1
-
-    asyncio.run(run())

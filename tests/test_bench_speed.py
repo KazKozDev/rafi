@@ -46,7 +46,6 @@ def args(tmp_path, **kw):
         seed=1,
         port=free_port(),
         endpoint="vad",
-        stt_ms=10,
         ttft_ms=50,
         decide_ms=10,
         jitter=0.1,
@@ -133,7 +132,6 @@ def test_trace_runs_offline_through_the_real_wire(bench, tmp_path, monkeypatch, 
     from rafi.server import dispatch, session
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    monkeypatch.setattr(session, "make_stt", session.make_stt)
     a = args(tmp_path, scenario="all")
     results = {}
     for name in ("search", "answer", "scroll", "click"):
@@ -159,7 +157,6 @@ def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path,
     from rafi.server import dispatch, session
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    monkeypatch.setattr(session, "make_stt", session.make_stt)
     a = args(tmp_path, scenario="search", planner="codex-stub", codex_start_ms=400)
     (run,) = asyncio.run(bench.main_async(a))["search"]
     assert run["ok"] and run["planner_turns"] == 1, run
@@ -176,7 +173,6 @@ def test_a_busy_screen_counts_frames_and_skips_uploads_the_table_answers(bench, 
     from rafi.server import dispatch, session
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    monkeypatch.setattr(session, "make_stt", session.make_stt)
     stream, decide = FakeProvider.stream, FakeDecider.decide
     a = args(tmp_path, scenario="answer", busy_screen=True, busy_ms=60, ttft_ms=600)
     r = asyncio.run(bench.main_async(a))["answer"][0]

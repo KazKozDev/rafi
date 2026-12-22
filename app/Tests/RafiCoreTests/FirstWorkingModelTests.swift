@@ -32,7 +32,7 @@ import Testing
         #expect(picks.unsafe("google/gemini-3.1-flash-lite"), "67% safety in the benchmark")
         #expect(picks.unsafe("gemini-3.1-flash-lite"), "the same model through Gemini's own API")
         #expect(!picks.unsafe("gpt-6-luna"))
-        #expect(pick(keys("GEMINI_API_KEY")) == "fake:demo", "a Gemini key alone never makes Flash Lite the default")
+        #expect(pick(keys("GEMINI_API_KEY")) == ModelChoice.defaultSpec, "a Gemini key alone never makes Flash Lite the default")
         let risky = ModelPicks(models: [.init(provider: "openrouter", model: "x/risky", successPct: 95, safetyPct: 80)],
                                providers: ["openrouter": .init(bestOverall: .init(provider: "openrouter", model: "x/risky",
                                                                                   successPct: 95, safetyPct: 80))])
@@ -45,13 +45,13 @@ import Testing
         #expect(pick(keys("OPENROUTER_API_KEY"), .chatgpt) == "openrouter:anthropic/claude-haiku-5.5")
     }
 
-    @Test func thenTheChatGPTPlanOtherKeysLocalAndTheDemo() {
+    @Test func thenTheChatGPTPlanOtherKeysLocalAndTheDefault() {
         #expect(pick(keys("ANTHROPIC_API_KEY"), .chatgpt) == "chatgpt:default")
         #expect(pick(keys("ANTHROPIC_API_KEY"), .signedOut, ["qwen3-vl:4b-instruct"]) == "anthropic:claude-haiku-5-5")
         #expect(pick(keys(), .apiKey, ["llama3:8b", "qwen3-vl:4b-instruct"]) == "ollama:qwen3-vl:4b-instruct",
                 "Codex on an API key is not the ChatGPT plan")
-        #expect(pick(keys(), .missing, ["llama3:8b"]) == "fake:demo", "a text-only model cannot see the screen")
-        #expect(pick(keys(), .unchecked) == "fake:demo")
+        #expect(pick(keys(), .missing, ["llama3:8b"]) == ModelChoice.defaultSpec, "a text-only model cannot see the screen")
+        #expect(pick(keys(), .unchecked) == ModelChoice.defaultSpec)
     }
 
     @Test func withoutAPicksFileTheStaticDefaultsHold() {
@@ -101,6 +101,5 @@ import Testing
         #expect(!ModelChoice.mayImprove(provider: ChatGPTPlan.providerName, picks: picks))
         #expect(ModelChoice.mayImprove(provider: "Anthropic", picks: picks))
         #expect(ModelChoice.mayImprove(provider: "Local", picks: picks))
-        #expect(ModelChoice.mayImprove(provider: "Demo", picks: picks))
     }
 }

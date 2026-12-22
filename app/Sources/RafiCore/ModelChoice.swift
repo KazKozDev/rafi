@@ -1,14 +1,10 @@
 import Foundation
 
 /// Pure logic for "is the selected model able to do real work, and if not,
-/// what do we tell the user and what do we offer". The Demo model plans and
-/// never acts; a user who lands on it (or on a provider with no key) must be
-/// told so in plain words, with a one-click way to a model that works.
+/// what do we tell the user and what do we offer". A user who lands on a
+/// provider with no key is told so in plain words, with a one-click way to a
+/// model that works.
 public enum ModelChoice {
-    /// Shown wherever the Demo model is selected.
-    public static let demoNotice =
-        "This is the Demo model. It is a scripted demo: it shows a plan and where it would act, but it never clicks or types. Pick a real model to get work done."
-
     /// What the popover offers when the selected model cannot do real work.
     public struct Offer: Equatable, Sendable {
         /// The provider to switch to, nil when there is none ready: open Settings > Models.
@@ -25,10 +21,9 @@ public enum ModelChoice {
     }
 
     /// True when the selected provider cannot do real work as it stands:
-    /// the Demo model, or a provider whose key is not saved.
+    /// its key is not saved.
     public static func needsRealModel(provider name: String, keySaved: (String) -> Bool) -> Bool {
         let p = BrainLaunch.provider(named: name)
-        if p.scripted { return true }
         if let account = p.keyAccount { return !keySaved(account) }
         return false
     }
@@ -40,7 +35,7 @@ public enum ModelChoice {
                              keySaved: (String) -> Bool) -> Offer? {
         guard needsRealModel(provider: name, keySaved: keySaved) else { return nil }
         let p = BrainLaunch.provider(named: name)
-        let why = p.scripted ? demoNotice : "\(p.name) needs a key before it can work."
+        let why = "\(p.name) needs a key before it can work."
         if chatgpt.usable {
             return Offer(provider: ChatGPTPlan.providerName, title: "Use my ChatGPT plan",
                          note: why + " You are signed in to ChatGPT in the Codex CLI, so Rafi can use that plan with no API key.")
@@ -50,12 +45,9 @@ public enum ModelChoice {
                          note: why + " Your \(ready.name) key is already saved.")
         }
         return Offer(provider: nil, title: "Pick a real model",
-                     note: why + (p.scripted ? "" : " Paste it in Settings > Connection, or pick another model."))
+                     note: why + " Paste it in Settings > Models, or pick another model.")
     }
 
-    /// Saving a key while the Demo model is selected selects that key's
-    /// provider: Demo never silently stays on after the user set up a real
-    /// model. Any other selection is the user's own choice and is kept.
     // MARK: - The benchmark's best for the first provider that works
 
     /// The one default: the OpenRouter provider on its benchmark best overall
@@ -97,7 +89,8 @@ public enum ModelChoice {
     ///    model failed a safety check in the benchmark (a Gemini key alone
     ///    never makes Gemini 3.1 Flash Lite the default).
     /// 4. Local (Ollama), when a vision model is already pulled.
-    /// 5. The Demo model: no key, no network, dry run only.
+    /// 5. The default provider, which then asks for its key (the terminal's
+    ///    first_model.pick ends on its scripted model instead).
     /// The disclosure names the chosen provider's company before anything is
     /// sent (AppState.connect waits for that consent).
     public static func firstWorking(keySaved: (String) -> Bool, chatgpt: ChatGPTPlan.SignIn,
@@ -115,7 +108,7 @@ public enum ModelChoice {
             if let account = p.keyAccount, keySaved(account), !picks.unsafe(model) { return (p.name, model) }
         }
         if let vision = visionModel(ollamaModels) { return ("Local", vision) }
-        return ("Demo", BrainLaunch.provider(named: "Demo").defaultModel)
+        return (defaultProvider, preselectedModel(provider: defaultProvider, picks: picks))
     }
 
     /// Whether `firstWorking` could still find a better model once the slow
@@ -126,16 +119,19 @@ public enum ModelChoice {
         return !picks.measuredSafeOrder(vendors: keyedProviders.map(\.vendor)).contains(vendor)
     }
 
-    public static func providerAfterSavingKey(current name: String, account: String) -> String? {
-        guard BrainLaunch.provider(named: name).scripted else { return nil }
+    /// Saving a key selects its provider when the app itself had picked one
+    /// that cannot work yet. The user's own choice is kept.
+    public static func providerAfterSavingKey(current name: String, account: String, pickedForMe: Bool,
+                                              keySaved: (String) -> Bool) -> String? {
+        guard pickedForMe, needsRealModel(provider: name, keySaved: keySaved) else { return nil }
         return BrainLaunch.providers.first { $0.keyAccount == account }?.name
     }
 
     /// Turning "Use my ChatGPT plan" off restores the provider from before,
-    /// but never the Demo model (the user already chose a real one).
+    /// or the default when that one is no longer offered.
     public static func providerAfterChatGPTOff(previous: String?) -> String {
         guard let previous, BrainLaunch.providers.contains(where: { $0.name == previous }),
-              !BrainLaunch.provider(named: previous).scripted, previous != ChatGPTPlan.providerName
+              previous != ChatGPTPlan.providerName
         else { return defaultProvider }
         return previous
     }

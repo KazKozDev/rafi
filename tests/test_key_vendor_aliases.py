@@ -17,18 +17,14 @@ from rafi.live import LIVE_VENDORS
 from rafi.providers import VENDORS
 from rafi.server.dispatch import MissingKey
 
-# STT vendors make_stt accepts (audio/stt.py). groq has no default key env:
-# its endpoint and key both come from config (base_urls, key_envs).
-STT_VENDORS = {"openai", "groq", "openai-compatible", "deepseek", "gemini", "whisper-local", "fake"}
-CONFIGURED_ONLY = {"groq"}
 
 
-@pytest.mark.parametrize("vendor", sorted(set(VENDORS) | set(DECIDERS) | set(LIVE_VENDORS) | STT_VENDORS))
+@pytest.mark.parametrize("vendor", sorted(set(VENDORS) | set(DECIDERS) | set(LIVE_VENDORS)))
 def test_every_spec_name_reads_a_known_key(vendor):
     # structured:<provider spec> reads the key of the provider it wraps.
     model = "openai-responses:gpt-5.4-mini" if vendor == "structured" else "some-model"
     key = _key_vendor(f"{vendor}:{model}")
-    assert key is None or key in DEFAULT_KEY_ENVS or vendor in CONFIGURED_ONLY, (vendor, key)
+    assert key is None or key in DEFAULT_KEY_ENVS, (vendor, key)
 
 
 def test_openai_responses_reads_the_openai_key(monkeypatch):
@@ -38,7 +34,7 @@ def test_openai_responses_reads_the_openai_key(monkeypatch):
     assert not _vendor_has_key(Config(), spec)
     monkeypatch.setenv("OPENAI_API_KEY", "x")
     assert _vendor_has_key(Config(), spec)
-    notes = serve_notes(Config(provider=spec, decider="local", stt="whisper-local"))
+    notes = serve_notes(Config(provider=spec, decider="local"))
     assert f"model {spec} uses OPENAI_API_KEY, from this environment" in notes
 
 
@@ -47,7 +43,7 @@ def test_app_runs_openai_responses_when_openai_key_is_set(monkeypatch):
     spec = "openai-responses:gpt-5.4-mini"
 
     async def run():
-        async with _session(Config(provider=spec, decider="local"), "dry-run") as (_, s):
+        async with _session(Config(provider=spec, decider="local"), "background") as (_, s):
             with pytest.raises(MissingKey) as exc:
                 s.require_key(spec)
             assert exc.value.env == "OPENAI_API_KEY"

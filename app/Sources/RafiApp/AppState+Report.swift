@@ -29,7 +29,7 @@ extension AppState {
         }
         return DiagnosticReport.Facts(
             appVersion: Rafi.version, macOS: ProcessInfo.processInfo.operatingSystemVersionString,
-            macModel: Self.macModel(), mode: mode.rawValue, captureMode: captureMode.rawValue,
+            macModel: Self.macModel(), mode: mode.rawValue, captureMode: CaptureMode.screen.rawValue,
             provider: provider, model: model, modelKey: key, brain: "\(brainState) at \(brainURL)",
             permissions: currentPermissions(now: now), lastTask: last,
             lastProblem: answerIsProblem ? answer : nil)

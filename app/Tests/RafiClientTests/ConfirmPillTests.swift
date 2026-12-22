@@ -125,7 +125,7 @@ import RafiCore
         let tracker = InjectedInput()
         var t = 50.0
         tracker.clock = { t }
-        let e = Executor(mode: .drive, poster: RecordingPoster())
+        let e = Executor(mode: .background, poster: RecordingPoster())
         e.injected = tracker
         _ = e.execute(.press(keys: ["return"]), mapping: nil)
         #expect(tracker.posting)

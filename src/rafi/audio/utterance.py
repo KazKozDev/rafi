@@ -1,8 +1,5 @@
-"""What a push-to-talk recording asks for, before anything is planned.
+"""What a transcript asks for, before anything is planned.
 
-  heard_speech(pcm, rate)   False for silence: nothing is transcribed (or sent
-                            to a cloud speech service) for a recording without
-                            a single loud enough moment
   clean_transcript(text)    drops the non-speech tags speech-to-text writes for
                             noise ("[BLANK_AUDIO]", "(coughing)", "[gunshot]", "♪")
   is_stop(text)             True when the whole utterance is a stop word
@@ -16,20 +13,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-
-from .vad import rms_dbfs
-
-# Quieter than this in every 30 ms window: digital or near silence. Far below
-# speech from any microphone (about -40 to -15 dBFS), so a quiet speaker
-# still gets through; a noisy room does too and is left to the transcript check.
-SILENCE_DBFS = -55.0
-_WINDOW_S = 0.03
-
-
-def heard_speech(pcm: bytes, rate: int) -> bool:
-    step = max(2, int(rate * _WINDOW_S) * 2)
-    return any(rms_dbfs(pcm[i : i + step]) > SILENCE_DBFS for i in range(0, len(pcm), step))
-
 
 # [BLANK_AUDIO], [ Silence ], (coughs), (music), *laughs*, ♪ ... ♪
 _TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♪♫]+")

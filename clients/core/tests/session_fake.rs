@@ -96,14 +96,14 @@ fn button(title: &str, rect: [i64; 4], enabled: bool) -> AxNode {
 fn frames_say_they_were_captured_after_the_inputs_before_them() {
     // The brain's settle counts a frame captured after a command's `at` as
     // showing that command, even when the frame beats the acknowledgement.
-    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    let (mut c, mut brain, _h) = session(Mode::Background, false);
     assert!(c.capture_once().unwrap());
     brain.expect("media");
     let first = brain.expect("media.frame.meta")["captured"].as_f64().unwrap();
     let r = command(
         &mut brain,
         &mut c,
-        json!([{"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "dry-run"}]),
+        json!([{"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "background"}]),
     );
     let at = r[0]["at"].as_f64().unwrap();
     assert!(first <= at);
@@ -116,10 +116,11 @@ fn frames_say_they_were_captured_after_the_inputs_before_them() {
 
 #[test]
 fn commands_inherit_the_batch_frame_unless_they_name_their_own() {
-    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let (mut c, mut brain, h) = session(Mode::Background, true);
     assert!(c.capture_once().unwrap());
     assert_eq!(brain.expect("media")["seq"], 1);
     brain.expect(ev::FRAME_META);
+    brain.expect("ax.elements");
     let mut send = |batch| {
         brain.say(ev::COMMANDS, batch);
         c.pump(T).unwrap();
@@ -132,7 +133,13 @@ fn commands_inherit_the_batch_frame_unless_they_name_their_own() {
         {"cmd_id": "own", "line": "click 10 20", "frame_seq": 0, "seq": 1}
     ]}));
     assert_eq!(results[0]["ok"], true, "{results}");
-    assert_eq!(results[0]["observed"]["planned"][0], "mouse_move 10.5 20.5");
+    assert!(
+        h.posted
+            .borrow()
+            .iter()
+            .any(|(_, e)| e.to_string().starts_with("mouse_move")),
+        "{results}"
+    );
     assert_eq!(results[1]["ok"], true);
     assert_eq!(results[2]["error"], "no_frame_mapping");
 
@@ -149,46 +156,46 @@ fn commands_inherit_the_batch_frame_unless_they_name_their_own() {
     ]}));
     assert_eq!(results[0]["ok"], true);
     assert_eq!(results[1]["error"], "no_frame_mapping");
-    assert!(h.posted.borrow().is_empty());
+    assert!(
+        h.posted
+            .borrow()
+            .iter()
+            .any(|(_, e)| e.to_string().starts_with("mouse_move"))
+    );
 }
 
 #[test]
-fn full_screen_dry_run_plans_and_posts_nothing() {
-    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+fn bound_background_posts_to_the_fake_backend() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
     assert!(c.capture_once().unwrap());
     assert_eq!(brain.expect("media")["seq"], json!(1));
     let meta = brain.expect("media.frame.meta");
-    assert_eq!((meta["width"].clone(), meta.get("region")), (json!(1280), None));
-    assert!(brain.idle(), "no element table without a bound target");
+    assert_eq!(meta["width"].clone(), json!(1280));
+    brain.expect("ax.elements");
+    while !brain.idle() {}
     let r = command(
         &mut brain,
         &mut c,
         json!([
-            {"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "dry-run"},
-            {"cmd_id": "c2", "line": "type \"hello\"", "frame_seq": 1, "mode": "dry-run"},
-            {"cmd_id": "c3", "line": "say \"hi\"", "frame_seq": 1, "mode": "dry-run"},
-            {"cmd_id": "c4", "line": "click 640 360", "frame_seq": 99, "mode": "dry-run"},
-            {"cmd_id": "c5", "line": "click 640 360", "frame_seq": 1, "mode": "drive"},
-            {"cmd_id": "c6", "line": "press #1", "frame_seq": 1, "mode": "dry-run", "element": {"table": "t1", "n": 1}},
+            {"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "background"},
+            {"cmd_id": "c2", "line": "type \"hello\"", "frame_seq": 1, "mode": "background"},
+            {"cmd_id": "c3", "line": "say \"hi\"", "frame_seq": 1, "mode": "background"},
+            {"cmd_id": "c4", "line": "click 640 360", "frame_seq": 99, "mode": "background"},
         ]),
     );
-    assert_eq!(r[0]["observed"]["via"], json!("dry-run"));
-    assert_eq!(
-        r[0]["observed"]["planned"],
-        json!(["mouse_move 640.5 360.5", "mouse_down left", "mouse_up left"])
-    );
-    assert_eq!(r[1]["observed"]["planned"], json!(["unicode 5 chars"]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert_eq!(r[1]["ok"], json!(true), "{r:?}");
     assert_eq!(r[2]["observed"]["via"], json!("noop"));
     assert_eq!(r[3]["error"], json!("no_frame_mapping"));
-    assert!(r[4]["error"].as_str().unwrap().starts_with("bad_command: mode drive"));
-    assert_eq!(r[5]["error"], json!("no_target_app"));
-    assert!(h.posted.borrow().is_empty(), "dry-run never posts");
-    assert!(h.ax_reads.borrow().is_empty(), "no app is read without a target");
+    let posted: Vec<String> = h.posted.borrow().iter().map(|(_, e)| e.to_string()).collect();
+    assert!(posted.contains(&"mouse_move 500.3 324.5".to_string()), "{posted:?}");
+    assert!(posted.contains(&"mouse_down left".to_string()), "{posted:?}");
+    assert!(posted.contains(&"unicode 5 chars".to_string()), "{posted:?}");
 }
 
 #[test]
 fn confirmations_are_denied_and_queries_never_read_other_apps() {
-    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let (mut c, mut brain, h) = session(Mode::Background, false);
     assert_eq!(c.cfg.confirm, ConfirmPolicy::Deny);
     brain.say(
         "confirm.request",
@@ -309,7 +316,10 @@ fn background_refuses_focus_stealing_element_lines_and_says_why() {
         assert_eq!(r[i]["ok"], json!(false), "{id} is refused: {}", r[i]);
         let why = r[i]["error"].as_str().expect("a refusal carries its reason");
         assert!(why.starts_with("background_focus: "), "{why}");
-        assert!(why.contains("Drive mode"), "the reason says what to do instead: {why}");
+        assert!(
+            why.contains("use coordinates instead"),
+            "the reason says what to do instead: {why}"
+        );
     }
     // Pressing a button and typing into a field still run in Background.
     assert_eq!(r[3]["observed"]["via"], json!("ax-press"));
@@ -321,7 +331,7 @@ fn background_refuses_focus_stealing_element_lines_and_says_why() {
 
 #[test]
 fn private_capture_stops_for_good_when_the_pid_is_reused() {
-    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    let (mut c, mut brain, h) = session(Mode::Background, true);
     assert!(c.capture_once().unwrap());
     while !brain.idle() {}
     h.alive.borrow_mut().insert(APP.pid, 999); // same pid, another process
@@ -358,36 +368,6 @@ fn escape_twice_nacks_and_stops_every_later_command() {
     assert_eq!(r[0]["ok"], json!(false));
     assert!(h.posted.borrow().is_empty());
     assert!(!c.capture_once().unwrap());
-}
-
-#[test]
-fn guide_mode_refuses_every_acting_command_and_posts_nothing() {
-    let (mut c, mut brain, h) = session(Mode::Guide, true);
-    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
-    assert!(c.capture_once().unwrap());
-    while !brain.idle() {}
-    let el = json!({"table": "t1", "n": 1});
-    // A brain (buggy or compromised) sending acting lines in guide: every one refused here.
-    let r = command(
-        &mut brain,
-        &mut c,
-        json!([
-            {"cmd_id": "c1", "line": "click 10 10", "frame_seq": 1, "mode": "guide"},
-            {"cmd_id": "c2", "line": "press return", "frame_seq": 1},
-            {"cmd_id": "c3", "line": "type \"hi\"", "frame_seq": 1, "mode": "guide"},
-            {"cmd_id": "c4", "line": "press #1", "frame_seq": 1, "mode": "guide", "element": el},
-            {"cmd_id": "c5", "line": "focus #1", "frame_seq": 1, "mode": "guide", "element": el},
-            {"cmd_id": "c6", "line": "scroll 10 10 0 3", "frame_seq": 1, "mode": "guide"},
-            {"cmd_id": "c7", "line": "say \"It is the blue button\"", "frame_seq": 1, "mode": "guide"},
-        ]),
-    );
-    for res in &r[..6] {
-        assert_eq!(res["ok"], json!(false), "{res}");
-        assert_eq!(res["error"], json!("bad_command: guide mode never acts"), "{res}");
-    }
-    assert_eq!(r[6]["observed"]["via"], json!("noop"), "say is not input");
-    assert!(h.posted.borrow().is_empty(), "nothing posted in guide");
-    assert!(h.acted.borrow().is_empty(), "no accessibility action in guide");
 }
 
 #[test]
@@ -453,10 +433,15 @@ fn windows_private_session_announces_the_selected_display_before_the_first_frame
     let r = command(
         &mut brain,
         &mut c,
-        json!([{"cmd_id": "p", "line": "click 10 10", "frame_seq": 1, "mode": "dry-run"}]),
+        json!([{"cmd_id": "p", "line": "click 10 10", "frame_seq": 1, "mode": "background"}]),
     );
-    assert_eq!(r[0]["observed"]["planned"][0], "mouse_move -1269.5 -189.5");
-    assert!(h.posted.borrow().is_empty());
+    assert_eq!(r[0]["ok"], json!(true));
+    assert!(
+        h.posted
+            .borrow()
+            .iter()
+            .any(|(_, e)| e.to_string() == "mouse_move -1269.5 -189.5")
+    );
 }
 
 #[test]
@@ -578,12 +563,17 @@ fn session_create_carries_the_platform() {
     );
 }
 
-fn drive_session() -> (Client<MemTransport>, Brain, FakeHandles) {
+fn bound_session() -> (Client<MemTransport>, Brain, FakeHandles) {
     let (client_end, brain_end) = mem_pair();
-    let (backends, handles) = fakes::backends(None);
+    let (backends, handles) = fakes::backends(Some(APP));
     let mut cfg = ClientConfig::new("rafi-test/0.1");
-    cfg.mode = Mode::Drive;
-    cfg.drive_consent = true;
+    cfg.mode = Mode::Background;
+    cfg.interrupt_on_input = true;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: APP,
+        name: "FixtureApp".into(),
+    };
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "rafi/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
@@ -595,7 +585,7 @@ fn drive_session() -> (Client<MemTransport>, Brain, FakeHandles) {
 }
 
 fn cmd(id: &str, line: &str) -> Value {
-    json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": "drive"})
+    json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": "background"})
 }
 
 /// A monitor that hands out one batch of user events per poll, in order.
@@ -620,7 +610,7 @@ fn esc(t: f64) -> UserEvent {
 
 #[test]
 fn escape_twice_releases_what_the_agent_holds() {
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     let r = command(
         &mut brain,
         &mut c,
@@ -651,7 +641,7 @@ fn a_stop_mid_drag_lets_go_where_the_button_went_down() {
     // whatever the pointer was dragged onto would fire it.
     let lines = ["move 10 72", "hold mouse", "move 640 360"];
     for stop in ["esc", "exit"] {
-        let (mut c, mut brain, h) = drive_session();
+        let (mut c, mut brain, h) = bound_session();
         let batch: Vec<Value> = lines
             .iter()
             .enumerate()
@@ -671,7 +661,7 @@ fn a_stop_mid_drag_lets_go_where_the_button_went_down() {
         assert!(h.held.borrow().is_empty());
     }
     // The brain's own `release all` ends the drag where the pointer is.
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     let mut batch: Vec<Value> = lines
         .iter()
         .enumerate()
@@ -686,7 +676,7 @@ fn a_stop_mid_drag_lets_go_where_the_button_went_down() {
 
 #[test]
 fn takeover_fires_while_a_batch_runs_and_the_rest_never_runs() {
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     // Nothing before c1; the user clicks before c2.
     c.set_user_monitor(monitor(vec![vec![], vec![CLICK]]));
     brain.say(
@@ -751,7 +741,7 @@ fn escape_twice_mid_batch_stops_before_the_next_command_in_any_mode() {
 #[test]
 fn the_runner_loop_sees_takeover_while_the_agent_holds_a_key() {
     // Between brain messages nothing is in flight; a held key still makes the agent busy.
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     command(&mut brain, &mut c, json!([cmd("c1", "hold control")]));
     c.set_user_monitor(monitor(vec![vec![CLICK]]));
     assert_eq!(c.poll_user().unwrap(), Decision::Interrupt);
@@ -786,7 +776,7 @@ fn background_mode_never_takes_over_but_esc_twice_still_stops() {
 
 #[test]
 fn a_failed_post_releases_and_so_do_release_all_and_exit() {
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     // Windows cuts the post short after the first event of `press control+c`.
     *h.fail_after.borrow_mut() = Some(1);
     let r = command(&mut brain, &mut c, json!([cmd("c1", "press control+c")]));
@@ -810,11 +800,8 @@ fn a_failed_post_releases_and_so_do_release_all_and_exit() {
 }
 
 #[test]
-fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
+fn open_never_leaves_the_target() {
     let open = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1, "mode": mode}]);
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
-    let r = command(&mut brain, &mut c, open("Notepad", "dry-run"));
-    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["open"]}));
     let (mut c, mut brain, h) = session(Mode::Background, true);
     let r = command(&mut brain, &mut c, open("Notepad", "background"));
     assert_eq!(r[0]["error"], json!("off_target_app"));
@@ -827,11 +814,8 @@ fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
 }
 
 #[test]
-fn quit_is_planned_in_dry_run_and_never_leaves_the_target() {
+fn quit_never_leaves_the_target() {
     let quit = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("quit \"{name}\""), "frame_seq": 1, "mode": mode}]);
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
-    let r = command(&mut brain, &mut c, quit("Notepad", "dry-run"));
-    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["quit"]}));
     let (mut c, mut brain, h) = session(Mode::Background, true);
     let r = command(&mut brain, &mut c, quit("Notepad", "background"));
     assert_eq!(r[0]["error"], json!("off_target_app"));
@@ -842,7 +826,7 @@ fn quit_is_planned_in_dry_run_and_never_leaves_the_target() {
 
 #[test]
 fn client_state_never_names_another_app() {
-    let (mut c, mut brain, _) = session(Mode::DryRun, true);
+    let (mut c, mut brain, _) = session(Mode::Background, true);
     let other = TargetBinding { pid: 7, start_time: 7 };
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(other)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], Value::Null);
@@ -852,7 +836,7 @@ fn client_state_never_names_another_app() {
 
 #[test]
 fn a_wait_holds_back_later_commands_and_the_session_stays_responsive() {
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    let (mut c, mut brain, _) = session(Mode::Background, false);
     let ids = |v: Value| -> Vec<Value> {
         let results = v["results"].as_array().unwrap();
         results.iter().map(|r| r["cmd_id"].clone()).collect()
@@ -889,7 +873,7 @@ fn a_wait_holds_back_later_commands_and_the_session_stays_responsive() {
 #[test]
 fn stop_cuts_a_wait_short_and_drops_what_follows() {
     let batch = json!({"cmds": [cmd("c1", "hold shift"), cmd("c2", "wait 60"), cmd("c3", "press a")]});
-    let (mut c, mut brain, h) = drive_session();
+    let (mut c, mut brain, h) = bound_session();
     brain.say("computer.commands", batch.clone());
     c.pump(T).unwrap();
     brain.expect("computer.command.results");
@@ -953,7 +937,6 @@ fn off_target_session(client: &str, mode: Mode, error: &'static str) -> (Client<
     });
     let mut cfg = ClientConfig::new(client);
     cfg.mode = mode;
-    cfg.drive_consent = mode == Mode::Drive;
     cfg.scope = CaptureScope::Private {
         display: 1,
         binding: APP,
@@ -1016,7 +999,6 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     let windows = "rafi-windows/0.1";
     for (client, mode, error) in [
         ("rafi-linux/0.1", Mode::Background, "off_target_window"),
-        (windows, Mode::Drive, "off_target_window"),
         (
             windows,
             Mode::Background,

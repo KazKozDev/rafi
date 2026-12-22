@@ -9,7 +9,7 @@ import Testing
 @MainActor @Suite struct RestingLabelTests {
     func session() -> ClientSession {
         var cfg = SessionConfig()
-        cfg.mode = .dryRun
+        cfg.mode = .background
         cfg.inputTap = false
         cfg.captureEnabled = false
         return ClientSession(config: cfg, overlay: OverlayController())
@@ -82,7 +82,8 @@ import Testing
     /// The label still ends the task on the client, whatever the companion shows.
     @Test func restingLabelStillEndsPlanningWithTheMicrophoneClosed() {
         var cfg = SessionConfig()
-        cfg.mode = .dryRun
+        cfg.mode = .background
+        cfg.interruptOnUserInput = true
         let s = ClientSession(config: cfg, overlay: OverlayController())
         label(s, "Thinking")
         #expect(s.acceptsTakeover)

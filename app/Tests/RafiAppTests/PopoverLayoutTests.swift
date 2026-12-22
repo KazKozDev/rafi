@@ -60,8 +60,7 @@ import Testing
     var task = TaskRecord(id: "1", title: "Test", state: "active", started: Date(), mode: "background")
     task.steps = (1...60).map { Step(id: String($0), line: "test", text: "Step \($0)", status: .done) }
     state.tasks = [task]
-    let compact = try await settle(overflow: false)
-    #expect(compact.height > idle.height && compact.height < 300)
+    #expect(try await settle(overflow: false) == idle, "a running task writes nothing on the screen")
     state.tasks = []
     state.answer = (1...80).map { "Line \($0)" }.joined(separator: "\n")
     let tall = try await settle(overflow: true)

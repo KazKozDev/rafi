@@ -44,12 +44,11 @@ public struct ExecOutcome: Sendable {
     }
 }
 
-/// Runs parsed commands in one of three modes.
+/// Runs parsed commands, or only plans them (`simulated`, a rehearsal).
 ///
-/// * dry-run: plans OS events, posts nothing.
 /// * background: AX first (press, focus, insert text, confirm), else
 ///   `CGEventPostToPid` to the target app; the real pointer never moves.
-/// * drive: real `CGEventPost` to the HID stream (moves the pointer).
+/// * `usesMouse` (the app): the real mouse and keyboard, see Executor+Mouse.swift.
 ///
 /// Tracks held keys and buttons and releases them on stop, NACK or crash.
 /// Every posted event carries `Rafi.eventTag`.
@@ -57,9 +56,22 @@ public final class Executor {
     public var mode: InputMode
     /// App name or bundle id to aim background input at; nil = the app under the point.
     public var targetApp: String?
+    /// Screen capture only (set by the client session): an app opened by
+    /// `open` comes to the front, where the user and the capture see it. It
+    /// never becomes `targetApp`: later clicks, links and `quit` are free to
+    /// name other apps, and keys follow `lastPID`.
+    public var bringsOpenedAppForward = false
+    /// Rehearsal (onboarding's first look, self-test): commands are
+    /// checked, planned and recorded by `poster`; no app, file, clipboard or
+    /// accessibility element is ever touched.
+    public var simulated = false
+    /// Move the real pointer, click and type like a person.
+    public var usesMouse = false
+    /// The pointer travels visibly instead of jumping. Off in tests.
+    var glides = true
     public let poster: EventPoster
     public let clock: SessionClock
-    public private(set) var held = HeldState()
+    public internal(set) var held = HeldState()
     /// Where the last posted pointer event went, and where the held mouse
     /// button went down (global points). A stop lets go there, not over
     /// whatever the pointer was dragged onto.
@@ -138,6 +150,9 @@ public final class Executor {
 
     /// The frontmost app's pid: where drive-mode key events land.
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
+    /// The process owning the window under a point (test seam: the real
+    /// screen, and whatever windows sit on it, must not decide tests).
+    public var pointPID: (CGPoint) -> pid_t? = { Apps.pidAt($0, excluding: [ProcessInfo.processInfo.processIdentifier]) }
     /// Private mode: the process instance capture is bound to (the app the
     /// user shares). The session sets it; nil falls back to the target app
     /// by name, taken once per command.
@@ -189,13 +204,21 @@ public final class Executor {
         return appOnly && appOnlyChords.contains(set) ? appOnlyChordRefused : nil
     }
     static func isSessionChord(_ keys: [String]) -> Bool { sessionChords.contains(chordKeys(keys)) }
-    /// Keys go only to the shared app: Private Drive and Background.
-    var keysStayInApp: Bool { mode == .background || (mode == .drive && targetApp != nil && restrictClicksToTarget) }
+    /// Keys go only to the shared app: always, except with the real keyboard
+    /// on the whole screen.
+    var keysStayInApp: Bool { !usesMouse || (targetApp != nil && restrictClicksToTarget) }
     /// cmd or control is down, so typed text would run shortcuts.
     var shortcutModifierHeld: Bool { !Self.chordKeys(held.keys).isDisjoint(with: ["cmd", "control"]) }
     static let shortcutFlags = (Keys.modifierFlags["cmd"] ?? 0) | (Keys.modifierFlags["control"] ?? 0)
-    /// Private Drive: the shared app's pid once keys went to it.
-    private(set) var keyPID: pid_t?
+    /// The real keyboard: the one process the last keys went to, when not the
+    /// keyboard stream. A held key is let go where it went down.
+    var keysWentTo: PostTarget?
+    /// Rafi's own box has the keyboard, so typed keys would land in it.
+    var ownWindowHasKeys: () -> Bool = {
+        AXNode.systemWide.node(kAXFocusedApplicationAttribute)?.pid == ProcessInfo.processInfo.processIdentifier
+    }
+    /// An app with windows, not the Dock, the menu bar or a helper.
+    var isRegularApp: (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
     static func isKey(_ e: OSEvent) -> Bool { e.kind == .keyDown || e.kind == .keyUp || e.kind == .unicode }
     static let keysOffTarget = "target_not_front: the shared app is not in front; keys would reach another app"
     static let targetChanged = "target_changed: the shared app left the front while typing; stopped and released held keys"
@@ -206,33 +229,43 @@ public final class Executor {
     /// falling back to key events (which would otherwise insert a duplicate copy).
     public var axTypeSettleTimeout: Double = 0.2
     var axTypeSleep: (useconds_t) -> Void = { usleep($0) }
+    /// A web field whose value is still the same this long after an accepted
+    /// AX insert ignored it (WebKit does): the text is typed as keys instead.
+    public var webInsertTimeout: Double = 0.5
+    /// How long typing waits for a field the last click is still opening.
+    public var fieldWait: Double = 0.4
+    /// Bring an app forward without moving the pointer. A web page ignores
+    /// clicks while its app is not the active one.
+    var bringForward: (pid_t) -> Void
+    /// Take Rafi's own windows out of the way of a click there.
+    var stepAside: (CGPoint) -> Void
 
     public init(mode: InputMode, targetApp: String? = nil, poster: EventPoster? = nil, clock: SessionClock = SessionClock()) {
         self.mode = mode
         self.targetApp = targetApp
-        // Dry-run and Guide never get a poster that can reach the OS.
-        self.poster = poster ?? (mode == .dryRun || mode == .guide ? RecordingPoster() : CGEventPoster())
+        self.poster = poster ?? CGEventPoster()
+        let real = poster == nil
+        stepAside = { point in
+            if real { Self.letClicksThrough(at: point) }
+        }
+        bringForward = { pid in
+            guard real else { return }
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
         self.clock = clock
     }
 
-    public var inputBackend: String {
-        switch mode {
-        case .dryRun, .guide: return "none"
-        case .background: return "ax+pid"
-        case .drive: return "cgevent"
-        }
-    }
-
-    /// Guide mode's refusal, for every command that is not guide-safe.
-    public static let guideRefusal = "guide_mode: Guide never acts; point, circle or say instead"
+    public var inputBackend: String { usesMouse ? "cgevent" : "ax+pid" }
 
     // MARK: - Target resolution
 
     public func targetPID(at point: CGPoint?) -> pid_t? {
+        if let bound = boundTarget() { return bound.pid }
         if let name = targetApp {
             return Apps.find(name)?.processIdentifier
         }
-        if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
+        if usesMouse, point == nil, let front = frontmostPID() { return front }
+        if let p = point, let pid = pointPID(p) { return pid }
         if let path = launchingPath {
             // A Background `open` of an app still launching: its keys wait for
             // it, and never go to the app used before or the one in front.
@@ -257,21 +290,15 @@ public final class Executor {
         defer { injected.end() }
         let selection = selectedAll
         selectedAll = nil
-        // Guide never acts: refused before planning, so nothing is posted or held.
-        if mode == .guide && !cmd.isGuideSafe {
-            return ExecOutcome(ok: false, error: Self.guideRefusal, via: "none")
-        }
         // Lock, log out and Force Quit chords: never, whatever the mode or the
         // path (AX, pid or HID), including keys held earlier. Where keys go only
         // to the shared app, no system shortcut either. Text typed while cmd or
         // control is held would be shortcuts too.
-        if mode != .dryRun && mode != .guide {
-            if case .press(let keys) = cmd, let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
-                return ExecOutcome(ok: false, error: why, via: "none")
-            }
-            if case .type = cmd, shortcutModifierHeld {
-                return ExecOutcome(ok: false, error: Self.modifiedTypeRefused, via: "none")
-            }
+        if case .press(let keys) = cmd, let why = Self.refusedChord(held.keys + keys, appOnly: keysStayInApp) {
+            return ExecOutcome(ok: false, error: why, via: "none")
+        }
+        if case .type = cmd, shortcutModifierHeld {
+            return ExecOutcome(ok: false, error: Self.modifiedTypeRefused, via: "none")
         }
         if cmd.element != nil {  // only executeElement acts on table ids
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
@@ -293,79 +320,14 @@ public final class Executor {
         if cmd.isShow {  // points and ink: the overlay draws them, in every mode
             return ExecOutcome(ok: true, via: "overlay", postedAt: clock.now(), cursor: cursor)
         }
-        switch mode {
-        case .guide:
-            // Only guide-safe commands get here, and they plan no input
-            // (a wait plans a sleep, which the session runs off this queue).
-            return ExecOutcome(ok: true, via: "noop", postedAt: clock.now(), cursor: cursor)
-        case .dryRun:
+        if simulated {
             held = planHeld
-            for e in planned { try? poster.post(e, to: .system) }
+            for event in planned { try? poster.post(event, to: .system) }
             return ExecOutcome(ok: true, via: cmd.isMutating || cursor != nil ? "dry-run" : "noop", postedAt: clock.now(),
                                planned: planned, cursor: cursor)
-        case .drive:
-            // A release without a point (`release_mouse`) always goes through.
-            if targetApp != nil, restrictClicksToTarget, planned.contains(where: { $0.kind == .mouseDown || $0.kind == .scroll || ($0.kind == .mouseUp && $0.x != nil) }) {
-                // HID events land on the frontmost window under the point:
-                // refuse any where that is not the target app's.
-                guard let stack = windowStack() else {
-                    return ExecOutcome(ok: false, error: "no_target_app", via: "none", planned: planned, cursor: cursor)
-                }
-                if let off = CaptureSource.offTarget(planned, stack: stack, pointer: pointerLocation()) {
-                    let msg = Self.offTarget(app: targetApp ?? "the target app", blocker: off.blocker)
-                    var out = ExecOutcome(ok: false, error: msg.error, via: "none", planned: planned, cursor: cursor)
-                    out.localNote = msg.localNote
-                    return out
-                }
-            }
-            // Private mode: HID keys go to whatever app is in front, and focus
-            // can move between the chunks of one long `type`. Each key down
-            // and each typed chunk first checks the bound target is still the
-            // frontmost app; on a change nothing more is typed and held keys
-            // are let go. (Whole-display Drive acts on any app, as before.)
-            // Keys go to the shared app's process, not the HID stream, so a
-            // panel that takes keyboard focus while the app stays in front
-            // (Spotlight, Alfred, the emoji picker) and system shortcuts
-            // (screenshots) never get them. Clicks stay HID events.
-            var keyGuard: (() -> Bool)?
-            var keysTo: PostTarget?
-            if targetApp != nil, restrictClicksToTarget {
-                if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
-                    guard let target = keyTarget() else {
-                        releaseAll()  // keys an earlier `hold` line left down
-                        return ExecOutcome(ok: false, error: "no_target_app", via: "none", planned: planned, cursor: cursor)
-                    }
-                    // A click just before may still be bringing it forward: wait
-                    // for the first key only, never once anything was typed.
-                    guard waitFrontmost(target.pid), targetAlive(target) else {
-                        releaseAll()
-                        return ExecOutcome(ok: false, error: Self.keysOffTarget, via: "none", planned: planned, cursor: cursor)
-                    }
-                    keyGuard = { [unowned self] in self.frontmostPID() == target.pid && self.targetAlive(target) }
-                    keyPID = target.pid
-                }
-                // A release goes where its key went down.
-                keysTo = keyPID.map { .process($0) }
-            }
-            let t = clock.now()
-            do {
-                try postAll(planned, to: .system, keysTo: keysTo, beforeKey: keyGuard)
-            } catch is TargetLeftFront {
-                // Keys stop only on the pid path, so what went out went to the pid.
-                return ExecOutcome(ok: false, error: Self.targetChanged, via: keysTo != nil ? "pid-events" : "hid-events",
-                                   postedAt: t, planned: planned, cursor: cursor)
-            } catch let refused as RefusedKeys {
-                return ExecOutcome(ok: false, error: refused.message, via: "none", planned: planned, cursor: cursor)
-            } catch {
-                return ExecOutcome(ok: false, error: "\(error)", via: "hid-events", planned: planned, cursor: cursor)
-            }
-            // Keys posted to the shared app's process are not HID events.
-            let via = planned.isEmpty ? "noop"
-                : keysTo != nil && planned.allSatisfy({ Self.isKey($0) || $0.kind == .sleep }) ? "pid-events" : "hid-events"
-            return ExecOutcome(ok: true, via: via, postedAt: t, planned: planned, cursor: cursor)
-        case .background:
-            return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection)
         }
+        if usesMouse, Self.usesHands(planned) { return hands(cmd, planned: planned, cursor: cursor) }
+        return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection)
     }
 
     /// `beforeKey`: checked before each key down and unicode chunk; false
@@ -464,6 +426,10 @@ public final class Executor {
         }
 
         // Fallback: events to the process; the real pointer stays put.
+        if planned.contains(where: { $0.kind == .mouseDown }), frontmostPID() != pid {
+            bringForward(pid)
+            _ = waitFrontmost(pid)  // the click is checked on the screen either way
+        }
         let t = clock.now()
         do {
             try postAll(planned, to: .process(pid))
@@ -509,6 +475,8 @@ public final class Executor {
         var summary: () -> [String: String]
         var readRange: () -> NSRange? = { nil }
         var setRange: (NSRange) -> Bool = { _ in false }
+        /// Part of a web page, where an accepted insert may do nothing.
+        var isWeb: () -> Bool = { false }
 
         init(_ node: AXNode) {
             isSecure = node.isSecure
@@ -516,6 +484,7 @@ public final class Executor {
             isSettable = { node.isSettable($0) }
             set = { node.set($0, $1 as CFString) }
             summary = { node.summary }
+            isWeb = { node.isInWebPage }
             readRange = {
                 guard let raw = node.attr(kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
                 var r = CFRange()
@@ -624,9 +593,9 @@ public final class Executor {
         waitForAXValue(field) { Self.didAXInsert(text, before: before, after: $0, requireCountIncrease: requireCountIncrease) }
     }
 
-    func waitForAXValue(_ field: AXTextField, matching accept: (String) -> Bool) -> String? {
+    func waitForAXValue(_ field: AXTextField, timeout: Double? = nil, matching accept: (String) -> Bool) -> String? {
         let stepUs: useconds_t = 10_000  // 10 ms
-        let maxPolls = max(0, Int((axTypeSettleTimeout * 1000 / 10).rounded()))
+        let maxPolls = max(0, Int(((timeout ?? axTypeSettleTimeout) * 1000 / 10).rounded()))
         for attempt in 0...maxPolls {
             if let after = field.readValue(), accept(after) { return after }
             if attempt < maxPolls { axTypeSleep(stepUs) }
@@ -655,6 +624,7 @@ public final class Executor {
                 obs["value"] = after
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
+            if field.isWeb(), waitForAXValue(field, timeout: webInsertTimeout, matching: { $0 != before }) == nil { return nil }
             return ExecOutcome(ok: false, error: "type_unverified", via: "ax-insert", postedAt: t, planned: planned)
         }
         // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
@@ -708,9 +678,9 @@ public final class Executor {
         return ApplicationNames.installed(name)
     }
 
-    /// Opens the app (NSWorkspace) or the folder (in Finder). `activate`:
-    /// bring it forward (drive); background opens without taking focus.
-    /// Returns an error string or nil. Replaceable in tests.
+    /// Opens the app (NSWorkspace) or the folder (in Finder). `activate`
+    /// brings it forward: an explicit `open` is the visible result the user
+    /// asked for. Returns an error string or nil. Replaceable in tests.
     public var performOpen: (OpenTarget, Bool) -> String? = { target, activate in
         let ws = NSWorkspace.shared
         let cfg = NSWorkspace.OpenConfiguration()
@@ -824,14 +794,10 @@ public final class Executor {
         return Bundle(url: url)?.bundleIdentifier?.lowercased() == t
     }
 
-    /// `open "name"`: no input events. Dry-run resolves and reports only.
-    /// Background opens without bringing anything forward; drive brings it
-    /// forward. A session with a target app opens only that app. Drive
-    /// reports only the opened app's display name for verification.
+    /// `open "name"`: no input events. A session with a target app (Private
+    /// mode) opens only that app; any other session opens any app.
     func open(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
-        // execute() refuses this first in Guide; kept here too so no path opens an app.
-        if mode == .guide { return fail(Self.guideRefusal) }
         let target: OpenTarget
         do {
             if let url = try OpenTarget.linkURL(name) {
@@ -863,17 +829,14 @@ public final class Executor {
             kind = "folder"
             if targetApp != nil { return fail("off_target_app") }
         }
-        if mode == .dryRun {
-            return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
-        }
         let t = clock.now()
-        if let err = performOpen(target, mode == .drive) { return fail(err) }
-        // Background opens without bringing the app forward, so nothing says
-        // where the next keys go: a `press cmd+l` straight after `open
-        // "Safari"` came back as no_target_app, or went to the app used before.
+        if simulated { return ExecOutcome(ok: true, via: "dry-run", postedAt: t, observed: ["open": kind]) }
+        // Screen capture brings an opened app forward so the user sees it;
+        // everywhere else (links, private mode) nothing is activated.
+        if let err = performOpen(target, bringsOpenedAppForward && (kind == "app" || usesMouse)) { return fail(err) }
         // The app just opened is now the one that receives pointless commands
         // (keys, typing) until a click names another.
-        if mode == .background, held.isEmpty {
+        if held.isEmpty {
             launchingPath = nil
             switch target {
             case .app(let path):
@@ -895,26 +858,22 @@ public final class Executor {
             }
         }
         var observed = ["open": kind]
-        if mode == .drive, case .app(let path) = target, let pid = runningPID(path),
+        if case .app(let path) = target, let pid = runningPID(path),
            let app = NSRunningApplication(processIdentifier: pid), Executor.sameBundle(app.bundleURL, path) {
             observed["opened_app"] = app.localizedName
         }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
     }
 
-    /// `quit "name"`: no input events. Dry-run resolves and reports only.
+    /// `quit "name"`: no input events.
     /// A session with a target app quits only that app, like `open`.
     func quit(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
-        // execute() refuses this first in Guide; kept here too so no path quits an app.
-        if mode == .guide { return fail(Self.guideRefusal) }
         guard let resolved = resolveOpen(name) ?? Self.windowOwner(name),
               case .app(let path) = resolved else { return fail("quit_not_found") }
         if !isTargetApp(path) { return fail("off_target_app") }
-        if mode == .dryRun {
-            return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["quit": "app"])
-        }
         let t = clock.now()
+        if simulated { return ExecOutcome(ok: true, via: "dry-run", postedAt: t, observed: ["quit": "app"]) }
         // Before terminating: the pid names the app whose display name and
         // input-target slots this quit reports and clears.
         let pid = runningPID(path)
@@ -947,16 +906,13 @@ public final class Executor {
     }
 
     /// `copy X Y W H`: the picture the brain sent with the command goes to the
-    /// clipboard. No input events. Dry-run reports only; Guide refuses.
+    /// clipboard. No input events.
     public func copyPicture(_ png: Data?) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
-        if mode == .guide { return fail(Self.guideRefusal) }
         guard let png, !png.isEmpty, png.count <= Self.maxClipboardPNG,
               png.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return fail("bad_command: copy came without a picture") }
-        if mode == .dryRun {
-            return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["copied": "picture"])
-        }
         let t = clock.now()
+        if simulated { return ExecOutcome(ok: true, via: "dry-run", postedAt: t, observed: ["copied": "picture"]) }
         guard writeClipboard(png) else { return fail("copy_failed") }
         return ExecOutcome(ok: true, via: "clipboard", postedAt: t, observed: ["copied": "picture"])
     }
@@ -968,7 +924,7 @@ public final class Executor {
 
     /// The app a Background `open` launched that was not in the running list
     /// yet (bundle path); nil once found, or after a click names another app.
-    public private(set) var launchingPath: String?
+    var launchingPath: String?
     /// How long a key line waits for that app to appear. Replaceable in tests.
     public var launchWait: TimeInterval = 2.0
 
@@ -987,7 +943,7 @@ public final class Executor {
     /// Act on an element of an `ax.elements` table. Refuses an element that
     /// is not in the target app (`off_target_element`) and one whose role,
     /// name or frame changed since the table was sent (`stale_target`).
-    /// Dry-run only re-reads it. Otherwise the AX action comes first; when the
+    /// A rehearsal only re-reads it. Otherwise the AX action comes first; when the
     /// element has none, the command falls back to a click or typed keys at
     /// the element (the same path, and checks, as pixel commands).
     /// `axOnly` (the brain's fast safety path): never fall back to a click or
@@ -1003,8 +959,8 @@ public final class Executor {
         func fail(_ why: String, _ detail: String? = nil) -> ExecOutcome {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
-        if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
-        guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+        guard let pid = boundTarget()?.pid
+            ?? targetApp.flatMap({ Apps.find($0)?.processIdentifier }) else { return fail("no_target_app") }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
@@ -1017,7 +973,7 @@ public final class Executor {
             return out
         }
         if case .focusElement = cmd {} else if !now.enabled { return fail("element_disabled") }
-        if mode == .dryRun {
+        if simulated {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: node.summary, cursor: center)
         }
         if !held.isEmpty && lastPID != pid {
@@ -1087,25 +1043,13 @@ public final class Executor {
 
     func typeIntoElement(_ text: String, pid: pid_t, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
                          axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
-        var clicked = false
         if !focus() {
             if axOnly { return Self.axFocusFailed }
             let c = clickCenter()
             guard c.ok else { return c }
-            clicked = true
         }
         if let out = axInsert() { return out }
-        if mode == .drive && frontmostPID() != pid {
-            if !clicked {
-                if axOnly { return Self.axFocusFailed }
-                let c = clickCenter()
-                guard c.ok else { return c }
-            }
-            guard waitFrontmost(pid) else {
-                return ExecOutcome(ok: false, error: "off_target_element", via: "none",
-                                   observed: ["detail": "target app is not frontmost; keys would reach another app"])
-            }
-        }
+
         let prevPreferAX = preferAX
         preferAX = false
         defer { preferAX = prevPreferAX }
@@ -1134,15 +1078,11 @@ public final class Executor {
         // goes back to where it went down before it is let go.
         let evs = EventPlanner.releaseAll(&held, at: pressedAt.map { (x: Double($0.x), y: Double($0.y)) })
         pressedAt = nil
-        switch mode {
-        case .dryRun, .guide: break
-        case .drive:
-            // Private Drive posted keys to the shared app: release them there.
-            let keys: PostTarget = keyPID.map { .process($0) } ?? .system
-            for e in evs { try? poster.post(e, to: Self.isKey(e) ? keys : .system) }
-        case .background:
-            if let pid = lastPID { for e in evs { try? poster.post(e, to: .process(pid)) } }
-        }
+        if simulated {
+            for e in evs { try? poster.post(e, to: .system) }
+        } else if usesMouse {
+            for e in evs { try? poster.post(e, to: Self.isKey(e) ? keysWentTo ?? .system : .system) }
+        } else if let pid = lastPID { for e in evs { try? poster.post(e, to: .process(pid)) } }
         return names
     }
 }

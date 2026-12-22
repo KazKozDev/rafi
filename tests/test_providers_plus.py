@@ -245,7 +245,7 @@ def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monke
     )
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "dry-run" in out and "cmd 1.1  click 40 50" in out and "would post: mouse_move(40.5,50.5)" in out
+    assert "mode=not live" in out and "cmd 1.1  click 40 50" in out and "would post: mouse_move(40.5,50.5)" in out
     assert "result: done after 2 turn(s)" in out and "clicked Apply" in out
     assert len(server.requests) == 2 and KEY not in out
     assert offline == []
@@ -456,7 +456,6 @@ def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_local_servers", no_local)
     monkeypatch.setattr(cli, "_port_open", lambda *a: False)
     monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("off", None))
-    monkeypatch.setattr(cli, "voice_check", lambda cfg: ("fake", None))
     monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("none", None))
     monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])  # no real CLI runs
     monkeypatch.setattr(cli, "load_config", lambda *a, **k: Config(provider="vercel:openai/gpt-6-luna"))

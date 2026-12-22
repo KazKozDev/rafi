@@ -11,7 +11,7 @@ enum Shots {
 
     /// Sample settings go to a throwaway suite. They used to go to the user's
     /// own settings: a shot of the dry-run page left the real install on the
-    /// Demo model, which plans and never acts.
+    /// fixed script, which only rehearses.
     static func isolateSettings(store given: UserDefaults? = nil) {
         guard let store = given ?? UserDefaults(suiteName: suite) else { exit(2) }
         if given == nil { store.removePersistentDomain(forName: suite) }
@@ -34,26 +34,23 @@ enum Shots {
             state.model = BrainLaunch.provider(named: "Local").defaultModel
             state.liveProvider = LiveProviders.qwenOmni
             w = AppWindows.make("settings", state: state)
-        case "disclosure", "disclosure-app":
+        case _ where settingsPane(name) != nil:
+            w = AppWindows.make("settings", state: state)
+            w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: settingsPane(name)))
+        case "disclosure":
             state.provider = "Local"
-            state.brainReportsVoiceLocal = true
             state.brainReportsSpecs = ["dashscope:test"]
             state.consent = Disclosure.Consent(accepted: [])
             state.companion.memoryEnabled = true
-            state.captureMode = name == "disclosure" ? .screen : .app
-            state.privateApp = name == "disclosure" ? "" : "Finder"
             w = AppWindows.make("disclosure", state: state)
         case "popover", "popover-demo", "popover-live":
             if name == "popover-live" {
                 state.live = true
-                state.liveDetail = "Live"
-                state.liveCaption = "Вы · Открой поиск"
-                state.liveTiming = "click · 1534 мс от начала речи · после паузы"
                 state.tasks = []
             }
-            if name == "popover-demo" {  // the Demo model with a Codex CLI signed in
-                state.provider = "Demo"
-                state.model = "demo"
+            if name == "popover-demo" {  // no key saved, a Codex CLI signed in
+                state.provider = "OpenAI"
+                state.model = "gpt-6-luna"
                 state.status = .off
                 state.tasks = []
                 state.chatgptSignIn = .chatgpt
@@ -89,9 +86,19 @@ enum Shots {
                 try? String(w.windowNumber).write(toFile: argv[i + 1], atomically: true, encoding: .utf8)
             }
             print("window \(w.windowNumber) \(s)")
+            // The window's own drawing, so no Screen Recording permission is needed.
+            if let i = argv.firstIndex(of: "--png"), i + 1 < argv.count {
+                SelfTest.png(w, to: URL(fileURLWithPath: argv[i + 1]))
+                exit(0)
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { exit(0) }
         app.run()
+    }
+
+    /// "settings-voice" -> the Voice page; nil for any other shot.
+    static func settingsPane(_ name: String) -> SettingsView.Pane? {
+        SettingsView.Pane.allCases.first { "settings-" + $0.rawValue.lowercased() == name }
     }
 
     /// Sample tasks shaped like the design mock. Never saved to disk.

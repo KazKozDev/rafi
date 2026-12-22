@@ -97,8 +97,6 @@ def test_serve_falls_back_to_local_decider(monkeypatch):
     cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna")
     notes = serve_notes(cfg)
     assert cfg.decider == "local" and "offline" in notes[0]
-    # public #1250: the speech-to-text without its key is off too, said once.
-    assert cfg.stt == "off" and len(notes) == 2 and "push to talk is off" in notes[1]
     cfg = Config(provider="openrouter:google/gemini-3.1-flash-lite", decider="local")
     assert any("OPENROUTER_API_KEY" in n for n in serve_notes(cfg))
 
@@ -124,27 +122,13 @@ def test_openai_responses_key(monkeypatch, env):
         assert "NOT set" in report and "needs OPENAI_API_KEY" in notes
 
 
-def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
-    _clear_keys(monkeypatch)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    assert any("deepseek:asr" in n for n in serve_notes(cfg)) and cfg.stt == "deepseek:asr"
-    other = Config(provider="fake:demo", decider="local")  # voice never goes to a vendor the app did not name
-    serve_notes(other)
-    assert other.stt == "off"  # no OpenAI key: off, not DeepSeek (public #1250)
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    serve_notes(cfg)
-    assert cfg.stt == Config().stt
-
-
 def test_serve_says_where_the_key_came_from(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     monkeypatch.setenv("RAFI_APP_KEYS", "OPENROUTER_API_KEY")
     notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
     assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from Rafi.app (Keychain)"
-    assert len(notes) == 2 and "push to talk is off" in notes[0]  # no OpenAI key for speech (public #1250)
+    assert len(notes) == 1
     assert not any("sk-or" in n for n in notes)
     monkeypatch.delenv("RAFI_APP_KEYS")
     assert serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1].endswith("from this environment")
@@ -255,9 +239,9 @@ def test_demo_script_is_valid_and_harmless():
     assert get_provider("fake:demo", Config()).scripts == [DEMO_SCRIPT]
 
 
-def _frame(seq=1):
+def _frame(seq=1, color="white"):
     buf = BytesIO()
-    Image.new("RGB", (1280, 800), "white").save(buf, "JPEG")
+    Image.new("RGB", (1280, 800), color).save(buf, "JPEG")
     return HEADER.pack(1, 0.5, seq) + buf.getvalue()
 
 
@@ -265,17 +249,19 @@ async def _send(ws, kind, **data):
     await ws.send(json.dumps(dict(type=kind, data=data)))
 
 
-def test_demo_runs_end_to_end_in_dry_run():
-    """What the app's "Try a dry run" button does, with no key and no network."""
+def test_demo_runs_end_to_end():
+    """What the app's demo does, with no key and no network: the scripted
+    model runs against a declared target app, like any other command."""
 
     async def run():
         hub = Hub(Config(provider="fake:demo", decider="local"))
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
-                await _send(ws, "session.create", mode="dry-run", modes=["dry-run"])
+                await _send(ws, "session.create", mode="background", modes=["background"], target_app="FixtureApp", capture="screen")
                 await ws.send(_frame())
                 await _send(ws, "input.text.append", text="show me a dry run")
                 lines, said = [], []
+                lines_seq = [1]
                 async with asyncio.timeout(10):
                     while True:
                         ev = json.loads(await ws.recv())
@@ -286,6 +272,12 @@ def test_demo_runs_end_to_end_in_dry_run():
                                 await _send(
                                     ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)]
                                 )
+                                lines_seq[0] += 1
+                                seq = lines_seq[0]
+                                await ws.send(_frame(seq, "red" if seq % 2 else "gray"))
+                                await _send(ws, "media.frame.meta", seq=seq, display=7)
+                        elif ev["type"] == "confirm.request":
+                            await _send(ws, "confirm.reply", confirm_id=d["confirm_id"], approved=True)
                         elif ev["type"] == "say":
                             said.append(d["text"])
                         elif ev["type"] == "error":
@@ -301,7 +293,7 @@ def test_demo_runs_end_to_end_in_dry_run():
 
 
 @asynccontextmanager
-async def _session(cfg, mode):
+async def _session(cfg, mode, target_app="FixtureApp", **create):
     hub = Hub(cfg, owner_token=APP_OWNER_TOKEN)  # the app that started the brain
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -309,8 +301,9 @@ async def _session(cfg, mode):
                 ws,
                 "session.create",
                 mode=mode,
-                modes=["dry-run", "background", "drive"],
-                drive_consent=True,
+                modes=["background"],
+                target_app=target_app,
+                **create,
                 **owner_fields(),
             )
             await ws.send(_frame())
@@ -320,12 +313,37 @@ async def _session(cfg, mode):
             yield ws, next(iter(hub.sessions))
 
 
-@pytest.mark.parametrize("mode", ["background", "drive"])
-def test_scripted_model_never_acts_outside_dry_run(mode):
-    """Demo picked, Drive allowed: the scripted click and typing must not reach a real app."""
+def test_a_new_user_with_no_key_can_still_try_scroll_down(monkeypatch):
+    """The app starts on OpenRouter with no key: the practice page's rehearsal needs no model."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
     async def run():
-        async with _session(Config(provider="fake:demo", decider="local"), mode) as (ws, s):
+        cfg = Config(provider="openrouter:anthropic/claude-haiku-5.5", decider="local")
+        async with _session(cfg, "background", target_app=None, rehearsal=True) as (ws, _):
+            await _send(ws, "input.text.append", text="scroll down")
+            lines = []
+            async with asyncio.timeout(10):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    assert ev["type"] != "error", ev
+                    if ev["type"] == "computer.commands":
+                        lines += [c["line"] for c in ev["data"]["cmds"]]
+                        done = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in ev["data"]["cmds"]]
+                        await _send(ws, "computer.command.results", results=done)
+                    elif ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped"):
+                        assert ev["data"]["state"] == "done", ev
+                        break
+            assert any(line.startswith("scroll") for line in lines), lines
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["background"])
+def test_scripted_model_never_acts_without_a_target_app(mode):
+    """Demo picked: the scripted click and typing must not reach a real app without a declared target."""
+
+    async def run():
+        async with _session(Config(provider="fake:demo", decider="local"), mode, target_app=None) as (ws, s):
             await _send(ws, "input.text.append", text="hi")
             async with asyncio.timeout(5):
                 while True:
@@ -333,7 +351,7 @@ def test_scripted_model_never_acts_outside_dry_run(mode):
                     assert ev["type"] != "computer.commands", ev
                     if ev["type"] == "error":
                         assert ev["data"]["code"] == "dry_run_only", ev
-                        assert "dry-run only" in ev["data"]["message"]
+                        assert "only runs against a declared target app" in ev["data"]["message"]
                         break
             # The MCP/control path and a per-task provider override are refused too.
             with pytest.raises(DryRunOnly):
@@ -343,12 +361,49 @@ def test_scripted_model_never_acts_outside_dry_run(mode):
     asyncio.run(run())
 
 
-def test_per_task_scripted_provider_refused_outside_dry_run():
+def test_a_rehearsal_runs_the_scripted_model_without_a_target_and_reports_done():
+    """First look and the self-test: the client says it posts nothing."""
+
+    async def run():
+        cfg = Config(provider="fake:demo", decider="local")
+        async with _session(cfg, "background", target_app=None, rehearsal=True) as (ws, s):
+            await _send(ws, "input.text.append", text="show me a dry run")
+            lines = []
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    assert ev["type"] != "error", ev
+                    if ev["type"] == "computer.commands":
+                        lines += [c["line"] for c in ev["data"]["cmds"]]
+                        done = [dict(cmd_id=c["cmd_id"], at=1, ok=True) for c in ev["data"]["cmds"]]
+                        await _send(ws, "computer.command.results", results=done)
+                    elif ev["type"] == "task.updated" and ev["data"]["state"] in ("done", "stopped"):
+                        assert ev["data"]["state"] == "done", ev
+                        break
+            assert any(line.startswith("click") for line in lines), lines
+            assert s.rehearsal and s.target_app is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_rehearsal_must_be_a_boolean(value):
+    async def run():
+        s = Session(Config())
+        try:
+            with pytest.raises(ValueError, match="invalid rehearsal"):
+                await s.create({"modes": ["background"], "rehearsal": value})
+        finally:
+            s.tasks.close()
+
+    asyncio.run(run())
+
+
+def test_per_task_scripted_provider_runs_in_background_with_a_target():
     async def run():
         async with _session(Config(provider="openrouter:some/model", decider="local"), "background") as (_, s):
-            with pytest.raises(DryRunOnly):
-                await s.call("run_task", text="hi", provider="fake:demo")
-            assert s.job is None
+            await s.call("run_task", text="hi", provider="fake:demo")
+            assert s.job is not None
 
     asyncio.run(run())
 
@@ -377,7 +432,7 @@ def test_serve_explains_a_busy_port_on_any_platform(monkeypatch, capsys):
 
 def test_cli_refuses_live_with_scripted_model(capsys):
     assert main(["run", "--live", "--yes-live", "--provider", "fake:demo", "--text", "hi", "--no-tap"]) == 2
-    assert "dry-run only" in capsys.readouterr().out
+    assert "only runs against a declared target app" in capsys.readouterr().out
 
 
 def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
@@ -394,17 +449,3 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
     assert main(["run", "--live", "--provider", "openai:gpt-test", "--text", "hi"]) == 2
     assert "no terminal" in capsys.readouterr().out
 
-
-def test_voice_that_stays_on_this_mac_is_never_moved_to_deepseek(monkeypatch):
-    """whisper-local needs no key, so the DeepSeek dictation fallback never
-    replaces it: the audio stays on this Mac even with DeepSeek as the planner."""
-    _clear_keys(monkeypatch)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local", stt="whisper-local")
-    notes = serve_notes(cfg)
-    assert cfg.stt == "whisper-local" and not any("deepseek:asr" in n for n in notes)
-    # No DeepSeek key: DeepSeek is not used for anything, voice included.
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
-    serve_notes(cfg)
-    assert cfg.stt == "off"  # nor OpenAI without its key (public #1250)

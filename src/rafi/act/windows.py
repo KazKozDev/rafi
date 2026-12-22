@@ -186,7 +186,7 @@ class WindowsBackend:
     name = "sendinput"
     # The longest `type` line it takes: one character per TYPE_GAP_S makes
     # 1,000 characters about 15 s, the Windows client's limit
-    # (server/dispatch.py WINDOWS_DRIVE_TYPE_CHARS). Executor refuses longer.
+    # (server/dispatch.py WINDOWS_TYPE_CHARS). Executor refuses longer.
     max_type_chars = 1_000
 
     def __init__(self) -> None:

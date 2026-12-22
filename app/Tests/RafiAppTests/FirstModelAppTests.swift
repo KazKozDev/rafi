@@ -18,14 +18,14 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
     return (s, store)
 }
 
-/// Nothing chosen and nothing on this Mac: the Demo model, marked as picked
-/// for the user so a better one found later can replace it.
-@MainActor @Test func aNewUserWithNothingSetUpStartsOnTheDemoModel() {
+/// Nothing chosen and nothing on this Mac: the default provider, marked as
+/// picked for the user so a better one found later can replace it.
+@MainActor @Test func aNewUserWithNothingSetUpStartsOnTheDefaultProvider() {
     let (s, store) = freshState()
-    #expect(s.provider == "Demo")
-    #expect(s.providerSpec == "fake:demo")
+    #expect(s.provider == ModelChoice.defaultProvider)
+    #expect(s.missingKey != nil, "it asks for its key instead of pretending to work")
     #expect(s.providerPickedForMe)
-    #expect(store.string(forKey: "provider") == "Demo", "saved, so the next launch keeps the pick")
+    #expect(store.string(forKey: "provider") == ModelChoice.defaultProvider, "saved, so the next launch keeps the pick")
     #expect(store.string(forKey: "model") == s.model)
 }
 
@@ -74,20 +74,19 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
 /// that changes the company needs a new consent before anything is sent.
 @MainActor @Test func aPickThatChangesTheCompanyAsksForTheDisclosureAgain() {
     let (s, _) = freshState()
-    s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))  // consent given for Demo
-    s.keyIsSaved = { $0 == "OPENROUTER_API_KEY" }
+    s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))  // consent given for the default
+    s.keyIsSaved = { $0 == "OPENAI_API_KEY" }
     var finished = false
     s.pickFirstModel { finished = true }
     #expect(finished)
-    #expect(s.provider == "OpenRouter")
-    #expect(s.providerSpec == ModelChoice.defaultSpec)
-    #expect(!s.disclosureAccepted, "OpenRouter was never shown in the disclosure")
+    #expect(s.provider == "OpenAI")
+    #expect(!s.disclosureAccepted, "OpenAI was never shown in the disclosure")
     var disclosures = 0
     s.showDisclosure = { disclosures += 1 }
     s.connect()
     #expect(disclosures == 1)
     #expect(s.session == nil, "nothing is sent before the user accepts the new company")
-    #expect(s.disclosureText.contains("OpenRouter"))
+    #expect(s.disclosureText.contains("OpenAI"))
 }
 
 /// An install from before the pick saved the provider only when it changed:
@@ -138,8 +137,8 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
 
 @MainActor @Test func choosingTheCardTheAppPickedCountsAsTheUsersChoice() {
     let (s, _) = freshState()
-    #expect(s.provider == "Demo" && s.providerPickedForMe)
-    s.chooseModel("Demo")
+    #expect(s.provider == ModelChoice.defaultProvider && s.providerPickedForMe)
+    s.chooseModel(ModelChoice.defaultProvider)
     #expect(!s.providerPickedForMe)
 }
 
@@ -161,7 +160,7 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
     #expect(finished)
     s.onboarded = true
     let next = nextLaunch(store)
-    #expect(next.provider == s.provider && next.provider == "Demo")
+    #expect(next.provider == s.provider && next.provider == ModelChoice.defaultProvider)
     #expect(next.model == s.model)
     #expect(next.providerPickedForMe, "still the app's pick, so a better one may replace it")
 }
@@ -193,7 +192,30 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
     s.chooseModel(s.provider)
     s.onboarded = true
     let next = nextLaunch(store)
-    #expect(next.provider == s.provider && next.provider == "Demo")
+    #expect(next.provider == s.provider && next.provider == ModelChoice.defaultProvider)
     #expect(next.model == s.model)
     #expect(!next.providerPickedForMe)
+}
+
+/// The Demo model is no longer offered: whoever was left on it gets the
+/// first model that works, also after onboarding.
+@MainActor @Test func anInstallLeftOnTheDemoModelGetsAFreshPick() {
+    let (_, store) = freshState(suite: "ai.rafi.app.first-model-demo")
+    store.set("Demo", forKey: "provider")
+    store.set("demo", forKey: "model")
+    store.set(false, forKey: "providerPickedForMe")
+    store.set(true, forKey: "onboarded")
+    let s = nextLaunch(store)
+    #expect(s.provider == ModelChoice.defaultProvider && s.model != "demo" && s.providerPickedForMe)
+    #expect(store.string(forKey: "provider") == ModelChoice.defaultProvider)
+}
+
+@MainActor @Test func savingAKeySelectsItsProviderOnlyWhileTheAppPicked() {
+    let (s, _) = freshState()
+    s.keySaved(account: "ANTHROPIC_API_KEY")
+    #expect(s.provider == "Anthropic")
+    let (chosen, _) = freshState()
+    chosen.chooseModel(ModelChoice.defaultProvider)
+    chosen.keySaved(account: "ANTHROPIC_API_KEY")
+    #expect(chosen.provider == ModelChoice.defaultProvider, "the user's own choice stays")
 }

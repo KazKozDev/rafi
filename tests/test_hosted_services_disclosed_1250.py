@@ -1,15 +1,15 @@
 """public #1250: every hosted service the brain sends to is disclosed.
 
 A brain started by hand, with a hosted planner and an OpenAI key in its
-shell, uses OpenAI for the safety check and speech-to-text. The app named
+shell, uses OpenAI for the safety check. The app named
 only its own settings, so it never said OpenAI. Now:
 
-- session.created reports the speech-to-text spec next to the planner and
-  the safety check, so the app (and the Windows and Linux clients) can name
-  every company the brain sends screen, text or audio to;
+- session.created reports the safety check next to the planner, so the app
+  (and the Windows and Linux clients) can name every company the brain
+  sends screen or text to;
 - `serve --only-named-hosted` (the Windows client's bundled brain, which
-  keeps the shell's keys) uses a hosted safety check or speech-to-text only
-  when the user named one;
+  keeps the shell's keys) uses a hosted safety check only when the user
+  named one;
 - a brain the app started says "paste it in Settings > Models" for a missing
   key: a variable never reaches it.
 """
@@ -28,7 +28,6 @@ from rafi.config import Config
 from rafi.server.dispatch import MissingKey
 
 HOSTED_DECIDER = Config().decider
-HOSTED_STT = Config().stt
 PLANNER = "anthropic:claude-sonnet-5"
 
 
@@ -60,26 +59,25 @@ def serve_config(env, *argv):
 
 def test_the_premise_a_key_in_the_shell_picks_openai(env):
     cfg = serve_config(env)
-    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, HOSTED_STT)
-    assert HOSTED_DECIDER.startswith("openai:") and HOSTED_STT.startswith("openai:")
+    assert cfg.decider == HOSTED_DECIDER
+    assert HOSTED_DECIDER.startswith("openai:")
 
 
 def test_only_named_hosted_keeps_unnamed_jobs_on_this_computer(env, capsys):
     cfg = serve_config(env, "--only-named-hosted")
-    assert (cfg.provider, cfg.decider, cfg.stt) == (PLANNER, "local", "off")
+    assert (cfg.provider, cfg.decider) == (PLANNER, "local")
     out = capsys.readouterr().out
     assert (
         f"note: this brain sends data only to hosted services you named, so the safety check uses the offline 'local' checker instead of {HOSTED_DECIDER}"
         in out
     )
-    assert f"push to talk does not send your voice to {HOSTED_STT}" in out
     assert "Settings > Voice" not in out  # the Windows client has no Settings window
 
 
 def test_only_named_hosted_keeps_what_the_user_named(env):
     env.setenv("RAFI_DECIDER", "structured:anthropic:claude-haiku-5")
-    cfg = serve_config(env, "--only-named-hosted", "--stt", HOSTED_STT)
-    assert (cfg.decider, cfg.stt) == ("structured:anthropic:claude-haiku-5", HOSTED_STT)
+    cfg = serve_config(env, "--only-named-hosted")
+    assert cfg.decider == "structured:anthropic:claude-haiku-5"
     assert cfg.kept_local == []
 
 
@@ -88,7 +86,7 @@ def test_only_named_hosted_keeps_the_config_files_choice(env, tmp_path):
     path.write_text(f'decider = "{HOSTED_DECIDER}"\n')
     env.setattr(config_mod, "CONFIG_PATHS", [path])
     cfg = serve_config(env, "--only-named-hosted")
-    assert (cfg.decider, cfg.stt) == (HOSTED_DECIDER, "off")
+    assert cfg.decider == HOSTED_DECIDER
 
 
 def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys):
@@ -108,29 +106,8 @@ def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys)
     args = cli.build_parser().parse_args(["serve", "--provider", "openrouter:google/gemini-3.1-flash-lite"])
     args.func(args)
     cfg = seen["cfg"]
-    assert (cfg.decider, cfg.stt) == ("local", "off")
-    assert f"note: speech-to-text {HOSTED_STT} has no key, so push to talk is off" in capsys.readouterr().out
-
-
-def test_speech_to_text_turned_off_stays_off_with_a_deepseek_planner(env):
-    # "off" needs no key: it must not become deepseek:asr, DeepSeek's
-    # stand-in for a speech-to-text without a key.
-    env.setenv("DEEPSEEK_API_KEY", "sk-ds-test-not-real")
-    assert cli._key_vendor("off") is None
-    seen = {}
-
-    async def fake_serve(host, port, cfg):
-        seen["cfg"] = cfg
-
-    env.setattr(server_mod, "serve", fake_serve)
-    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4", "--only-named-hosted"])
-    args.func(args)
-    assert seen["cfg"].stt == "off"
-    # Without the flag, a missing OpenAI key still gives DeepSeek's own speech-to-text.
-    env.delenv("OPENAI_API_KEY")
-    args = cli.build_parser().parse_args(["serve", "--provider", "deepseek:deepseek-v4"])
-    args.func(args)
-    assert seen["cfg"].stt == "deepseek:asr"
+    assert cfg.decider == "local"
+    assert "speech-to-text" not in capsys.readouterr().out
 
 
 def test_the_linux_appimage_starts_its_brain_with_only_named_hosted():
@@ -140,7 +117,7 @@ def test_the_linux_appimage_starts_its_brain_with_only_named_hosted():
     assert 'brain) shift; brain "$@" ;;' in code  # `Rafi.AppImage brain` by hand: unchanged
 
 
-def test_session_created_reports_speech_to_text():
+def test_session_created_reports_the_safety_check():
     from jsonschema import Draft202012Validator
 
     from rafi.server.session import Session
@@ -156,14 +133,13 @@ def test_session_created_reports_speech_to_text():
 
     async def created():
         ws = WS()
-        cfg = Config(provider="fake:demo", decider=HOSTED_DECIDER, stt=HOSTED_STT)
-        await Session(cfg, ws=ws).create({"mode": "dry-run", "modes": ["dry-run"]})
+        cfg = Config(provider="fake:demo", decider=HOSTED_DECIDER)
+        await Session(cfg, ws=ws).create({"mode": "background", "modes": ["background"]})
         return next(e for e in ws.sent if e["type"] == "session.created")
 
     ev = asyncio.run(created())
     assert ev["data"]["decider"] == HOSTED_DECIDER
-    assert ev["data"]["stt"] == HOSTED_STT
-    assert ev["data"]["voice_local"] is False
+    assert "stt" not in ev["data"] and "voice_local" not in ev["data"]  # speech-to-text reports are gone
     assert not list(Draft202012Validator(spec).iter_errors(ev)), ev
 
 

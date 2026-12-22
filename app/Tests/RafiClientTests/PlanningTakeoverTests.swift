@@ -6,8 +6,7 @@ import Testing
 @Suite struct PlanningTakeoverTests {
     @MainActor @Test func stopPendingPlanningBeforeTheFirstCommand() {
         var cfg = SessionConfig()
-        cfg.mode = .drive
-        cfg.driveConsent = true
+        cfg.interruptOnUserInput = true
         cfg.captureEnabled = false
         let session = ClientSession(config: cfg)
         session.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Thinking"]))
@@ -24,7 +23,8 @@ import Testing
 
     @MainActor @Test func takeoverUsesTheExistingInputThresholdAndStopsLateCommands() {
         var config = SessionConfig()
-        config.mode = .dryRun
+        config.mode = .background
+        config.interruptOnUserInput = true
         let s = ClientSession(config: config)
         let tap = UserInputTap(clock: s.clock)
         tap.agentBusy = { s.acceptsTakeover }
@@ -38,7 +38,7 @@ import Testing
         #expect(!s.acceptsTakeover && s.connection.sentEvents == 1)
         s.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Working"]))
         s.handle(Envelope(type: EventType.commands, ts: 1,
-                          data: ["cmds": [["cmd_id": "late", "line": "click 10 10", "mode": "dry-run"]]]))
+                          data: ["cmds": [["cmd_id": "late", "line": "click 10 10", "mode": "background"]]]))
         #expect(!s.acceptsTakeover && !s.busy && s.queue.isEmpty && s.connection.sentEvents == 1)
         s.handle(Envelope(type: EventType.labelUpdated, ts: 2, data: ["label": "Paused"]))
         #expect(!s.acceptsTakeover)
@@ -46,18 +46,24 @@ import Testing
         #expect(s.acceptsTakeover)
     }
 
-    @MainActor @Test func typingDuringGuideBackgroundOrConfirmationDoesNotCancelTheTask() {
+    @MainActor @Test func typingInBackgroundDoesNotCancelTheTask() {
         for mode in InputMode.allCases {
             var config = SessionConfig()
             config.mode = mode
             let s = ClientSession(config: config)
             #expect(!s.acceptsTakeover)
             s.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Thinking"]))
-            #expect(s.acceptsTakeover == (mode == .dryRun || mode == .drive))
+            #expect(!s.acceptsTakeover)
             s.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Waiting for you"]))
             #expect(!s.acceptsTakeover)
             s.handle(Envelope(type: EventType.labelUpdated, ts: 2, data: ["label": "Listening"]))
             #expect(!s.acceptsTakeover)
         }
+        // Opt-in takeover still works in the one mode.
+        var config = SessionConfig()
+        config.interruptOnUserInput = true
+        let opted = ClientSession(config: config)
+        opted.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Thinking"]))
+        #expect(opted.acceptsTakeover)
     }
 }

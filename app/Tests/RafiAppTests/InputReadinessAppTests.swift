@@ -27,7 +27,6 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     s.keyIsSaved = { _ in false }
     s.provider = "OpenAI"
     s.model = "gpt-6-luna"
-    s.captureMode = .screen
     s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
     s.startAudioWatch = { _ in { } }
     s.readPermissions = { p }
@@ -82,15 +81,6 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.answer?.contains("is off for Rafi, so no screen is sent") == true)
 }
 
-@MainActor @Test func talkShortcutWithTheMicrophoneOffDoesNotShowListening() {
-    let mic = CountingMic()
-    let (s, recorded) = readinessState(.init(screenRecording: true, accessibility: true, microphone: .denied), mic: mic)
-    s.startListening()
-    #expect(mic.starts == 0)
-    #expect(!s.listening)
-    #expect(s.answer?.contains("the microphone is off for Rafi") == true)
-    #expect(recorded().last?.microphone == .denied)
-}
 
 @MainActor @Test func typingStillWorksWithTheMicrophoneOff() {
     let (s, _) = readinessState(.init(screenRecording: true, accessibility: true, microphone: .denied))

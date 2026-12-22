@@ -32,7 +32,6 @@ PRICES: dict[str, dict[str, float]] = {
 # gemini-live-duplex-1 is $0.09 audio + $0.015 for 1 fps video.
 PER_MINUTE: dict[str, float] = {"gemini-live-duplex-1": 0.105}
 DECISIONS_PER_M_INPUT = 0.10  # OpenAI Decisions API, output free
-STT_PER_MIN = {"gpt-4o-mini-transcribe": 0.003, "gpt-4o-transcribe": 0.006}
 
 
 @dataclass
@@ -85,6 +84,9 @@ class LiveBackend(Protocol):
     # Optional `burst_fps`: changed frames per second for `LiveAgent.burst_s`
     # after an act (default max_fps); never above what the provider accepts.
     audio_rate: int  # PCM16 sample rate the provider wants (we resample if needed)
+    # Optional `send_typed(text, frame)`: a typed request together with the
+    # screen, for a backend whose frames otherwise go only with speech; and
+    # `send_screen(frame)`: the screen after an action, before its reply.
     prefers_crops: bool  # each image is a separate, costly item: send changed regions
 
     async def connect(self, system: str, tools: Sequence[ToolSpec]) -> None: ...
@@ -116,3 +118,15 @@ def resample_pcm16(pcm: bytes, src: int, dst: int) -> bytes:
         s1 = a[j + 1] if j + 1 < n else s0
         out[i] = int(s0 + (s1 - s0) * f)
     return out.tobytes()
+
+
+def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
+    """Cheap energy check on PCM16LE (RMS over full scale)."""
+    import array
+    import math
+
+    a = array.array("h")
+    a.frombytes(pcm[: len(pcm) // 2 * 2][:4800])  # first 100 ms is plenty
+    if not a:
+        return False
+    return math.sqrt(sum(x * x for x in a[::4]) / len(a[::4])) / 32768 > threshold

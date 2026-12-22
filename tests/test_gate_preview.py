@@ -6,7 +6,7 @@ import asyncio
 import json
 
 from brain_host import as_brain_host
-from test_server import ack, client, send
+from test_server import ack, client, frame, send
 
 from rafi.providers.fake import FakeProvider
 
@@ -22,11 +22,12 @@ def planner(monkeypatch, *lines):
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: Planner())
 
 
-async def run_task(mode="dry-run", approve=True, stop_when=None):
+async def run_task(mode="background", approve=True, stop_when=None):
     """Every event of one typed task: commands acknowledged, confirmations
     answered with `approve`, until the task ends (or, after a declined
     confirmation, half a second later, then Stop)."""
     seen = []
+    seq = [17]
     async with client(mode, platform="macos") as (ws, s):
         await send(ws, "input.text.append", text="do the task")
         declined_at = None
@@ -43,6 +44,9 @@ async def run_task(mode="dry-run", approve=True, stop_when=None):
                 if e["type"] == "computer.commands":
                     for c in d["cmds"]:
                         await ack(ws, c)
+                    seq[0] += 1
+                    await ws.send(frame(seq[0], "red" if seq[0] % 2 else "gray"))
+                    await send(ws, "media.frame.meta", seq=seq[0], display=7)
                 elif e["type"] == "confirm.request":
                     await send(ws, "confirm.reply", confirm_id=d["confirm_id"], approved=approve)
                     if not approve and declined_at is None:

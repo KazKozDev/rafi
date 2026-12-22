@@ -260,19 +260,19 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
 
     monkeypatch.setattr(config, "CONFIG_PATHS", [config.CWD_CONFIG])
     monkeypatch.chdir(tmp_path)
-    for var in ("RAFI_PROVIDER", "RAFI_STT"):
+    for var in ("RAFI_PROVIDER",):
         monkeypatch.delenv(var, raising=False)
     (tmp_path / "rafi.toml").write_text(
-        'max_turns = 3\nstt = "deepseek:asr"\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8"
+        'max_turns = 3\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8"
     )
     cfg = load_config()
     defaults = Config()
     assert cfg.max_turns == 3  # harmless settings still apply
-    assert cfg.stt == defaults.stt and cfg.provider == defaults.provider
-    assert "ignoring stt, provider" in capsys.readouterr().err
+    assert cfg.provider == defaults.provider
+    assert "ignoring provider" in capsys.readouterr().err
     # An explicit --config path keeps full trust.
     explicit = load_config(tmp_path / "rafi.toml")
-    assert explicit.stt == "deepseek:asr" and explicit.provider == "deepseek:deepseek-flash"
+    assert explicit.provider == "deepseek:deepseek-flash"
 
 
 @pytest.mark.parametrize(

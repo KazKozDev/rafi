@@ -1,6 +1,6 @@
 //! X11 backends (Linux only): the window list, full-screen capture from the
 //! root window, Private-mode capture from the target's own window pixmaps
-//! (Composite), XTest input for drive mode and the XInput2 monitor.
+//! (Composite), the XInput2 monitor and, for its test, XTest input.
 //!
 //! Never run on real Linux by its author: built and cross-checked from macOS
 //! (`cargo check --target x86_64-unknown-linux-gnu`); the Xvfb end-to-end test
@@ -582,9 +582,9 @@ impl Capture for X11Capture {
     }
 }
 
-// ------------------------------------------------------------------ drive-mode input
+// ------------------------------------------------------------------ XTest input (tests)
 
-/// XTest input for drive mode only: it moves the user's pointer and goes to
+/// XTest input, for the monitor's test only: it moves the user's pointer and goes to
 /// the focused window. Refuses while the user holds a modifier.
 pub struct XTestInput {
     x: X11,
@@ -683,9 +683,14 @@ impl Input for XTestInput {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
-        if mode != Mode::Drive {
-            return input::ElementsOnly.post(events, mode, target);
-        }
+        input::ElementsOnly.post(events, mode, target)
+    }
+}
+
+impl XTestInput {
+    /// Real XTest events at the pointer, whatever has the focus. No session
+    /// posts these: the Xvfb test uses them to check the monitor's tagging.
+    pub fn inject(&mut self, events: &[PlannedEvent]) -> Result<&'static str, String> {
         if self.user_holds_modifier()? {
             return Err("bad_command: the user holds a modifier key".into());
         }

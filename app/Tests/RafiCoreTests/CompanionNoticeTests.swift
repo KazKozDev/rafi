@@ -29,7 +29,7 @@ import Testing
         #expect(CompanionNotice.error(code: "task", message: quota).short == "The model is busy or out of quota")
         let key = "Task failed: ProviderError: HTTP 401 from api.example.com: invalid api key provided [redacted]"
         let n = CompanionNotice.error(code: "task", message: key)
-        #expect(n.short == "The model refused the key" && n.full == key + ". Re-enter the key in Settings > Connection.")
+        #expect(n.short == "The model refused the key" && n.full == key + ". Re-enter the key in Settings > Models.")
         let slow = "Task failed: ProviderError: the Codex turn took longer than 120 s, so it was stopped by Rafi"
         #expect(CompanionNotice.error(code: "task", message: slow).short == "The model took too long")
     }
@@ -44,7 +44,7 @@ import Testing
         let brain = "Model call failed (gemini): Wait a minute or pick another model. (the model call failed after one retry: HTTP 429)"
         #expect(CompanionNotice.error(code: "task", message: brain).full == brain)
         // A short message gets the step too.
-        #expect(CompanionNotice.error(code: "task", message: "HTTP 401").full == "HTTP 401. Re-enter the key in Settings > Connection.")
+        #expect(CompanionNotice.error(code: "task", message: "HTTP 401").full == "HTTP 401. Re-enter the key in Settings > Models.")
         // Errors that are not about the model keep their words.
         let stopped = "Task exceeded its time limit"
         #expect(CompanionNotice.error(code: "timeout", message: stopped).full == stopped)
@@ -65,19 +65,6 @@ import Testing
         #expect(CompanionNotice.reconnected.short == "Back online")
     }
 
-    /// #1237: the label says which setting keeps Live off, whole, for every model.
-    @Test func liveRefusedFitsTheLabelForEveryCause() {
-        for model in LocalSpeechModel.all.map(Optional.some) + [nil] {
-            for whisperServer in [true, false] {
-                let n = CompanionNotice.liveRefused(model: model, whisperServer: whisperServer)
-                #expect(n.short.hasSuffix(": Live is off"), "\(n.short)")  // not cut
-                #expect(n.short.count <= CompanionNotice.limit)
-                // The bubble shows 4 lines and the card 6: what to do comes first, and it stays short.
-                #expect(n.full.hasPrefix("To use Live, ") && n.full.count <= 200, "\(n.full.count): \(n.full)")
-                if let model { #expect(n.short.hasPrefix(model.name) && n.full.contains("choose Cloud")) }
-            }
-        }
-    }
 
     @Test func retriesBackOffThenStop() {
         let p = ReconnectPolicy()

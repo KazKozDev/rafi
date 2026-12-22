@@ -90,6 +90,12 @@ def test_app_skips_just_the_repeated_line_and_finishes_the_check(rest):
 
         async def request(key, kind, timeout, *, cmds):
             sent.append(cmds[0]["line"])
+            if cmds[0]["line"].startswith("click 30"):
+                # The real client would send the changed screen back; without
+                # it the done-check rightly refuses this done (public #624).
+                import time as _time
+
+                s.ring.push(Frame(b"changed", 80, 60, _time.time()))
             return {"ok": True}
 
         s.emit, s.request = emit, request

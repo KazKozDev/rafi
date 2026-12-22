@@ -167,9 +167,8 @@ public struct InputArbiter: Sendable {
 ///   task while a deliberate move (about 100 points a second or faster) does.
 ///
 /// Only motion changes: a click, key, scroll or drag by the user interrupts
-/// in every tolerance, and Esc twice always stops everything. Drive and
-/// Dry-run use the chosen tolerance; Background keeps Standard
-/// (`effective(for:)`).
+/// in every tolerance, and Esc twice always stops everything. Background
+/// keeps Standard (`effective(for:)`).
 public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
     case sensitive, standard, assistive
 
@@ -193,10 +192,10 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// The tolerance takeover detection uses in `mode`: the chosen one in
-    /// Drive and Dry-run, Standard in Background.
+    /// The tolerance takeover detection uses in `mode`: always
+    /// Standard in Background.
     public func effective(for mode: InputMode) -> PointerTolerance {
-        mode == .background ? .standard : self
+        .standard  // background posting: the tolerance setting does not apply
     }
 }
 
