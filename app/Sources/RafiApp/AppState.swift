@@ -265,6 +265,8 @@ final class AppState: ObservableObject {
     @Published var needsDisclosure = false
     /// Shows the disclosure window (set by the app delegate).
     var showDisclosure: () -> Void = {}
+    /// Rafi began to listen: the orb is brought up when it is hidden.
+    var showOrb: () -> Void = {}
 
     @Published var autoStartBrain: Bool { didSet { defaults.set(autoStartBrain, forKey: "autoStartBrain") } }
     /// Settings > General: check GitHub for a signed newer release once a day.
@@ -963,12 +965,8 @@ final class AppState: ObservableObject {
         // mic is open; the stall stop (`checkMicrophoneAudio`) closes it too.
         s.microphoneOpen = { [weak self] in self.map { $0.live && $0.micRunning } ?? false }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
-        s.events.commandDone = { [weak self, weak s] c, out in
-            if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: s?.config.rehearsal == true, error: out.error) }
-            self?.commandDone(c, out)
-        }
+        s.events.commandDone = { [weak self] c, out in self?.commandDone(c, out) }
         s.events.error = { [weak self] e in
-            if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
             let n = CompanionNotice.error(code: e.code, message: e.message)
@@ -1297,42 +1295,6 @@ final class AppState: ObservableObject {
     /// Runs a retry after its delay; replaced in tests so it runs at once.
     lazy var scheduleReconnect: (Double, DispatchWorkItem) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-    }
-
-    func copyAnswer() {
-        guard let answer else { return }
-        answerNote = AnswerActions.copy(answer, to: pasteboard) ? "Copied" : "Could not copy"
-    }
-
-    /// Type the answer into the focused field of the app the user was in.
-    /// The brain runs it as a `type` command through the safety gate, in the
-    /// background (a rehearsal only shows it). The popover closes first so
-    /// focus goes back to that app.
-    func insertAnswer(after delay: TimeInterval = 0.35) {
-        guard let answer else { return }
-        guard let session, status == .connected else {
-            answerNote = "Not connected to the brain."
-            return
-        }
-        NSApp.deactivate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.session === session else { return }
-            self.insertPending = session.insertAnswer(answer)
-            self.answerNote = self.insertPending ? "Inserting" : "Nothing to insert"
-        }
-    }
-
-    /// An Insert waits for its `type` command or for the brain's error.
-    var insertPending = false
-
-    func insertFinished(ok: Bool, dryRun: Bool, error: String? = nil) {
-        guard insertPending else { return }
-        insertPending = false
-        if error == "type_unverified" || error == "replacement_unverified" {
-            answerNote = "Check the field before inserting again"
-            return
-        }
-        answerNote = !ok ? "Insert did not run" : dryRun ? "Dry run: planned, nothing typed" : "Inserted"
     }
 
     /// Task ids of this session already in memory (ids restart per brain session).

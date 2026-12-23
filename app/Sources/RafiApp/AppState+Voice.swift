@@ -45,6 +45,7 @@ extension AppState {
         standby = false
         if let session, status == .connected { startLive(over: session) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
+        showOrb()
     }
 
     /// Gemma has no voice, and the Mac does not lend it one.

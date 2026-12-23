@@ -324,7 +324,6 @@ class LiveAgent:
     record: tuple[str, ...] = ()
     failures = 0  # act calls that failed in a row
     last_verb = ""  # of the last line that ran
-    heard_as = ""  # the request in Live's own clear words
     resumes = 0  # times this request went on in a new connection
     request, acted, reviews, reviewing, turn_tools = "", False, 0, False, 0
 
@@ -1294,9 +1293,10 @@ class LiveAgent:
         if running is not None:  # a correction while it works
             running.steer(request.strip())
             return {"ok": True, "note": "added to the work that is going on"}
-        await self._keep()
+        # Each request is a task of its own: the planner works on the task's
+        # title, so under the first one's name it would do the first one again.
+        await self.s.begin_typed(request.strip())
         self.handed_over = False
-        self.heard_as = request.strip()
         return await self.tool_task("delegate", request)
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
@@ -1332,6 +1332,13 @@ class LiveAgent:
             return {"ok": True}
         return {"ok": True, "tasks": [s.describe(t) for t in s.tasks.recent(8)]}
 
+    def _conversation(self) -> str:
+        """What the executor has to know besides the task: it starts anew each time."""
+        return (
+            "The conversation so far, oldest first. What Rafi did is done: go on from the screen as it is now, "
+            "do not do it again. What the user allowed or forbade still holds:\n" + "\n".join(self.log.lines())
+        )
+
     def _helper_options(self) -> dict[str, Any]:
         """The thinking model of the same company, and what it has to know."""
         planner = self.planner
@@ -1342,7 +1349,7 @@ class LiveAgent:
             return {
                 "provider": self.s.cfg.provider,
                 "key": self.s.typed_task,
-                "hints": [f'The user said: "{self.request[-400:]}". Understood as: "{self.heard_as[:400]}".'],
+                "hints": [self._conversation()],
             }
         tried = (
             f" A faster model already ran: {'; '.join(self.record)}. What failed may work now." if self.record else ""

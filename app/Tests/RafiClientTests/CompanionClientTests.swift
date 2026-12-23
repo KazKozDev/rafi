@@ -85,14 +85,6 @@ final class FakeInputs: AudioInputListing {
         #expect(done.first?.error == "mode_unavailable")
     }
 
-    @Test func copyKeepsTheExactAnswer() {
-        let pb = FakePasteboard()
-        #expect(AnswerActions.copy("  Line one\nLine two \n", to: pb))
-        #expect(pb.items == ["Line one\nLine two"])
-        #expect(!AnswerActions.copy(" \n", to: pb))
-        #expect(pb.items.count == 1)
-    }
-
     @Test func insertGoesToTheBrainThenRunsInTheSimulationExecutor() async throws {
         var config = SessionConfig()
         config.rehearsal = true

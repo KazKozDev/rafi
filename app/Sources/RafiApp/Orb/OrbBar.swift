@@ -4,8 +4,6 @@ import SwiftUI
 /// The orb in the command panel, driven by what Rafi is doing.
 struct OrbBar: NSViewRepresentable {
     @ObservedObject var state: AppState
-    var openSettings: () -> Void
-    var openHistory: () -> Void
     var moved: () -> Void
     var menu: () -> NSMenu?
     /// It is a circle again.
@@ -23,8 +21,8 @@ struct OrbBar: NSViewRepresentable {
 
     private func update(_ v: OrbView) {
         v.actions = OrbActions(press: { state.orbPressed() }, open: { state.commandOpen = true }, close: { state.commandOpen = false },
-                               closed: closed, flat: flat, submit: { state.submitDraft() }, type: { state.draft = $0 }, history: openHistory,
-                               settings: openSettings, moved: moved, menu: menu, level: { [model = state.overlay.model] in model.micLevel })
+                               closed: closed, flat: flat, submit: { state.submitDraft() }, type: { state.draft = $0 },
+                               moved: moved, menu: menu, level: { [model = state.overlay.model] in model.micLevel })
         v.show(mode: state.orbMode, hears: state.live, card: card, text: state.draft, hint: state.promptHint, help: state.orbHelp)
     }
 }

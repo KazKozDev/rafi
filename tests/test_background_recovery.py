@@ -450,3 +450,24 @@ def test_the_installed_apps_are_named_only_when_a_name_was_not_found():
     assert "Adobe" not in recoverable("quit_failed", "background", apps)
     for bad in (None, {}, {"apps": 3}, {"apps": "a\nb"}, {"apps": "x" * 9_000}):
         assert _app_names(bad) == ""
+
+
+def test_an_app_that_opens_slowly_does_not_end_the_task(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen, lines = [], []
+    planner(monkeypatch, [['open "Safari"'], ["wait 100"], ['done "opened Safari"']], seen)
+
+    async def request(key, kind, timeout, *, cmds):
+        lines.append(cmds[0]["line"])
+        return {"ok": False, "error": "open_timeout"} if cmds[0]["line"].startswith("open") else {"ok": True}
+
+    async def run():
+        async with client("background", platform="macos") as (_, s):
+            s.cfg.provider, s.cfg.live_executor = "dashscope:qwen3.8-omni-flash", "stream"
+            s.cfg.app_response_timeout_s = 0.01
+            monkeypatch.setattr(s, "request", request)
+            return await s.brain(planning=True).run("open Safari")
+
+    result = asyncio.run(run())
+    assert result.status == "done" and lines.count('open "Safari"') == 1
+    assert "was sent, not confirmed (open_timeout)" in seen[1][1] and "did not run" not in seen[1][1]

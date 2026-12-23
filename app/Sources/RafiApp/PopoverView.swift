@@ -6,8 +6,6 @@ import SwiftUI
 /// in the shape it stretches into.
 struct PopoverView: View {
     @ObservedObject var state: AppState
-    var openSettings: () -> Void = {}
-    var openHistory: () -> Void = {}
     var moved: () -> Void = {}
     var menu: () -> NSMenu? = { nil }
     var maximumHeight: CGFloat?
@@ -48,7 +46,7 @@ struct PopoverView: View {
         .padding(.vertical, OrbMotion.margin)
         .padding(.horizontal, wide ? (OrbView.openWidth - OrbMotion.openWidth) / 2 : OrbMotion.margin)
         .background {
-            OrbBar(state: state, openSettings: openSettings, openHistory: openHistory, moved: moved, menu: menu,
+            OrbBar(state: state, moved: moved, menu: menu,
                    closed: { stretched = false }, card: hasCard, flat: { held = 0 })
         }
         .frame(maxHeight: maximumHeight ?? 700, alignment: .top)
@@ -72,7 +70,7 @@ struct PopoverView: View {
         }
         .font(T.prompt)
         .foregroundStyle(P.ink)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, OrbView.edge)
         .padding(.vertical, 15)
     }
 
@@ -86,16 +84,10 @@ struct PopoverView: View {
 
     private func answer(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Text(text)
-                .lineSpacing(3)
-                .textSelection(.enabled)
+            SelectableText(text: text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
-            HStack(spacing: 2) {
-                glyph("doc.on.doc", "Copy") { state.copyAnswer() }
-                if !state.answerIsProblem { glyph("text.cursor", "Insert into the current field") { state.insertAnswer() } }
-                glyph("xmark", "Close") { state.answer = nil }
-            }
+            glyph("xmark", "Close") { state.answer = nil }
         }
     }
 

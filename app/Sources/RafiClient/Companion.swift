@@ -20,16 +20,6 @@ public final class SystemPasteboard: PasteboardWriting {
     }
 }
 
-public enum AnswerActions {
-    /// Copy keeps the answer exactly as said (line breaks included).
-    @discardableResult
-    public static func copy(_ text: String, to pasteboard: PasteboardWriting) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return false }
-        return pasteboard.write(t)
-    }
-}
-
 // MARK: - Microphone choice
 
 /// Lists audio input devices. Listing never opens a microphone.

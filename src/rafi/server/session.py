@@ -1182,6 +1182,7 @@ class Session:
         "type_unverified": "could not verify the text. Check the field before typing again",
         "replacement_unverified": "could not verify the replacement. Check the field before typing again",
         "switch_unverified": "could not confirm the window switch",
+        "open_timeout": "it is still opening",
         "open_not_running": "could not verify that the app started",
         "open_not_frontmost": "the app started but did not come to the front",
     }

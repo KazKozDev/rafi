@@ -89,7 +89,7 @@ def test_live_only_listens_and_hands_the_request_over(monkeypatch, busy):
                 s.start.assert_not_awaited()
             else:
                 options = s.start.await_args.kwargs
-                assert "type YouTube there" in options["hints"][0] and "verified" not in options
+                assert s.tasks.get(options["key"]).title == "type YouTube there" and "verified" not in options
         finally:
             s.planning = None
             ended.set()
@@ -149,6 +149,35 @@ def test_the_word_stop_ends_the_work_and_a_word_meanwhile_keeps_the_final_reply(
         finally:
             ended.set()
             del s.stop
+            await s.close()
+
+    asyncio.run(go())
+
+
+def test_each_spoken_request_is_a_task_of_its_own_that_knows_the_conversation(monkeypatch):
+    async def go():
+        s, agent, _, ended = await helped_agent(monkeypatch)
+        agent.does, agent._send_with_screen = True, AsyncMock()
+
+        async def ask(n, said, request):
+            await agent._on_event(LiveEvent("transcript_in", text=said, final=True))
+            await agent._tool(LiveEvent("tool_call", name="do", call_id=n, args={"request": request}))
+            options = s.start.await_args.kwargs
+            agent.reply_due = False  # its short answer to the hand-over is over
+            ended.set()
+            await until(lambda: agent._send_with_screen.await_count == int(n))
+            ended.clear()
+            return options["key"], s.tasks.get(options["key"]).title, options["hints"][0]
+
+        try:
+            first, title, _ = await ask("1", "open my mail", "Open the mail")
+            assert title == "Open the mail"
+            second, title, told = await ask("2", "write hello but do not send it", "Write hello in the reply")
+            assert second != first and title == "Write hello in the reply"
+            assert "open my mail" in told and "do not send it" in told  # the limit is not lost on the way
+            assert s.tasks.get(first).status == "done" and s.typed_task == second
+        finally:
+            ended.set()
             await s.close()
 
     asyncio.run(go())

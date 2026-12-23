@@ -37,8 +37,6 @@ struct OrbActions {
     var flat: () -> Void = {}
     var submit: () -> Void = {}
     var type: (String) -> Void = { _ in }
-    var history: () -> Void = {}
-    var settings: () -> Void = {}
     var moved: () -> Void = {}
     var menu: () -> NSMenu? = { nil }
     var level: () -> Double = { 0 }
@@ -48,6 +46,8 @@ struct OrbActions {
 /// click stretches it into a text field, a drag moves it.
 final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     static let height: CGFloat = 112, openWidth: CGFloat = 700
+    /// From the end of the shape to its cross, in the field and in the card.
+    static let edge: CGFloat = 24
     /// Long enough to tell a double click, short enough not to feel late.
     private static let doubleClick = 0.24
     private static let dragSlop = 4.0
@@ -55,7 +55,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     var actions = OrbActions()
     private(set) var motion = OrbMotion()
     let field = NSTextField()
-    private let send = NSButton(), history = NSButton(), gear = NSButton()
+    private let send = NSButton(), cross = NSButton()
     private var last = CACurrentMediaTime()
     private var single: DispatchWorkItem?
     private var pressedAt: CGPoint?
@@ -116,20 +116,22 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         field.cell?.isScrollable = true
         field.delegate = self
         field.setAccessibilityLabel("Command")
-        for (b, icon, label, action) in [(send, "arrow.up", "Send", #selector(sendPressed)),
-                                         (history, "clock.arrow.circlepath", "History", #selector(historyPressed)),
-                                         (gear, "gearshape", "Settings", #selector(settingsPressed))] {
+        // The cross looks and sits like the one of an answer (`PopoverView`).
+        for (b, icon, size, tint, label, action) in [
+            (send, "arrow.up", 14.0, NSColor.white.withAlphaComponent(0.72), "Send", #selector(sendPressed)),
+            (cross, "xmark", 13.0, NSColor(P.ink2), "Close", #selector(crossPressed)),
+        ] {
             b.isBordered = false
             b.imagePosition = .imageOnly
             b.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)?
-                .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
-            b.contentTintColor = NSColor.white.withAlphaComponent(0.72)
+                .withSymbolConfiguration(.init(pointSize: size, weight: b === send ? .medium : .regular))
+            b.contentTintColor = tint
             b.toolTip = label
             b.setAccessibilityLabel(label)
             b.target = self
             b.action = action
         }
-        for v in [field, send, history, gear] as [NSView] { v.isHidden = true; addSubview(v) }
+        for v in [field, send, cross] as [NSView] { v.isHidden = true; addSubview(v) }
     }
 
     override func layout() {
@@ -137,9 +139,10 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         fitCard()
         let row = isFlipped ? Self.height / 2 : bounds.maxY - Self.height / 2
         let left = bounds.midX - OrbMotion.openWidth / 2, right = bounds.midX + OrbMotion.openWidth / 2
-        field.frame = CGRect(x: left + 26, y: row - 12, width: OrbMotion.openWidth - 160, height: 24)
-        for (b, x) in [(send, right - 122), (history, right - 86), (gear, right - 50)] {
-            b.frame = CGRect(x: x, y: row - 15, width: 30, height: 30)
+        field.frame = CGRect(x: left + 26, y: row - 12, width: OrbMotion.openWidth - 124, height: 24)
+        let side = ButtonLook.height
+        for (b, x) in [(cross, right - Self.edge - side), (send, right - Self.edge - side * 2 - 10)] {
+            b.frame = CGRect(x: x, y: row - side / 2, width: side, height: side)
         }
     }
 
@@ -154,8 +157,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     }
 
     @objc private func sendPressed() { actions.submit() }
-    @objc private func historyPressed() { actions.history() }
-    @objc private func settingsPressed() { actions.settings() }
+    @objc private func crossPressed() { actions.close() }
     func controlTextDidChange(_ n: Notification) { actions.type(field.stringValue) }
     func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
         switch s {
@@ -194,7 +196,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         motion.advance(min(0.05, now - last), voice: motion.mode == .open ? 0 : actions.level())
         last = now
         let shown = motion.mode == .open ? max(0, min(1, (motion.open.value - 0.72) / 0.26)) : 0
-        for v in [field, history, gear, send] as [NSView] {
+        for v in [field, cross, send] as [NSView] {
             let a = v === send && field.stringValue.isEmpty ? 0 : shown
             v.alphaValue = a
             // The field takes the keys from the start, before it can be seen.

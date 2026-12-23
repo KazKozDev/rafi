@@ -425,6 +425,10 @@ RECOVERY_HINTS = {
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
     "in an app that is already open.",
+    "open_timeout": "it is still opening: a cold start can take longer than the app waits. Do not open it again. If the "
+    "newest screenshot does not show it yet, write wait 2000 and look again.",
+    "open_not_frontmost": "it opened, but its window is not in front yet. Look at the newest screenshot: if it is still "
+    "not there, write wait 1000 and look again.",
     "quit_failed": "macOS refused the quit request. Tell the user the app did not quit.",
     "quit_still_running": "the app is still running after the quit attempt. Report that it did not close.",
     "quit_not_found": "no app has that name on this computer. Use the exact app name (the client also "
@@ -445,6 +449,10 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and tell the user to bring that app to the front.",
 }
+# Sent, but what came of it was not seen: not a line that did not run.
+UNCONFIRMED = frozenset(
+    {"open_timeout", "open_not_frontmost", "click_unverified", "type_unverified", "replacement_unverified"}
+)
 NAME_NOT_FOUND = frozenset({"open_not_found", "quit_not_found"})
 MAX_APP_NAMES = 8_000  # characters
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
@@ -785,10 +793,12 @@ class SessionBrain(Brain):
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
             elif (hint := recoverable(error, s.mode, s.installed_apps)) and self._recoveries < MAX_RECOVERIES:
-                # The client refused the line and posted nothing: tell the
-                # planner why and let it try another way on the next turn.
+                # The client refused the line, or could not see what came of
+                # it: tell the planner, and let it go on from the next screen.
                 self._recoveries += 1
-                self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
+                code = error.split(":")[0]
+                outcome = "was sent, not confirmed" if code in UNCONFIRMED else "did not run"
+                self.feedback.append(f"{cmd.raw} {outcome} ({code}): {hint}")
             else:
                 self.killswitch.trigger("command failed or denied")
         elif cmd.verb == "note":

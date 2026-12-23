@@ -183,6 +183,21 @@ private enum PCMFirst {
     #expect(sent().filter { PCMFirst.sample($0) == 1 }.count == 20)
 }
 
+@MainActor @Test func theOrbComesUpWhenTheNameIsHeard() async {
+    let rig = Rig("orb")
+    var shown = 0
+    rig.state.showOrb = { shown += 1 }
+    rig.mic.say(20)
+    rig.recognizer.result("графики")
+    await settle()
+    #expect(shown == 0, "it is not the name")
+    rig.mic.say(30, loud: false)
+    rig.mic.say(20)
+    rig.recognizer.result("Рафики")
+    await settle()
+    #expect(rig.state.live && shown == 1)
+}
+
 @MainActor @Test func theNameIsHeardDuringATaskButNotWhileRafiSpeaks() async {
     let rig = Rig("rest")
     var speaking = false

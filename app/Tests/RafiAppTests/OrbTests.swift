@@ -108,3 +108,17 @@ private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMot
     editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     #expect(log.suffix(2) == ["привет", "submit"])
 }
+
+@MainActor @Test func theFieldHasOnlySendAndTheSameCrossAsAnAnswer() throws {
+    let view = OrbView()
+    view.frame = CGRect(x: 0, y: 0, width: OrbView.openWidth, height: OrbView.height)
+    var closed = false
+    view.actions.close = { closed = true }
+    view.layout()
+    let buttons = view.subviews.compactMap { $0 as? NSButton }
+    #expect(Set(buttons.compactMap { $0.accessibilityLabel() }) == ["Send", "Close"])
+    let cross = try #require(buttons.first { $0.accessibilityLabel() == "Close" })
+    #expect(abs(cross.frame.maxX - (view.bounds.midX + OrbMotion.openWidth / 2 - OrbView.edge)) < 1)
+    cross.performClick(nil)
+    #expect(closed)
+}
