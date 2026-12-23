@@ -948,13 +948,13 @@ def test_the_answer_is_told_when_the_review_cannot_be_sent(monkeypatch):
 HELPER = "dashscope:deepseek-v4.1-flash-1214"
 
 
-async def helped_agent(monkeypatch, *, line="open " + '"Photoshop"'):
+async def helped_agent(monkeypatch, *, line="open " + '"Editor"'):
     """An agent with a helper; `act` fails like an app that is not there."""
     s, agent, sent = await working_agent(monkeypatch)
     monkeypatch.setattr(FakeLiveBackend, "planner", HELPER, raising=False)
     s.live_act = AsyncMock(return_value=[f"{line} (error: open_not_found)"])
-    s.act_feedback = "no app has that name. Installed apps: Adobe Photoshop 2025, Safari."
-    task = s.tasks.add("open Photoshop")
+    s.act_feedback = "no app has that name. Installed apps: Example Editor 2025, Safari."
+    task = s.tasks.add("open Editor")
     s.tasks.note("The new file is open.", task.id)
     ended = asyncio.Event()
 
@@ -970,9 +970,9 @@ def test_a_failed_action_tells_the_model_why_and_what_is_there(monkeypatch):
     async def run():
         s, agent, _, _ = await helped_agent(monkeypatch)
         try:
-            result = await agent.tool_act(['open "Photoshop"', "press enter"])
+            result = await agent.tool_act(['open "Editor"', "press enter"])
             assert result["error"].endswith("(error: open_not_found)")
-            assert "Adobe Photoshop 2025" in result["hint"] and result["not_run"] == ["press enter"]
+            assert "Example Editor 2025" in result["hint"] and result["not_run"] == ["press enter"]
         finally:
             await s.close()
 
@@ -984,13 +984,13 @@ def test_a_model_that_stops_on_a_failure_hands_over_once_and_reports_once(monkey
         s, agent, sent, ended = await helped_agent(monkeypatch)
         agent.speak, s.emit_media = True, AsyncMock()
         try:
-            await agent.typed("open photoshop and make a new file")
-            await act(agent, "1", 'open "Photoshop"')
+            await agent.typed("open editor and make a new file")
+            await act(agent, "1", 'open "Editor"')
             await agent._on_event(LiveEvent("audio_out", audio=b"gave up"))
-            await reply(agent, "Photoshop is not installed.")
+            await reply(agent, "Editor is not installed.")
             await until(lambda: s.start.await_count == 1)
             options = s.start.await_args.kwargs
-            assert s.start.await_args.args == ("open photoshop and make a new file",)
+            assert s.start.await_args.args == ("open editor and make a new file",)
             assert options["key"] == s.typed_task is not None  # the same task goes on
             assert options["provider"] == HELPER and "open_not_found" in options["hints"][0]
             await reply(agent, "Still working on it.")
@@ -1002,7 +1002,7 @@ def test_a_model_that_stops_on_a_failure_hands_over_once_and_reports_once(monkey
             await reply(agent, "The new file is open.")
             assert said(s) == ["The new file is open."]
             assert [c.args[1] for c in s.emit_media.await_args_list] == [b"done"]
-            await act(agent, "2", 'open "Photoshop"')
+            await act(agent, "2", 'open "Editor"')
             await reply(agent, "It failed again.")
             await until(lambda: "NOTHING_LEFT" in sent.await_args.args[0])
             assert s.start.await_count == 1  # once per request
@@ -1034,13 +1034,13 @@ def test_a_helper_that_cannot_start_leaves_the_answer_to_the_model(monkeypatch):
         s, agent, sent, _ = await helped_agent(monkeypatch)
         s.start = AsyncMock(side_effect=ValueError("no key"))
         try:
-            await agent.typed("open photoshop")
-            await act(agent, "1", 'open "Photoshop"')
+            await agent.typed("open editor")
+            await act(agent, "1", 'open "Editor"')
             await reply(agent, "It is not there.")
             await until(lambda: "NOTHING_LEFT" in sent.await_args.args[0])
             assert not agent.helping
-            await reply(agent, "Photoshop did not open.")
-            assert said(s) == ["Photoshop did not open."]
+            await reply(agent, "Editor did not open.")
+            assert said(s) == ["Editor did not open."]
         finally:
             await s.close()
 

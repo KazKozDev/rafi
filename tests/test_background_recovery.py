@@ -445,8 +445,8 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
 def test_the_installed_apps_are_named_only_when_a_name_was_not_found():
     from rafi.server.dispatch import _app_names
 
-    apps = _app_names({"via": "none", "apps": "Adobe Photoshop 2025, Safari"})
-    assert "Adobe Photoshop 2025" in recoverable("open_not_found", "background", apps)
+    apps = _app_names({"via": "none", "apps": "Example Editor 2025, Safari"})
+    assert "Example Editor 2025" in recoverable("open_not_found", "background", apps)
     assert "Adobe" not in recoverable("quit_failed", "background", apps)
     for bad in (None, {}, {"apps": 3}, {"apps": "a\nb"}, {"apps": "x" * 9_000}):
         assert _app_names(bad) == ""

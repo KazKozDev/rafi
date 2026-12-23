@@ -59,16 +59,16 @@ import Testing
         #expect(path(resolve(id)) == real(first))
     }
 
-    /// Photoshop sits in a folder of its own, under a name with a year.
+    /// A versioned app sits in a folder of its own, under a name with a year.
     @Test func anAppInAFolderOfItsOwnOpensByItsExactNameAndEveryListedNameOpens() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let photoshop = try writeApp(in: dir.appendingPathComponent("Adobe Photoshop 2025"), file: "Adobe Photoshop 2025")
+        let editor = try writeApp(in: dir.appendingPathComponent("Example Editor 2025"), file: "Example Editor 2025")
         try writeApp(in: dir, file: "Telegram")
         func resolve(_ query: String) -> OpenTarget? { ApplicationNames.installed(query, directories: [dir.path]) }
-        #expect(path(resolve("Adobe Photoshop 2025")) == real(photoshop))
-        #expect(resolve("Photoshop") == nil)
-        #expect(ApplicationNames.all(directories: [dir.path]) == ["Adobe Photoshop 2025", "Telegram"])
+        #expect(path(resolve("Example Editor 2025")) == real(editor))
+        #expect(resolve("Editor") == nil)
+        #expect(ApplicationNames.all(directories: [dir.path]) == ["Example Editor 2025", "Telegram"])
         #expect(ApplicationNames.all(directories: [dir.path]).allSatisfy { resolve($0) != nil })
     }
 
@@ -77,7 +77,7 @@ import Testing
             let ex = Executor(mode: .background, targetApp: target, poster: RecordingPoster())
             ex.resolveOpen = { _ in nil }
             ex.installedApps = { ["Notes", "Safari"] }
-            let out = ex.open("Photoshop")
+            let out = ex.open("Editor")
             #expect(out.error == "open_not_found" && out.observed["apps"] == apps)
         }
     }

@@ -20,12 +20,12 @@ from test_live_on_demand import helped_agent, HELPER
     [
         ("нарисуй красный круг", True),
         ("выбери интрумент и нарисуй красный круг", True),
-        ("открой фотошоп создай новый файл напиши привет мир", True),
+        ("открой редактор создай новый файл напиши привет мир", True),
         ("посмотри на сайте грамота ру как пишется ютуб", True),
         ("Поищи в Google, кто участник выборов во Франции.", True),
         ("как пишется слово YouTube.", False),
         ("Покажи где инструмент Эллипс", False),
-        ("draw a circle in Photoshop", True),
+        ("draw a circle in Editor", True),
         ("How do I delete a layer?", False),
         ("покажи, где нажать", False),
         ("не отправь случайно", False),
@@ -123,7 +123,7 @@ async def replay(monkeypatch, goal, turns, scores, error=None, *, live=False, ap
 
 
 @pytest.mark.parametrize("score, state", [(0.96, "done"), (0.5, "stopped"), (None, "stopped")])
-def test_photoshop_text_recovery(monkeypatch, score, state):
+def test_text_recovery(monkeypatch, score, state):
     d, lines, checks, seen = asyncio.run(
         replay(
             monkeypatch,
@@ -213,7 +213,7 @@ def test_repeated_click_switches_strategy(monkeypatch):
     d, lines, _, seen = asyncio.run(
         replay(
             monkeypatch,
-            "открой фотошоп создай новый файл",
+            "открой редактор создай новый файл",
             [["click 43 25"]] * 3 + [["press cmd+n"], ['done "создан"']],
             [0.98],
         )
@@ -325,15 +325,15 @@ def test_goal_correction_during_verification_invalidates_old_answer():
     asyncio.run(run())
 
 
-def test_photoshop_escape_continues_to_next_decision(monkeypatch):
+def test_escape_continues_to_next_decision(monkeypatch):
     d, lines, checks, seen = asyncio.run(
         replay(
             monkeypatch,
-            "открой фотошоп создай новый документ нарисуй красный круг",
+            "открой редактор создай новый документ нарисуй красный круг",
             [
-                ['open "Adobe Photoshop 2025"'],
+                ['open "Example Editor 2025"'],
                 ["press cmd+n"],
-                ["click 831 497"],
+                ["click 320 240"],
                 ["press escape"],
                 ["drag 50 50 150 150"],
                 ['done "нарисован"'],
@@ -394,11 +394,11 @@ def test_observation_never_reissues_action(monkeypatch, receive):
     asyncio.run(run())
 
 
-def test_photoshop_misses_count_across_escape_and_jitter():
+def test_misses_count_across_escape_and_jitter():
     progress = Progress("create file", None)
-    for i, line in enumerate(["click 831 498", "press escape", "click 831 499", "press escape"]):
+    for i, line in enumerate(["click 320 240", "press escape", "click 320 241", "press escape"]):
         progress.steps.append(Step(line, i, None, changed=True))
-    assert progress.loops("double 840 498")
+    assert progress.loops("double 329 240")
     assert not progress.loops("click 981 646")
 
 
@@ -416,6 +416,16 @@ def test_local_label_matches(monkeypatch, matches, expected):
 
     monkeypatch.setattr(labels, "_read", lambda f: matches)
     assert labels.label_center(Frame(b"", 1280, 831, 0), "Create") == expected
+
+
+@pytest.mark.parametrize("label,width,height", [("Apply", 800, 600), ("Готово", 1920, 1080), ("Next", 1080, 1920)])
+def test_label_uses_current_frame_and_caption(monkeypatch, label, width, height):
+    from rafi.server import labels
+
+    frame = Frame(b"", width, height, 0)
+    monkeypatch.setattr(labels, "_read", lambda f: [(label, 1.0, 0.25, 0.75)])
+    assert labels.label_center(frame, label) == (width // 4, height * 3 // 4)
+    assert labels.label_center(frame, "Other") is None
 
 
 @pytest.mark.parametrize("hit, expected", [(True, ["click 981 646"]), (False, [])])
@@ -451,5 +461,5 @@ def test_local_label_click_respects_denial(monkeypatch):
     d, lines, checks, seen = asyncio.run(
         replay(monkeypatch, "delete the file", [['point "Delete"'], ['done "deleted"']], [0.98], approve=False)
     )
-    assert 'point "Create"' in seen[0][0]
+    assert 'point "<label>"' in seen[0][0]
     assert not lines and not checks and d["state"] == "stopped", (d, lines)

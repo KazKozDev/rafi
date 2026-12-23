@@ -6,7 +6,7 @@ from io import BytesIO
 
 from PIL import Image
 
-INSTRUCTION = """For a labelled button or menu item use point "Create" with its EXACT visible text.
+INSTRUCTION = """For a labelled button or menu item use point "<label>" replacing <label> with its EXACT visible text.
 This command clicks its center using local text detection. Prefer an element ID if available.
 Do not guess coordinates for labels. Use click X Y for icons and canvas positions only.
 If the button was missed, use point with the label or its keyboard shortcut, never nudge the same guess."""
