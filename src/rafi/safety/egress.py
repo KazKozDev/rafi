@@ -10,12 +10,11 @@ the user's own configuration instead of taking the caller's word:
   flags;
 - the specs the user lists in `allowed_providers` / `allowed_deciders`
   (user config or environment only: a cloned repo's config cannot add any,
-  config.CWD_CONFIG_UNTRUSTED). An entry without a model (`openrouter`)
+  config.CWD_CONFIG_UNTRUSTED). An entry without a model (`dashscope`)
   allows any model of that vendor, and `*` allows any spec (the user opts
   out of the check);
 - local ones that send nothing off this computer: the offline deciders, the
-  scripted `fake` provider, and self-hosted servers (Ollama, LM Studio,
-  vLLM, OpenAI-compatible, Nemotron) whose configured address is loopback.
+  scripted `fake` provider, and self-hosted servers (Ollama, Nemotron) whose configured address is loopback.
 
 Anything else is refused with a ValueError that says what is allowed. It is
 never replaced by another backend.
@@ -33,7 +32,7 @@ OFFLINE_DECIDERS = frozenset({"local", "heuristic", "none", "fake"})
 OFFLINE_PROVIDERS = frozenset({"fake"})
 # Vendors that talk to a server the user runs: local only when its configured
 # address is loopback (Config.base_url, which the user config sets).
-SELF_HOSTED = frozenset({"openai-compatible", "ollama", "lmstudio", "vllm", "nemotron"})
+SELF_HOSTED = frozenset({"ollama", "nemotron"})
 
 
 def _loopback_server(cfg: Config, vendor: str) -> bool:
@@ -63,10 +62,9 @@ def is_local(kind: str, spec: str, cfg: Config) -> bool:
 def keep_local(cfg: Config) -> list[str]:
     """A planner on this computer keeps every job on it.
 
-    With Ollama, LM Studio, vLLM or another loopback server as the planner,
-    the default safety checker (an OpenAI model) is not used just because a
-    key for it is in the environment: the check falls back to the offline
-    'local' checker. A checker the user named (config file, RAFI_* variable
+    With Ollama as the planner, a hosted safety checker is not used just
+    because a key for it is in the environment: the check falls back to the
+    offline 'local' checker. A checker the user named (config file, RAFI_* variable
     or flag, `cfg.named`) is kept. Changes `cfg`; returns what it changed, in plain words.
     """
     if not is_local("provider", cfg.provider, cfg):

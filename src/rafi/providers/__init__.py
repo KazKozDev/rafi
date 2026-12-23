@@ -13,30 +13,12 @@ __all__ = ["get_provider", "VENDORS", "Provider", "Message", "Frame", "ToolSpec"
 
 # vendor alias -> module name inside rafi.providers
 VENDORS: dict[str, str] = {
-    "openai": "openai_responses",
-    "openai-responses": "openai_responses",
-    "openai-realtime": "openai_realtime",
-    "realtime": "openai_realtime",
-    "anthropic": "anthropic",
-    "claude": "anthropic",
+    "dashscope": "openai_compatible",
     "gemini": "gemini",
     "google": "gemini",
     "gemini-live": "gemini_live",
     "gemini-computer-use": "gemini_computer_use",
-    "openrouter": "openrouter",
-    "deepseek": "deepseek",
-    "dashscope": "openai_compatible",
-    "alibaba": "openai_compatible",
-    "deepinfra": "openai_compatible",
-    "fireworks": "openai_compatible",
-    "baseten": "openai_compatible",
-    "vercel": "vercel",
-    "openai-compatible": "openai_compatible",
-    "ollama": "openai_compatible",
-    "lmstudio": "openai_compatible",
-    "vllm": "openai_compatible",
-    "chatgpt": "chatgpt",
-    "codex": "chatgpt",
+    "ollama": "ollama",
     "fake": "fake",
 }
 
@@ -65,11 +47,10 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
     mod_name = VENDORS.get(vendor)
     if mod_name is None:
         raise ConfigError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
-    if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
+    if not model and vendor not in ("fake", "ollama"):  # ollama: = the Gemma 4 that is here
         raise ConfigError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
     try:
         module = importlib.import_module(f"{__name__}.{mod_name}")
     except ModuleNotFoundError as exc:
         raise ConfigError(f"provider {vendor!r} is not available in this build ({exc.name})") from exc
-    extra = {"vendor": vendor} if mod_name == "openai_compatible" else {}
-    return instantiate(module, "Provider", model, config, **extra)
+    return instantiate(module, "Provider", model, config)

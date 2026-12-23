@@ -98,9 +98,9 @@ the client, the brain or its metadata.
 
 Hosted services: the brain the AppImage or the Windows client
 starts by itself keeps the shell's keys but runs with `serve
---only-named-hosted`, so the safety check and speech-to-text use a hosted
-model only when you named one (`decider` / `stt` in the config file,
-`RAFI_DECIDER` / `RAFI_STT`, `--decider` / `--stt`). Both
+--only-named-hosted`, so the safety check uses a hosted
+model only when you named one (`decider` in the config file,
+`RAFI_DECIDER`, `--decider`). Both
 clients print at the start of every run which hosted services the brain sends
 the screen, text or audio to, from its `session.created`; a job an older brain
 does not report is printed as "an unknown service". `Rafi.AppImage brain`

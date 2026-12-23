@@ -115,9 +115,6 @@ make_app() {
     cp "$icon" "$app/Contents/Resources/$(basename "$icon")"
   fi
   if [ "$name" = Rafi ]; then
-    # The benchmark's model picks (best overall, best value, best local per
-    # provider), read by the app for its defaults and the Models page.
-    cp ../src/rafi/model_picks.json "$app/Contents/Resources/model_picks.json"
     # The logo and icons of Settings, and the voice samples it plays.
     cp -R Resources/Orb.png Resources/Icons Resources/Voices "$app/Contents/Resources/"
   fi

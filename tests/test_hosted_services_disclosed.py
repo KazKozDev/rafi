@@ -1,8 +1,6 @@
 """Every hosted service the brain sends to is disclosed.
 
-A brain started by hand, with a hosted planner and an OpenAI key in its
-shell, uses OpenAI for the safety check. The app named
-only its own settings, so it never said OpenAI. Now:
+The safety check can go to another company than the planner, so:
 
 - session.created reports the safety check next to the planner, so the app
   (and the Windows and Linux clients) can name every company the brain
@@ -27,20 +25,20 @@ from rafi import server as server_mod
 from rafi.config import Config
 from rafi.server.dispatch import MissingKey
 
-HOSTED_DECIDER = Config().decider
-PLANNER = "anthropic:claude-sonnet-5"
+HOSTED_DECIDER = "structured:dashscope:qwen3.8-omni-flash"
+PLANNER = "gemini:gemini-3.5-flash-lite"
 
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    """No user config, no RAFI_/RAFI_ variables; OpenAI and Anthropic keys set."""
+    """No user config, no RAFI_/RAFI_ variables; DashScope and Gemini keys set."""
     for name in list(os.environ):
         if name.startswith(("RAFI_", "RAFI_")):
             monkeypatch.delenv(name)
     monkeypatch.setattr(config_mod, "CONFIG_PATHS", [tmp_path / "none.toml"])
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-not-real")
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-ant-test-not-real")
     return monkeypatch
 
 
@@ -57,27 +55,16 @@ def serve_config(env, *argv):
     return seen["cfg"]
 
 
-def test_the_premise_a_key_in_the_shell_picks_openai(env):
-    cfg = serve_config(env)
-    assert cfg.decider == HOSTED_DECIDER
-    assert HOSTED_DECIDER.startswith("openai:")
-
-
-def test_only_named_hosted_keeps_unnamed_jobs_on_this_computer(env, capsys):
-    cfg = serve_config(env, "--only-named-hosted")
+@pytest.mark.parametrize("flags", [[], ["--only-named-hosted"]])
+def test_a_key_in_the_shell_alone_picks_no_hosted_check(env, flags):
+    cfg = serve_config(env, *flags)
     assert (cfg.provider, cfg.decider) == (PLANNER, "local")
-    out = capsys.readouterr().out
-    assert (
-        f"note: this brain sends data only to hosted services you named, so the safety check uses the offline 'local' checker instead of {HOSTED_DECIDER}"
-        in out
-    )
-    assert "Settings > Voice" not in out  # the Windows client has no Settings window
 
 
 def test_only_named_hosted_keeps_what_the_user_named(env):
-    env.setenv("RAFI_DECIDER", "structured:anthropic:claude-haiku-5")
+    env.setenv("RAFI_DECIDER", "structured:gemini:gemini-3.5-flash-lite")
     cfg = serve_config(env, "--only-named-hosted")
-    assert cfg.decider == "structured:anthropic:claude-haiku-5"
+    assert cfg.decider == "structured:gemini:gemini-3.5-flash-lite"
     assert cfg.kept_local == []
 
 
@@ -87,27 +74,6 @@ def test_only_named_hosted_keeps_the_config_files_choice(env, tmp_path):
     env.setattr(config_mod, "CONFIG_PATHS", [path])
     cfg = serve_config(env, "--only-named-hosted")
     assert cfg.decider == HOSTED_DECIDER
-
-
-def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys):
-    # The default app setup: a hosted planner that is not OpenAI, its key from
-    # the Keychain, no OpenAI key saved. Nothing may name OpenAI, or the saved
-    # consent would never cover what session.created reports.
-    env.delenv("OPENAI_API_KEY")
-    env.delenv("ANTHROPIC_API_KEY")
-    env.setenv("OPENROUTER_API_KEY", "sk-or-test-not-real")
-    env.setenv("RAFI_APP_KEYS", "OPENROUTER_API_KEY")
-    seen = {}
-
-    async def fake_serve(host, port, cfg):
-        seen["cfg"] = cfg
-
-    env.setattr(server_mod, "serve", fake_serve)
-    args = cli.build_parser().parse_args(["serve", "--provider", "openrouter:google/gemini-3.1-flash-lite"])
-    args.func(args)
-    cfg = seen["cfg"]
-    assert cfg.decider == "local"
-    assert "speech-to-text" not in capsys.readouterr().out
 
 
 def test_the_linux_appimage_starts_its_brain_with_only_named_hosted():
@@ -145,9 +111,9 @@ def test_session_created_reports_the_safety_check():
 
 def test_missing_key_points_the_apps_brain_at_settings(monkeypatch):
     monkeypatch.delenv("RAFI_APP_KEYS", raising=False)
-    by_hand = str(MissingKey("anthropic", "ANTHROPIC_API_KEY"))
-    assert by_hand == "No key for Anthropic. Add it in Settings > Intelligence, or export ANTHROPIC_API_KEY=<your key>."
+    by_hand = str(MissingKey("gemini", "GEMINI_API_KEY"))
+    assert by_hand == "No key for Gemini. Add it in Settings > Intelligence, or export GEMINI_API_KEY=<your key>."
     monkeypatch.setenv("RAFI_APP_KEYS", "")  # the app started this brain, with no key saved
-    from_app = str(MissingKey("anthropic", "ANTHROPIC_API_KEY"))
-    assert from_app == "No key for Anthropic. Paste it in Settings > Intelligence."
-    assert "ANTHROPIC_API_KEY" not in from_app
+    from_app = str(MissingKey("gemini", "GEMINI_API_KEY"))
+    assert from_app == "No key for Gemini. Paste it in Settings > Intelligence."
+    assert "GEMINI_API_KEY" not in from_app

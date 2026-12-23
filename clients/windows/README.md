@@ -155,18 +155,14 @@ and `rafi-windows` both work by name in a new terminal.
 - **Keys and hosted services.** The brain the client or the Start menu entry
   starts keeps the keys set in the shell (that is where the planner's key
   lives on Windows), but runs with `serve --only-named-hosted`: the safety
-  check and speech-to-text use a hosted model only when you named one
-  (`decider` / `stt` in the brain's config file, `RAFI_DECIDER` /
-  `RAFI_STT`, or `--decider` / `--stt` to `rafi-brain.cmd`).
-  Otherwise the safety check is the offline `local` checker and push to talk
-  is off, even with `OPENAI_API_KEY` set, and the brain prints a `note:`
-  saying so. Every run then prints which hosted services the
-  brain sends the screen, text or audio to, from its `session.created`, for
-  example `hosted services the brain sends screen, text or audio to:
-  Anthropic (planner)`. A self-hosted server is named when its
-  `RAFI_<VENDOR>_BASE_URL` in this shell is not loopback; an
-  OpenAI-compatible server without one is named as "set in the brain's
-  config". `rafi-brain.cmd` run by hand does not add the flag.
+  check uses a hosted model only when you named one (`decider` in the
+  brain's config file, `RAFI_DECIDER`, or `--decider` to
+  `rafi-brain.cmd`). Otherwise it is the offline `local` checker. Every
+  run then prints which hosted services the brain sends the screen or text
+  to, from its `session.created`, for example `hosted services the brain
+  sends screen or text to: Google (planner)`. A self-hosted server is named
+  when its `RAFI_<VENDOR>_BASE_URL` in this shell is not loopback.
+  `rafi-brain.cmd` run by hand does not add the flag.
 
 - **What a user sees.** The installer shows the license, its progress and a
   last page that says where Rafi was installed and that it is in the

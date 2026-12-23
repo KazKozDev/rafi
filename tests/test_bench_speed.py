@@ -55,7 +55,6 @@ def args(tmp_path, **kw):
         timeout=20,
         scratch=str(tmp_path),
         planner="fake",
-        codex_start_ms=0,
         busy_screen=False,
         busy_ms=250,
     )
@@ -147,20 +146,6 @@ def test_trace_runs_offline_through_the_real_wire(bench, tmp_path, monkeypatch, 
     assert scroll["planner_turns"] == 0 and scroll["action_ms"] is not None
     click = results["click"][0]
     assert click["ok"] and click["pointer_ms"] is not None and click["pointer_ms"] <= click["action_ms"], click
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="no Codex is trusted on Windows yet")
-def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path, monkeypatch):
-    """--planner codex-stub: the chatgpt: provider on tests/codex_stub.py, a
-    fresh app-server per run that takes --codex-start-ms to answer."""
-    monkeypatch.setattr(os, "environ", os.environ.copy())
-    from rafi.server import dispatch
-
-    monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    a = args(tmp_path, scenario="search", planner="codex-stub", codex_start_ms=400)
-    (run,) = asyncio.run(bench.main_async(a))["search"]
-    assert run["ok"] and run["planner_turns"] == 1, run
-    assert run["action_ms"] > run["endpoint_ms"]
 
 
 def test_a_busy_screen_counts_frames_and_skips_uploads_the_table_answers(bench, tmp_path, monkeypatch):

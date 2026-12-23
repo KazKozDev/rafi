@@ -22,7 +22,6 @@ from ..brain import BrainConfig
 from ..brain.loop import REFUSED_STUCK
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
-from ..config import split_spec
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
@@ -39,7 +38,7 @@ from ..tasks import TaskStore
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from .dispatch import NAME_NOT_FOUND, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from . import routines
 
 HEADER = struct.Struct(">BdI")
@@ -47,9 +46,6 @@ OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
 MODES = {"background"}
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
-# Planners with a local process to start before the first request (Codex's
-# app-server). HTTP providers already reuse one pooled connection.
-WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
@@ -291,7 +287,6 @@ class Session:
         self.status = "Listening"
         self.fresh_after = None
         self.capture = None
-        self.warming = None  # the chosen provider getting ready (warm_provider)
         self.display = 0
         self.live = None
         # Live start attempts so far: a late stop of an older Live reports its
@@ -349,6 +344,8 @@ class Session:
         # the user's Memory: kept only while memory is on (memory.set with
         # text), dropped when it is cleared, when the mode changes and after
         # HISTORY_TTL_S. In this session only; never in run logs.
+        self.installed_apps = ""  # named by the client when an open or quit found no such app
+        self.act_feedback = ""  # why the last Live line did not run, in plain words
         self.live_log = LiveLog()  # carries the conversation from one Live session to the next
         self.live_options = None  # of the last live_start, to reconnect with
         self.typed_task = None  # the task of a typed request Live is working on
@@ -488,21 +485,6 @@ class Session:
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
         await self.emit("computer.label.updated", label=self.status)
-        if self.warming is None and split_spec(self.cfg.provider)[0] in WARM_VENDORS:
-            self.warming = asyncio.create_task(self.warm_provider())
-
-    async def warm_provider(self):
-        """Get the configured planner ready while the user is still speaking:
-        for Codex, start its app-server now (shared, so a request that comes
-        first waits for this start instead of a second one). Only that local
-        process starts; nothing about the screen is sent. Any failure is left
-        for the first request to report, as before."""
-        try:
-            await get_provider(self.cfg.provider, self.cfg).warm()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log(f"provider warm-up skipped: {type(exc).__name__}")
 
     def media(self, msg):
         kind, ts, seq = HEADER.unpack_from(msg)
@@ -685,8 +667,6 @@ class Session:
                         d.get("provider"),
                         speak=d.get("speak") is True,
                         voice=voice_name(d.get("voice")),
-                        early_navigation=d.get("earlyNavigation") is True,
-                        qwen_audio=d.get("qwenAudio") is True,
                         auto_close=d.get("autoClose") is True,
                     )
             case "live.stop":
@@ -910,7 +890,7 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, hints=()):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -962,6 +942,7 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        b.hints.extend(hints)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
@@ -1174,7 +1155,6 @@ class Session:
 
     # The client looked the name up and did nothing: the model may still know
     # what the user meant ("телеграм" is Telegram, "яндекс" a web page).
-    NAME_NOT_FOUND = frozenset({"open_not_found", "quit_not_found"})
     NAME_HINT = (
         'There is no app or folder named "{name}" on this computer. Work out what the user means: '
         "an app under its real name, a website, or something inside an app."
@@ -1183,7 +1163,7 @@ class Session:
     def model_may_know(self, code, intent):
         """True when an instant open or quit that found no such name should go
         on to the model: not for a link, and only with a model that can run."""
-        if code not in self.NAME_NOT_FOUND or instant_link(intent.text or "") or scripted(self.cfg.provider):
+        if code not in NAME_NOT_FOUND or instant_link(intent.text or "") or scripted(self.cfg.provider):
             return False
         try:
             self.require_key(self.cfg.provider)
@@ -1261,7 +1241,8 @@ class Session:
                 code = why.split(":")[0]
                 if self.model_may_know(code, intent):
                     planner = self.brain(decider=decider, planning=True)
-                    planner.hints.append(self.NAME_HINT.format(name=intent.text[:80]))
+                    apps = f" Installed apps: {self.installed_apps}." if self.installed_apps else ""
+                    planner.hints.append(self.NAME_HINT.format(name=intent.text[:80]) + apps)
                     self.stopped.discard(t.id)
                     status = "handed_over"
                 else:
@@ -1320,10 +1301,7 @@ class Session:
         """Give a typed request to the Live model, the one that hears the
         voice, opening Live when the client asks for it (`options`, as in
         live.start). False when it is not for Live: an instant command or a
-        routine, a correction to a running task, a model that takes no text
-        (Gemini Duplex), or Live that does not start. `start` runs it then."""
-        from ..live import takes_text
-
+        routine, a correction to a running task, or Live that does not start. `start` runs it then."""
         if not isinstance(text, str) or not text.strip() or (self.live is None and options is None):
             return False
         front = self.state.get("frontmost_app")
@@ -1337,14 +1315,11 @@ class Session:
             return False
         if self.live is None:
             provider = options.get("provider")
-            if not takes_text(provider if isinstance(provider, str) else self.cfg.live_provider):
-                return False
             try:
                 await self.live_start(
                     provider,
                     speak=options.get("speak") is True,
                     voice=voice_name(options.get("voice")),
-                    early_navigation=options.get("earlyNavigation") is True,
                     auto_close=options.get("autoClose") is True,
                 )
             except LiveStartError:
@@ -1352,8 +1327,7 @@ class Session:
             if self.live is not None:
                 self.live.typed_only = True
         agent = self.live
-        # A fallback model may take no text although the chosen one does.
-        if agent is None or getattr(agent.backend, "text_turns", True) is not True:
+        if agent is None:
             return False
         await self.begin_typed(text.strip())
         # Not awaited here: it waits for a screen frame, which arrives through
@@ -1434,8 +1408,6 @@ class Session:
         self,
         provider=None,
         speak=False,
-        early_navigation=False,
-        qwen_audio=False,
         auto_close=False,
         voice=None,
     ):
@@ -1444,9 +1416,9 @@ class Session:
             LiveAgent,
             Resolver,
             fallbacks,
-            is_qwen_omni,
             make_backend,
             make_grounder,
+            speaks,
         )
 
         if self.live is not None and self.live.typed_only:
@@ -1461,8 +1433,6 @@ class Session:
         self.live_options = {
             "provider": provider,
             "speak": speak,
-            "early_navigation": early_navigation,
-            "qwen_audio": qwen_audio,
             "auto_close": auto_close,
             "voice": voice,
         }
@@ -1480,7 +1450,6 @@ class Session:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
-        omni = is_qwen_omni(spec)
         # The chosen model first, then the same company's fallbacks (a model
         # out of quota or not served yet). A client other than the app gets a
         # fallback only when the brain's config allows it too.
@@ -1496,7 +1465,7 @@ class Session:
         for n, candidate in enumerate(candidates):
             backend = None
             try:
-                options = {"speak": speak, "voice": voice} if candidate == spec and omni else {}
+                options = {"speak": speak, "voice": voice} if speaks(candidate) else {}
                 backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms, **options)
                 grounder = make_grounder(cfg, candidate)
                 ax = self.ax_query if "ax.query" in self.capabilities else None
@@ -1504,7 +1473,6 @@ class Session:
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
-                agent.early_navigation = early_navigation
                 agent.auto_close = IdleRules() if auto_close else None
                 await agent.start()
                 break
@@ -1639,7 +1607,10 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.brain().raw(lines)
+                b = self.brain()
+                out = await b.raw(lines)
+                self.act_feedback = b.feedback[-1] if b.feedback else ""
+                return out
             finally:
                 await self.label("Listening")
 
@@ -1722,10 +1693,6 @@ class Session:
             cleanup.push_async_callback(self.live_stop, notify=False)
             if self.topic_job is not None:
                 self.topic_job.cancel()
-            if self.warming and not self.warming.done():
-                self.warming.cancel()  # a half-started app-server is closed by shared_client
-                with suppress(asyncio.CancelledError):
-                    await self.warming
             await self.stop(False)
 
     async def call(self, op, **args):

@@ -72,7 +72,7 @@ BANNER = (0, H - 96, W, H)  # --busy-screen: an animated banner, not in the acce
 
 # Frames handed to a model in this process (the planner, and the decider for
 # risk, completion and stale-plan questions): what a cloud model would be
-# sent. Counted where the fake model, the fake decider and Codex take their
+# sent. Counted where the fake model and the fake decider take their
 # images (count_model_frames), so the brain itself is unchanged.
 MODEL_FRAMES = {"planner": 0, "decider": 0}
 
@@ -80,12 +80,11 @@ MODEL_FRAMES = {"planner": 0, "decider": 0}
 def count_model_frames():
     """Count images at the model calls of this process; returns the undo."""
     from rafi.decide.fake import FakeDecider
-    from rafi.providers.chatgpt import ChatGPTProvider
     from rafi.providers.fake import FakeProvider
 
-    saved = [(FakeProvider, "stream", FakeProvider.stream), (ChatGPTProvider, "stream", ChatGPTProvider.stream)]
+    saved = [(FakeProvider, "stream", FakeProvider.stream)]
     saved.append((FakeDecider, "decide", FakeDecider.decide))
-    for cls, _, orig in saved[:2]:
+    for cls, _, orig in saved[:1]:
 
         def stream(self, messages, *, images=(), _orig=orig, **kw):
             MODEL_FRAMES["planner"] += len(images)
@@ -365,27 +364,6 @@ def replay_table(results: dict) -> str:
     return "\n".join(rows)
 
 
-def make_codex_stub(folder: Path) -> tuple[Path, Path]:
-    """A `codex` executable that is tests/codex_stub.py (no model, no network),
-    and the settings file it loads. Rafi gives Codex a trimmed
-    environment, so the settings travel in that file. BENCH_CODEX_START_MS
-    delays `app-server` before it answers: a cold start of that length."""
-    folder.mkdir(parents=True, exist_ok=True)
-    settings = folder / "settings.json"
-    settings.write_text("{}")
-    exe = folder / "codex"
-    exe.write_text(
-        f"#!{sys.executable}\nimport json, os, runpy, sys, time\n"
-        f"os.environ.update(json.load(open({str(settings)!r}, encoding='utf-8')))\n"
-        "if sys.argv[1:2] == ['app-server']:\n"
-        "    time.sleep(float(os.environ.get('BENCH_CODEX_START_MS') or 0) / 1000)\n"
-        f"runpy.run_path({str(ROOT / 'tests' / 'codex_stub.py')!r}, run_name='__main__')\n",
-        encoding="utf-8",
-    )
-    exe.chmod(0o755)
-    return exe, settings
-
-
 async def one_run(port: int, sc: Scenario, pcm: bytes, speech_end_s: float, args, rng: random.Random) -> dict:
     from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed
@@ -596,7 +574,7 @@ async def _run_all(args) -> dict:
 
     for k in [k for k in os.environ if k.endswith("_API_KEY")]:
         del os.environ[k]  # nothing in this process can call a model
-    scratch = Path(args.scratch).resolve()  # absolute: Rafi trusts only an absolute Codex path
+    scratch = Path(args.scratch).resolve()
     runs_dir = scratch / f"speed-{args.label}"
     shutil.rmtree(runs_dir, ignore_errors=True)
     scratch.mkdir(parents=True, exist_ok=True)
@@ -608,10 +586,6 @@ async def _run_all(args) -> dict:
         pass
     rng = random.Random(args.seed)
     overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir)}
-    codex_settings = None
-    if args.planner == "codex-stub":
-        exe, codex_settings = make_codex_stub(scratch / "codex-stub")
-        overrides.update(provider="chatgpt:", codex_bin=str(exe), data_dir=str(scratch / "codex-stub" / "data"))
     cfg = load_config(None, overrides)
     cfg.log_sessions = True
     hub = Hub(cfg)
@@ -624,13 +598,6 @@ async def _run_all(args) -> dict:
             speech_end_s = last_voiced_s(pcm_clean)
             script = scratch / f"speed-script-{args.label}-{name}.txt"
             script.write_text(sc.script)
-            if codex_settings is not None:
-                turns = [[ln for ln in t.splitlines() if ln.strip()] for t in sc.script.split("---")]
-                codex_settings.write_text(
-                    json.dumps(
-                        {"CODEX_STUB_LINES": json.dumps(turns), "BENCH_CODEX_START_MS": str(args.codex_start_ms)}
-                    )
-                )
             runs = []
             for i in range(1, args.runs + 1):
                 jitter = lambda: rng.uniform(1 - args.jitter, 1 + args.jitter)  # noqa: E731
@@ -648,10 +615,6 @@ async def _run_all(args) -> dict:
                 await asyncio.sleep(0.2)  # let the session close its log
                 r["planner_frames"], r["decider_frames"] = MODEL_FRAMES["planner"], MODEL_FRAMES["decider"]
                 r["model_frames"] = r["planner_frames"] + r["decider_frames"]
-                if codex_settings is not None:
-                    from rafi.providers import chatgpt
-
-                    await chatgpt.close_all()  # every run starts like a fresh app launch
                 events = []
                 for p in sorted(set(runs_dir.glob("*.jsonl")) - before):
                     events += [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
@@ -745,14 +708,6 @@ def main() -> int:
     ap.add_argument("--busy-ms", type=float, default=250, help="banner frame interval with --busy-screen")
     ap.add_argument("--scratch", default=str(ROOT / ".scratch" / "perf"))
     ap.add_argument(
-        "--planner",
-        choices=["fake", "codex-stub"],
-        default="fake",
-        help="fake: fake:scripted with --ttft-ms; codex-stub: the chatgpt: provider on tests/codex_stub.py, "
-        "a fresh app-server every run that takes --codex-start-ms to start",
-    )
-    ap.add_argument("--codex-start-ms", type=float, default=1500, help="injected app-server start-up (codex-stub)")
-    ap.add_argument(
         "--replay",
         action="store_true",
         help="end of speech only: replay every fixture (plus a fan and a cough) through the energy endpoint",
@@ -782,12 +737,7 @@ def main() -> int:
     results = asyncio.run(main_async(args))
     summary = (
         f"{args.label}: {args.runs} runs per scenario, seed {args.seed}, endpoint {args.endpoint}, "
-        + (
-            f"planner codex-stub (app-server start {args.codex_start_ms:.0f} ms, fresh each run), "
-            if args.planner == "codex-stub"
-            else f"ttft {args.ttft_ms:.0f} ms, "
-        )
-        + f"decision {args.decide_ms:.0f} ms, "
+        + f"ttft {args.ttft_ms:.0f} ms, decision {args.decide_ms:.0f} ms, "
         + (f"busy screen every {args.busy_ms:.0f} ms, " if args.busy_screen else "")
         + f"jitter {args.jitter:.2f}\nmachine: {machine()}\ndate: {time.strftime('%Y-%m-%d')}\n"
         "ms from the end of speech"

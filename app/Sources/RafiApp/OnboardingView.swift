@@ -21,9 +21,9 @@ struct OnboardingView: View {
     @ViewState var flow: OnboardingFlow
     @ViewState var keyDraft = KeychainDraft()
     @ViewState var keyCheck: KeyCheckPhase = .idle
-    @ViewState var manualOpen: Bool?
     @ViewState var guide: GuidePhase
     @ViewState var guideTask: Task<Void, Never>?
+    @ViewState var sample = VoiceSample()
     @ViewState var launchAtLogin = false
     @ViewState var launchNote: String?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -39,12 +39,11 @@ struct OnboardingView: View {
 
     init(state: AppState, flow: OnboardingFlow = OnboardingFlow(), guide: GuidePhase = .idle,
          previewGrants: [Bool]? = nil, keyCheck: KeyCheckPhase = .idle,
-         manualOpen: Bool? = nil, finish: @escaping () -> Void = {}) {
+         finish: @escaping () -> Void = {}) {
         self.state = state
         _flow = State(initialValue: flow)
         _guide = State(initialValue: guide)
         _keyCheck = State(initialValue: keyCheck)
-        _manualOpen = State(initialValue: manualOpen)
         self.previewGrants = previewGrants
         self.finish = finish
     }
@@ -73,7 +72,7 @@ struct OnboardingView: View {
         .onDisappear {
             perms.stopPolling()
             guideTask?.cancel()
-            state.testVoice?.stop()
+            sample.stop()
         }
         .onChange(of: flow.step) { _, step in if !isStatic { remember(step) } }
         // Back from System Settings: pick up a switch turned on there.
@@ -114,7 +113,7 @@ struct OnboardingView: View {
 
     func complete() {
         guideTask?.cancel()
-        state.testVoice?.stop()
+        sample.stop()
         state.onboarded = true
         state.startStandby()
         state.onboardingResumeStep = nil
@@ -123,7 +122,7 @@ struct OnboardingView: View {
 
     var primaryTitle: String {
         switch flow.step {
-        case .share: return state.shownRecipients.isEmpty ? "Continue" : "Allow sharing"
+        case .share: return state.recipients().isEmpty ? "Continue" : "Allow sharing"
         case .practice: return "Done"
         default: return "Continue"
         }
@@ -292,7 +291,7 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
-        case .agent: return Copy(title: "Pick your agent", subtitle: "Choose an account or add a provider.")
+        case .agent: return Copy(title: "Pick your model", subtitle: "One model hears you, sees the screen and acts.")
         case .share: return Copy(title: "Data access", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
             return grantedCount == 3
@@ -494,7 +493,6 @@ struct OnboardingView: View {
                 AccessibilityNotification.Announcement(phase.caption).post()
                 do { try await Task.sleep(for: .milliseconds(reduceMotion ? 700 : 1100)) } catch { return }
             }
-            if state.voiceOn { state.playTestReply("Found one result: Jev Lindqvist.") }
         }
     }
 
@@ -505,7 +503,7 @@ struct OnboardingView: View {
             OB.sky(scheme)
             switch flow.step {
             case .agent, .voice: EmptyView()
-            case .share: ShareArt(recipients: state.shownRecipients)
+            case .share: ShareArt(recipients: state.recipients())
             case .permissions: PermissionsArt(granted: grants)
             case .practice: PracticeStage(phase: guide)
             }

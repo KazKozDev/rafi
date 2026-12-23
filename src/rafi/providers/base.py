@@ -4,7 +4,7 @@ A provider streams plain text. The brain parses complete command lines out of
 that text while the model is still writing, so adapters must yield text
 deltas as soon as they arrive and never buffer the whole reply.
 
-Adapter conventions (all providers, including the OpenAI ones):
+Adapter conventions (all providers):
 
 - Module exposes `create(model: str, config) -> Provider`. `config` is an
   `rafi.config.Config`; use `config.api_key(vendor)` and
@@ -188,7 +188,7 @@ class StreamTiming:
 
 @runtime_checkable
 class Provider(Protocol):
-    name: str  # "openai:gpt-6.1-terra"
+    name: str  # "dashscope:qwen3.8-omni-flash"
     supports_images: bool
     supports_audio_in: bool
 

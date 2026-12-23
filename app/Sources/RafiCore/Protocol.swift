@@ -137,34 +137,6 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 
 // MARK: - Live mode (README: Live mode)
 
-/// Live backends available in the app. The scripted fake remains CLI-only.
-public enum LiveProviders {
-    public static let qwenOmni = "qwen:qwen3.8-omni-flash-realtime"
-    /// Mic audio streams straight to it.
-    public static let appDefault = qwenOmni
-    public static let appVendors: Set<String> = [
-        "gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai",
-    ]
-
-    /// `spec` when the app may use it, else the default. The Omni model has
-    /// one canonical Live spec: the chat name (`qwen3.8-omni-flash`) and the
-    /// realtime websocket name (`…-realtime`) are the same model, on any of
-    /// its vendor spellings, and both normalize to `qwenOmni` instead of
-    /// falling back to the default.
-    public static func forApp(_ spec: String?) -> String {
-        if let s = spec {
-            let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
-            if parts.count == 2, ["qwen", "qwen-omni", "dashscope"].contains(parts[0].lowercased()),
-               ["qwen3.8-omni-flash", "qwen3.8-omni-flash-realtime"].contains(parts[1].lowercased()) {
-                return qwenOmni
-            }
-        }
-        guard let s = spec, let vendor = s.split(separator: ":").first.map(String.init),
-              appVendors.contains(vendor.lowercased()) else { return appDefault }
-        return s
-    }
-}
-
 public struct LiveStart: Codable, Equatable, Sendable {
     public var provider: String?
     /// Play the live model's voice. Spoken replies are opt-in: the brain sends
@@ -172,16 +144,11 @@ public struct LiveStart: Codable, Equatable, Sendable {
     public var speak: Bool?
     /// The voice for spoken replies (Qwen Omni); nil = the model's own.
     public var voice: String?
-    public var qwenAudio: Bool?
-    public var earlyNavigation: Bool?
     /// Close Live by itself once the request is done.
     public var autoClose: Bool?
-    public init(provider: String? = nil, speak: Bool? = nil, earlyNavigation: Bool? = nil, qwenAudio: Bool? = nil,
-                autoClose: Bool? = nil, voice: String? = nil) {
+    public init(provider: String? = nil, speak: Bool? = nil,                 autoClose: Bool? = nil, voice: String? = nil) {
         self.voice = voice
         self.autoClose = autoClose
-        self.qwenAudio = qwenAudio
-        self.earlyNavigation = earlyNavigation
         self.provider = provider
         self.speak = speak
     }

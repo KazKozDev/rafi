@@ -33,13 +33,6 @@ public enum KeychainStore {
 
     private static let piAccountMap: [String: String] = [
         "dashscope": "DASHSCOPE_API_KEY",
-        "deepseek": "DEEPSEEK_API_KEY",
-        "openrouter": "OPENROUTER_API_KEY",
-        "deepinfra": "DEEPINFRA_API_KEY",
-        "fireworks": "FIREWORKS_API_KEY",
-        "baseten": "BASETEN_API_KEY",
-        "openai": "OPENAI_API_KEY",
-        "anthropic": "ANTHROPIC_API_KEY",
         "gemini": "GEMINI_API_KEY",
     ]
 

@@ -564,10 +564,10 @@ mod tests {
         (url, handle)
     }
 
-    fn anthropic_brain() -> serde_json::Value {
+    fn hosted_brain() -> serde_json::Value {
         serde_json::json!({
             "session": "s_1", "brain": "rafi/0.2",
-            "provider": "anthropic:claude-sonnet-5", "decider": "local"
+            "provider": "gemini:gemini-3.5-flash-lite", "decider": "local"
         })
     }
 
@@ -605,7 +605,7 @@ mod tests {
     fn a_bare_launch_connects_and_sends_no_frame() {
         // The Linux menu entry runs `rafi` with no arguments: it used to
         // send one full-screen frame before looking at --text.
-        let (url, brain) = stub_brain(anthropic_brain());
+        let (url, brain) = stub_brain(hosted_brain());
         let a = parse_args(&s(&["--brain", &url, "--private", "FixtureApp"])).unwrap();
         let path = consent_file("bare");
         let (hooks, asked) = real_hooks(&path, &[Some("\n")]);
@@ -650,7 +650,7 @@ mod tests {
         };
 
         // No one answers (no terminal): no frame, no request.
-        let (url, brain) = stub_brain(anthropic_brain());
+        let (url, brain) = stub_brain(hosted_brain());
         let (hooks, asked) = real_hooks(&path, &[None]);
         let err = run_with_output(
             "test",
@@ -668,11 +668,11 @@ mod tests {
         assert!(err.starts_with("no screen sent"), "{err}");
         assert_eq!(got.frames, 0);
         assert_eq!(got.kinds, [crate::protocol::ev::SESSION_CREATE]);
-        assert!(asked.borrow()[0].contains("to Anthropic"), "{:?}", asked.borrow());
+        assert!(asked.borrow()[0].contains("to Google"), "{:?}", asked.borrow());
         assert!(!path.exists());
 
         // Enter: the frame and the request go out, and the yes is kept.
-        let (url, brain) = stub_brain(anthropic_brain());
+        let (url, brain) = stub_brain(hosted_brain());
         let (hooks, _) = real_hooks(&path, &[Some("\n")]);
         let mut out = Vec::new();
         run_with_output(
@@ -689,10 +689,10 @@ mod tests {
         .unwrap();
         let got = brain.join().unwrap();
         assert!(got.frames >= 1, "{out:?}");
-        assert!(out.contains(&"consent: accepted for Anthropic".to_string()), "{out:?}");
+        assert!(out.contains(&"consent: accepted for Google".to_string()), "{out:?}");
 
         // The same recipients on the next run: no question.
-        let (url, brain) = stub_brain(anthropic_brain());
+        let (url, brain) = stub_brain(hosted_brain());
         let (hooks, asked) = real_hooks(&path, &[]);
         run_with_output(
             "test",
@@ -709,9 +709,9 @@ mod tests {
         assert!(brain.join().unwrap().frames >= 1);
         assert!(asked.borrow().is_empty());
 
-        // A hosted safety check adds OpenAI: ask again before any frame.
-        let mut more = anthropic_brain();
-        more["decider"] = "openai:gpt-6-luna".into();
+        // A hosted safety check adds Alibaba Cloud: ask again before any frame.
+        let mut more = hosted_brain();
+        more["decider"] = "structured:dashscope:qwen3.8-omni-flash".into();
         let (url, brain) = stub_brain(more);
         let (hooks, asked) = real_hooks(&path, &[Some("n\n")]);
         let err = run_with_output(
@@ -728,7 +728,11 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "no screen sent: you did not accept");
         assert_eq!(brain.join().unwrap().frames, 0);
-        assert!(asked.borrow()[0].contains("OpenAI is new"), "{:?}", asked.borrow());
+        assert!(
+            asked.borrow()[0].contains("Alibaba Cloud is new"),
+            "{:?}",
+            asked.borrow()
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -748,12 +752,12 @@ mod tests {
             (
                 "rafi-windows/0.2",
                 "missing_key",
-                "No key for OpenRouter. Run setx OPENROUTER_API_KEY <your key> in a terminal, then start Rafi again.",
+                "No key for Alibaba DashScope. Run setx DASHSCOPE_API_KEY <your key> in a terminal, then start Rafi again.",
             ),
             (
                 "rafi-linux/0.2",
                 "missing_key",
-                "No key for OpenRouter. Run export OPENROUTER_API_KEY=<your key>, then start Rafi from that terminal.",
+                "No key for Alibaba DashScope. Run export DASHSCOPE_API_KEY=<your key>, then start Rafi from that terminal.",
             ),
             (
                 "rafi-linux/0.2",

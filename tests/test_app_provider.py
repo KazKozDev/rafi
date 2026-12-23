@@ -55,7 +55,7 @@ def test_the_environment_counts_as_the_users_choice(tmp_path, monkeypatch):
 
 def test_a_config_model_on_another_service_does_not_replace_the_app_choice(tmp_path):
     """The app told the user which company gets the screen: it must not change behind it."""
-    path = config_file(tmp_path, 'provider = "openrouter:google/gemini-3.1-flash-lite"\n')
+    path = config_file(tmp_path, 'provider = "dashscope:qwen3.8-omni-flash"\n')
     cfg = load_config(path, app_provider=APP_DEFAULT)
     assert cfg.provider == APP_DEFAULT
     assert "app chose ollama:qwen2.5vl:7b on another service" in cfg.provider_note
@@ -121,31 +121,21 @@ def test_other_errors_get_no_model_hint(monkeypatch):
 @pytest.mark.parametrize(
     "app, config, wins",
     [
-        # Self-hosted servers: the vendor is the server, so the config model wins.
         ("ollama:qwen2.5vl:7b", "ollama:llava:13b", True),
-        ("lmstudio:a", "lmstudio:b", True),
-        ("vllm:a", "vllm:b", True),
-        ("openai-compatible:a", "openai-compatible:b", True),
-        # A direct vendor is one company.
-        ("anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", True),
-        # Routing vendors: the model company decides who gets the screen.
-        ("openrouter:google/gemini-3.1-flash-lite", "openrouter:google/gemini-3.1-pro", True),
-        ("openrouter:google/gemini-3.1-flash-lite", "openrouter:anthropic/claude-haiku-5.5", False),
-        ("openrouter:Google/gemini-3.1-flash-lite", "openrouter:google/gemini-3.1-pro", True),
-        ("vercel:openai/gpt-6-luna", "vercel:openai/gpt-6-terra", True),
-        ("vercel:openai/gpt-6-luna", "vercel:xai/grok-5", False),
-        ("openrouter:some-model", "openrouter:other-model", False),
+        ("gemini:a", "gemini:b", True),
+        ("dashscope:a", "dashscope:b", True),
+        ("gemini:a", "dashscope:b", False),
         # Specs that wrap another spec compare what they wrap.
-        ("structured:openrouter:google/a", "structured:openrouter:google/b", True),
-        ("structured:openrouter:google/a", "structured:openrouter:anthropic/b", False),
-        ("jev:openrouter:typesafe/jev-1.14", "typesafe:openrouter:typesafe/jev-1.15", True),
-        ("jev:openrouter:typesafe/jev-1.14", "jev:openrouter:anthropic/x", False),
-        ("jev:openrouter:typesafe/jev-1.14", "jev:jev-1.14", False),
+        ("structured:dashscope:a", "structured:dashscope:b", True),
+        ("structured:dashscope:a", "structured:gemini:b", False),
+        ("jev:dashscope:a", "typesafe:dashscope:b", True),
+        ("jev:dashscope:a", "jev:gemini:b", False),
+        ("jev:dashscope:a", "jev:jev-1.14", False),
         ("jev", "jev:jev-1.14", True),
     ],
 )
 def test_the_config_wins_only_on_the_same_company(tmp_path, app, config, wins):
-    """Through a router (OpenRouter, Vercel) or a wrapped spec, the same vendor is not the same company."""
+    """Through a wrapped spec, the same vendor is not the same company."""
     cfg = load_config(config_file(tmp_path, f'provider = "{config}"\n'), app_provider=app)
     assert cfg.provider == (config if wins else app)
     assert ("on another service" in cfg.provider_note) is not wins

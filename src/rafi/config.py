@@ -25,45 +25,23 @@ from urllib.parse import urlsplit
 
 # vendor -> env var names tried in order
 DEFAULT_KEY_ENVS: dict[str, list[str]] = {
-    "openai": ["OPENAI_API_KEY"],
-    "anthropic": ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-    "openrouter": ["OPENROUTER_API_KEY"],
-    "deepseek": ["DEEPSEEK_API_KEY"],
-    "vercel": ["AI_GATEWAY_API_KEY"],
-    "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
     # Optional Bearer key for authenticated Ollama-compatible gateways (stock
     # local Ollama runs without one). Only Ollama's own
-    # variable: a key meant for another OpenAI-compatible server never goes
+    # variable: a key meant for another server never goes
     # to Ollama's address ([keys] ollama = "NAME" picks another variable).
     "ollama": ["OLLAMA_API_KEY"],
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
     "dashscope": ["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"],
-    "alibaba": ["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"],
-    "deepinfra": ["DEEPINFRA_API_KEY"],
-    "fireworks": ["FIREWORKS_API_KEY"],
-    "baseten": ["BASETEN_API_KEY"],
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["RAFI_DEXTER_KEY"],
 }
 
 DEFAULT_BASE_URLS: dict[str, str] = {
-    "openai": "https://api.openai.com/v1",
-    "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "deepseek": "https://api.deepseek.com",
     "dashscope": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-    "alibaba": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-    "deepinfra": "https://api.deepinfra.com/v1/openai",
-    "fireworks": "https://api.fireworks.ai/inference/v1",
-    "baseten": "https://inference.baseten.co/v1",
-    "vercel": "https://ai-gateway.vercel.sh/v1",
     "ollama": "http://localhost:11434/v1",
-    "lmstudio": "http://localhost:1234/v1",
-    "vllm": "http://localhost:8000/v1",
-    "openai-compatible": "http://localhost:8000/v1",
 }
 
 RAFI_ENVS = {
@@ -84,7 +62,7 @@ CONFIG_PATHS = [
 # A config file in the working directory can ride along with a cloned repo.
 # It may not reroute API traffic, screen frames or voice (provider, stt,
 # live_provider, grounder, decider), pick which env vars are
-# read as keys, weaken the safety check, or choose a program to run (codex_bin).
+# read as keys, or weaken the safety check.
 # The user config and an explicit --config path keep full trust; environment
 # variables still apply.
 CWD_CONFIG_UNTRUSTED = frozenset(
@@ -105,7 +83,6 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",
-        "codex_bin",
         # Where the screen and the voice go: a cloned repo must not pick
         # another company than the one the user chose.
         "provider",
@@ -124,7 +101,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Per-app notes go into the planner prompt: a user who turned them off
         # keeps them off whatever a cloned repo says.
         "app_notes",
-        # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
+        # Sent as-is to DashScope: a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
     }
@@ -180,16 +157,16 @@ def check_base_url(vendor: str, url: str) -> None:
         )
 
 
-# Turn limits when the user has not set max_turns. Drive tasks often need
-# more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
-# The repeat detector and Esc twice still stop a run that goes nowhere.
-DEFAULT_MAX_TURNS = 6
+# When the user has not set max_turns, `max_seconds` ends a run; this only stops
+# one whose turns take no time. The repeat detector and Esc twice stop a run
+# that goes nowhere.
+DEFAULT_MAX_TURNS = 40
 
 
 @dataclass
 class Config:
-    provider: str = "openrouter:anthropic/claude-haiku-5.5"  # model_picks.json best overall
-    decider: str = "openai:gpt-6-luna"
+    provider: str = "dashscope:qwen3.8-omni-flash"
+    decider: str = "local"
     dry_run: bool = True
 
     # capture
@@ -229,7 +206,7 @@ class Config:
     # Providers and deciders an MCP caller (rafi_run_task) or the client's
     # live.start may choose besides `provider`, `decider` and `live_provider`
     # (safety/egress.py). Local ones are always allowed. An entry without a
-    # model ("openrouter") allows any model of that vendor.
+    # model ("dashscope") allows any model of that vendor.
     allowed_providers: list[str] = field(default_factory=list)
     allowed_deciders: list[str] = field(default_factory=list)
     # pointer lane: the planner writes `point "Click the Apply button"` and a
@@ -253,27 +230,15 @@ class Config:
     stt_language: str = ""
 
     # live mode (README: Live mode)
-    live_provider: str = "gemini-duplex:gemini-live-duplex-1"
-    grounder: str = (
-        "gemini-computer-use:gemini-3.5-flash-lite"  # "" = the Live model's company or AX only; "none" = AX only
-    )
+    live_provider: str = "qwen:qwen3.8-omni-flash-realtime"
+    grounder: str = ""  # "" = the Live engine's own; "none" = the app's element list only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
-
-    # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
-    # unless that provider is picked. "" = find a trusted `codex` in the usual
-    # install folders, then absolute PATH folders; else an absolute path. Never
-    # installed or downloaded by Rafi, and never set by ./rafi.toml.
-    codex_bin: str = ""
-    codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
 
     # Ollama: thinking is off by default so thinking models
     # answer with command lines fast. [ollama] think = true keeps it on for
     # every model; think = ["qwen3-vl:8b"] keeps it on for those models only.
     ollama: dict[str, Any] = field(default_factory=dict)
-    # OpenAI-compatible servers (openai-compatible, lmstudio, vllm, and
-    # ollama with thinking kept on): sent as `reasoning_effort` when set, e.g.
-    # "none" to turn thinking off on a server that thinks by default. "" =
-    # not sent. OpenRouter, DeepSeek and Vercel never send it.
+    # DashScope: sent as `reasoning_effort` when set. "" = not sent.
     reasoning_effort: str = ""
 
     # storage
@@ -483,25 +448,17 @@ def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-# Vendors that route to another company's model: the company is the model's
-# prefix ("openrouter:google/..." goes to Google, "openrouter:anthropic/..."
-# to Anthropic), so the vendor alone does not say who gets the screen.
-ROUTING_VENDORS = frozenset({"openrouter", "vercel"})
-# Specs that wrap another spec: "structured:<provider spec>", "jev:openrouter:<model>".
+# Specs that wrap another spec: "structured:<provider spec>".
 WRAPPING_VENDORS = {"structured": "structured", "jev": "jev", "typesafe": "jev"}
 
 
 def _service(spec: str) -> tuple[str, ...]:
     """Who receives the screen for `spec`: equal for two specs only when they
-    reach the same company. A self-hosted server (ollama, lmstudio, vllm,
-    openai-compatible) or a direct vendor (openai, anthropic) is its vendor."""
+    reach the same company."""
     vendor, rest = split_spec(spec)
     if vendor in WRAPPING_VENDORS:
         inner = _service(rest) if ":" in rest else ()
         return (WRAPPING_VENDORS[vendor], *inner)
-    if vendor in ROUTING_VENDORS:
-        company, sep, _ = rest.partition("/")
-        return (vendor, company.strip().lower() if sep else rest.strip().lower())
     return (vendor,)
 
 
@@ -510,8 +467,7 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
     The user's model wins on the service the app chose: the app's Local
     default must not replace the model a config file names for that server.
     On another service the app's choice stays: the app told the user which
-    company gets the screen, and that company must not change behind it.
-    Through OpenRouter or Vercel the service is the model's company."""
+    company gets the screen, and that company must not change behind it."""
     if user_named and _service(cfg.provider) == _service(app):
         if cfg.provider != app:
             cfg.provider_note = f"planner {cfg.provider} from your config file or environment, not the app's {app}"
@@ -640,7 +596,7 @@ def load_config(
 
 
 def split_spec(spec: str) -> tuple[str, str]:
-    """ "openrouter:google/gemini-2.5-flash" -> ("openrouter", "google/gemini-2.5-flash")."""
+    """ "dashscope:qwen3.8-omni-flash" -> ("dashscope", "qwen3.8-omni-flash")."""
     vendor, sep, rest = spec.partition(":")
     if not sep:
         return vendor.strip().lower(), ""

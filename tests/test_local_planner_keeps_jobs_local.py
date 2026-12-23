@@ -1,8 +1,7 @@
 """A planner on this computer keeps every job on this computer.
 
-With Ollama (or another loopback server) as the planner, an OpenAI key that
-happens to be in the environment must not send frames to the default OpenAI
-safety checker.
+The default safety check is the offline one. A hosted one is used only when
+named, and with Ollama as the planner an unnamed one is brought back here.
 Only a job the user named (config file, RAFI_* variable or flag) may
 go to a hosted model.
 """
@@ -15,46 +14,44 @@ from rafi import config as config_mod
 from rafi.config import Config, load_config
 from rafi.safety import egress
 
-HOSTED_DECIDER = Config().decider
+HOSTED_DECIDER = "structured:dashscope:qwen3.8-omni-flash"
 
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    """No user config, no RAFI_/RAFI_ variables; an OpenAI key set."""
+    """No user config, no RAFI_/RAFI_ variables; a DashScope key set."""
     for name in list(os.environ):
         if name.startswith(("RAFI_", "RAFI_")):
             monkeypatch.delenv(name)
     monkeypatch.setattr(config_mod, "CONFIG_PATHS", [tmp_path / "none.toml"])
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-not-real")
     return monkeypatch
 
 
-def test_defaults_are_hosted():
-    # The premise: without this fix, both jobs would go to OpenAI.
-    assert HOSTED_DECIDER.startswith("openai:")
+def test_the_default_safety_check_is_local(env):
+    cfg = load_config()
+    assert (cfg.decider, cfg.kept_local) == ("local", [])
 
 
-@pytest.mark.parametrize("provider", ["ollama:qwen3-vl:8b", "lmstudio:m", "vllm:m", "openai-compatible:m"])
-def test_a_local_planner_keeps_the_safety_check_local(env, provider):
-    if provider.startswith("openai-compatible"):
-        env.setenv("RAFI_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:9000/v1")
-    cfg = load_config(overrides={"provider": provider})
+def test_a_local_planner_keeps_an_unnamed_safety_check_local(env):
+    cfg = Config(provider="ollama:gemma4", decider=HOSTED_DECIDER)
+    (note,) = egress.keep_local(cfg)
     assert cfg.decider == "local"
-    assert len(cfg.kept_local) == 1
-    assert f"instead of {HOSTED_DECIDER}" in cfg.kept_local[0]
+    assert f"instead of {HOSTED_DECIDER}" in note
 
 
 def test_a_hosted_planner_changes_nothing(env):
-    cfg = load_config(overrides={"provider": "openrouter:google/gemini-3.1-flash-lite"})
-    assert (cfg.decider, cfg.kept_local) == (HOSTED_DECIDER, [])
+    cfg = Config(provider="dashscope:qwen3.8-omni-flash", decider=HOSTED_DECIDER)
+    assert egress.keep_local(cfg) == [] and cfg.decider == HOSTED_DECIDER
 
 
 def test_ollama_on_another_host_is_not_local(env):
     env.setenv("RAFI_ALLOW_CLEARTEXT_BASE_URL", "1")
     env.setenv("RAFI_OLLAMA_BASE_URL", "http://gpu-box.lan:11434/v1")
     cfg = load_config(overrides={"provider": "ollama:m"})
-    assert (cfg.decider, cfg.kept_local) == (HOSTED_DECIDER, [])
+    cfg.decider = HOSTED_DECIDER
+    assert egress.keep_local(cfg) == [] and cfg.decider == HOSTED_DECIDER
 
 
 def test_a_flag_names_the_job(env):
@@ -63,9 +60,9 @@ def test_a_flag_names_the_job(env):
 
 
 def test_a_variable_names_the_job(env):
-    env.setenv("RAFI_DECIDER", "anthropic:claude-haiku-5-5")
+    env.setenv("RAFI_DECIDER", "gemini:gemini-3.5-flash-lite")
     cfg = load_config(overrides={"provider": "ollama:m"})
-    assert cfg.decider == "anthropic:claude-haiku-5-5"
+    assert cfg.decider == "gemini:gemini-3.5-flash-lite"
 
 
 def test_the_user_config_names_the_job(env, tmp_path):
@@ -118,7 +115,8 @@ def test_the_logged_config_is_json(env):
 def test_the_brain_start_notes_say_what_was_kept_local(env):
     from rafi.cli import serve_notes
 
-    cfg = load_config(overrides={"provider": "ollama:m"})
+    cfg = Config(provider="ollama:m", decider=HOSTED_DECIDER)
+    cfg.kept_local = egress.keep_local(cfg)
     notes = serve_notes(cfg)
-    assert notes[:1] == cfg.kept_local
+    assert cfg.kept_local and notes[:1] == cfg.kept_local
     assert not any("safety checker" in n and "has no key" in n for n in notes)

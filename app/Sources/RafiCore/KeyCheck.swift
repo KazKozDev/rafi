@@ -59,24 +59,15 @@ public enum KeyCheck {
     static func route(_ provider: String) -> Route? {
         let bearer: (String) -> [String: String] = { ["Authorization": "Bearer \($0)"] }
         switch provider {
-        case "OpenAI": return Route(vendor: "openai", base: "https://api.openai.com/v1", path: "/models", headers: bearer)
-        case "Anthropic":
-            return Route(vendor: "anthropic", base: "https://api.anthropic.com/v1", path: "/models",
-                         headers: { ["x-api-key": $0, "anthropic-version": "2023-06-01"] })
         case "Gemini":
             return Route(vendor: "gemini", base: "https://generativelanguage.googleapis.com/v1beta", path: "/models",
                          headers: { ["x-goog-api-key": $0] })
-        case "OpenRouter": return Route(vendor: "openrouter", base: "https://openrouter.ai/api/v1", path: "/key", headers: bearer)
-        case "DeepSeek": return Route(vendor: "deepseek", base: "https://api.deepseek.com", path: "/models", headers: bearer)
         case "Alibaba DashScope": return Route(vendor: "dashscope", base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", path: "/models", headers: bearer)
-        case "DeepInfra": return Route(vendor: "deepinfra", base: "https://api.deepinfra.com/v1/openai", path: "/models", headers: bearer)
-        case "Fireworks": return Route(vendor: "fireworks", base: "https://api.fireworks.ai/inference/v1", path: "/models", headers: bearer)
-        case "Baseten": return Route(vendor: "baseten", base: "https://inference.baseten.co/v1", path: "/models", headers: bearer)
         default: return nil
         }
     }
 
-    /// The brain's vendor name for a provider (`openai`, `anthropic` ...), nil without a key check.
+    /// The brain's vendor name for a provider (`dashscope`, `gemini`), nil without a key check.
     public static func vendor(provider: String) -> String? { route(provider)?.vendor }
 
     /// Would the brain send keys to this base URL? The same rule as

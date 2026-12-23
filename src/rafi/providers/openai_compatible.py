@@ -1,23 +1,22 @@
-"""OpenAI-compatible Chat Completions streaming: Ollama, LM Studio, vLLM, any
-server that speaks /v1/chat/completions. OpenRouter subclasses this."""
+"""Chat Completions streaming, the protocol DashScope (Qwen) and Ollama speak."""
 
 from __future__ import annotations
 
 from typing import AsyncIterator, Sequence
-from urllib.parse import urlsplit
 
 from ..commands import model_space
-from ..config import _is_loopback
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
-OLLAMA_PORT = 11434
 # Thinking off on Ollama. /v1/chat/completions reads `reasoning_effort`
 # ("none" turns thinking off; GPT-OSS maps it to "low"); the native /api/chat
 # reads `think`. Ollama ignores fields it does not know, so both are sent and
 # whichever this Ollama version reads takes effect.
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
+# What a DashScope model thinks counts as its output: room for it on top of the
+# lines, or it is cut off before the first one.
+THINKING_TOKENS = 16_000
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -40,16 +39,6 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
     }
 
 
-def _is_deepseek_flash(model: str) -> bool:
-    name = model.lower().rsplit("/", 1)[-1]
-    return "deepseek" in model.lower() and "flash" in name
-
-
-def _is_hybrid_thinking_model(model: str) -> bool:
-    low = model.lower()
-    return _is_deepseek_flash(low) or "qwen3" in low
-
-
 class OpenAICompatibleProvider:
     supports_images = True
     supports_audio_in = False
@@ -67,10 +56,8 @@ class OpenAICompatibleProvider:
         if vendor:
             self.vendor = vendor
         # Ollama thinking models spend seconds thinking before the first
-        # command line; off unless config keeps it on (is_ollama, create).
+        # command line; off unless config keeps it on (ollama.create).
         self.think_off = think_off
-        # Config reasoning_effort, only from create() below: the OpenRouter,
-        # DeepSeek and Vercel subclasses build their own and never send it.
         self.reasoning_effort = reasoning_effort.strip()
         self.model = model
         self.name = f"{self.vendor}:{model}"
@@ -91,11 +78,12 @@ class OpenAICompatibleProvider:
             p.update(OLLAMA_THINK_OFF)
         elif self.reasoning_effort:
             p["reasoning_effort"] = self.reasoning_effort
-        elif self.vendor in ("dashscope", "alibaba") and _is_hybrid_thinking_model(self.model):
+        elif self.vendor == "dashscope":
             # Alibaba Cloud Model Studio compatible-mode uses top-level enable_thinking.
-            p["enable_thinking"] = False
-        elif self.vendor in ("deepinfra", "fireworks", "baseten") and _is_deepseek_flash(self.model):
-            p["thinking"] = {"type": "disabled"}
+            thinks = "qwen3" not in self.model.lower()
+            p["enable_thinking"] = thinks
+            if thinks:
+                p["max_tokens"] = max_tokens + THINKING_TOKENS
         return p
 
     async def stream(
@@ -135,26 +123,11 @@ class OpenAICompatibleProvider:
         self.timing.mark_done()
 
 
-def is_ollama(vendor: str, base_url: str) -> bool:
-    """The `ollama:` spec, or any compatible spec at Ollama's port on this Mac."""
-    if vendor == "ollama":
-        return True
-    try:
-        parts = urlsplit(base_url)
-        return parts.port == OLLAMA_PORT and _is_loopback(parts.hostname)
-    except ValueError:
-        return False
-
-
-def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
-    key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
-    base_url = config.base_url(vendor)
-    think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)
+def create(model: str, config) -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider(
         model,
-        config.api_key(key_vendor),
-        base_url,
-        vendor=vendor,
-        think_off=think_off,
+        config.api_key("dashscope"),
+        config.base_url("dashscope"),
+        vendor="dashscope",
         reasoning_effort=config.reasoning_effort,
     )

@@ -9,7 +9,6 @@ import httpx
 import pytest
 
 from rafi.brain import RunResult
-from rafi.config import Config
 from rafi.providers import _http, get_provider
 from rafi.providers.base import Message, ProviderError
 from rafi.redact import error_text
@@ -24,19 +23,7 @@ FAKE_KEY = "-".join(["sk", "test", "synthetic0123456789abcdef"])  # built at run
 
 @pytest.fixture
 def key(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
-
-
-@pytest.fixture
-def responses(monkeypatch):
-    """OpenAI Responses calls answered by `handler` (a MockTransport)."""
-    real = httpx.AsyncClient
-
-    def install(handler):
-        monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
-        return get_provider("openai:gpt-test", Config())
-
-    return install
+    monkeypatch.setenv("DASHSCOPE_API_KEY", FAKE_KEY)
 
 
 def fail_with(provider):
@@ -46,39 +33,6 @@ def fail_with(provider):
     with pytest.raises(ProviderError) as e:
         asyncio.run(go())
     return str(e.value)
-
-
-@pytest.mark.parametrize(
-    "status, body, shown",
-    [
-        (
-            401,
-            {"error": {"message": "Incorrect API key provided: KEY", "code": "invalid_api_key"}},
-            "HTTP 401 from api.openai.com: Incorrect API key provided: [redacted] (invalid_api_key)",
-        ),
-        (
-            429,
-            {"error": {"message": "Rate limit reached for requests", "code": "rate_limit_exceeded"}},
-            "HTTP 429 from api.openai.com: Rate limit reached for requests (rate_limit_exceeded)",
-        ),
-        (
-            404,
-            {"error": {"message": "The model `gpt-test` does not exist", "code": "model_not_found"}},
-            "HTTP 404 from api.openai.com: The model `gpt-test` does not exist (model_not_found)",
-        ),
-    ],
-)
-def test_responses_http_error_keeps_the_reason(key, responses, status, body, shown):
-    body = json.loads(json.dumps(body).replace("KEY", FAKE_KEY))
-    msg = fail_with(responses(lambda r: httpx.Response(status, json=body)))
-    assert msg == shown and FAKE_KEY not in msg
-
-
-def test_responses_reply_that_is_not_a_stream_says_so(key, responses):
-    provider = responses(
-        lambda r: httpx.Response(200, content=b"<html>login</html>", headers={"content-type": "text/html"})
-    )
-    assert fail_with(provider) == "api.openai.com sent no stream events (reply type text/html)"
 
 
 @pytest.mark.parametrize(
@@ -99,26 +53,15 @@ def test_non_stream_reply_stops_the_brain_without_resending_the_screen(monkeypat
         async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
             monkeypatch.setattr(_http, "client", lambda base_url: client)
             brain, *_ = test_brain.make("", max_turns=6)
-            brain.provider = get_provider("lmstudio:test")
+            brain.provider = get_provider("ollama:test:1b")
             return await brain.run("Read the report title")
 
     result = asyncio.run(run())
     assert len(requests) == 1 and b"data:image/" in requests[0].content
     assert result.status == "error" and result.commands == 0
     assert failure_message(result) == (
-        f"Model call failed (lmstudio:test): localhost sent no stream events (reply type {mime})"
+        f"Model call failed (ollama:test:1b): localhost sent no stream events (reply type {mime})"
     )
-
-
-def test_responses_malformed_event_says_so(key, responses):
-    provider = responses(lambda r: httpx.Response(200, content=b"data: {not json\n\n"))
-    assert fail_with(provider) == "api.openai.com sent a reply that is not valid JSON"
-
-
-def test_responses_failed_event_keeps_the_reason(key, responses):
-    event = {"type": "response.failed", "response": {"error": {"code": "server_error", "message": "overloaded"}}}
-    provider = responses(lambda r: httpx.Response(200, content=f"data: {json.dumps(event)}\n\n".encode()))
-    assert fail_with(provider) == "OpenAI Responses: response.failed: overloaded (server_error)"
 
 
 def test_error_text_names_the_host_and_hides_urls():
@@ -134,14 +77,14 @@ def test_error_text_names_the_host_and_hides_urls():
 
 def test_error_text_scrubs_before_cutting(monkeypatch):
     # By 5aranx: a key at the cut-off is never half visible.
-    monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", FAKE_KEY)
     text = error_text(RuntimeError("401 " + "x" * 280 + FAKE_KEY))
     assert "synthetic" not in text and FAKE_KEY[:8] not in text and len(text) <= 300
 
 
 def run_failing(monkeypatch, provider_fails):
     """A real brain run whose model stream (or dispatch) raises."""
-    monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", FAKE_KEY)
     brain, provider, *_ = test_brain.make("click 10 10\n")
 
     if provider_fails:

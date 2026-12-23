@@ -16,7 +16,6 @@ enum OnboardingRender {
         /// Accessibility, Screen Recording, Microphone; nil = this Mac's real state.
         var grants: [Bool]? = [true, false, false]
         var keyCheck: KeyCheckPhase = .idle
-        var manualOpen: Bool?
         var setup: (AppState) -> Void = { _ in }
     }
 
@@ -31,30 +30,10 @@ enum OnboardingRender {
         }
     }
 
-    /// Fake accounts for the agent page: no CLI runs while rendering.
-    static func accounts(_ signedIn: [AgentCLI]) -> [AgentCLI: AgentAccount] {
-        Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, signedIn.contains($0) ? .signedIn : .missing) })
-    }
-
     static let shots: [Shot] = [
-        Shot(name: "1-agent", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .claude, .antigravity])
-            s.chatgptSignIn = .chatgpt
-        },
-        Shot(name: "1-agent-chatgpt", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .claude])
-            s.chatgptSignIn = .chatgpt
-            s.provider = ChatGPTPlan.providerName
-            s.model = "default"
-        },
-        Shot(name: "1-agent-manual", step: .agent, keyCheck: .done(.refused)) { s in
-            s.agentAccounts = accounts([])
-            s.provider = "Anthropic"
-            s.model = BrainLaunch.provider(named: "Anthropic").defaultModel
-        },
-        Shot(name: "1-agent-checking", step: .agent) { s in
-            s.agentAccounts = Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, AgentAccount.checking) })
-        },
+        Shot(name: "1-agent", step: .agent),
+        Shot(name: "1-agent-refused", step: .agent, keyCheck: .done(.refused)) { s in s.provider = "Gemini" },
+        Shot(name: "1-agent-local", step: .agent) { s in s.provider = "Local" },
         Shot(name: "1-share", step: .share),
         Shot(name: "2-permissions", step: .permissions),
         Shot(name: "2-permissions-none", step: .permissions, grants: [false, false, false]),
@@ -66,20 +45,16 @@ enum OnboardingRender {
         Shot(name: "4-practice-done", step: .practice, guide: .done),
     ]
 
-    /// A fresh state shaped like a first launch: OpenAI picked, no key, Live
+    /// A fresh state shaped like a first launch: the default engine, no key, Live
     /// off, consent given (so the later steps show their normal state).
     static func reset(_ s: AppState) {
         s.keyIsSaved = { _ in false }  // a first launch: no key saved, no Keychain read
-        s.provider = "OpenAI"
-        s.model = "gpt-6-luna"
-        s.chatgptSignIn = .missing
-        s.agentAccounts = accounts([])
+        s.provider = ModelChoice.defaultProvider
         s.mode = .background
         s.voiceOn = false
-        s.voiceEngine = .system
         s.confirmRisky = true
         s.demo = .idle
-        s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
+        s.consent = Disclosure.Consent(accepted: Set(s.recipients()))
     }
 
     static func run(to dir: String) -> Bool {
@@ -104,7 +79,7 @@ enum OnboardingRender {
                 app.appearance = appearance
                 let view = OnboardingView(state: state, flow: .walked(to: shot.step), guide: shot.guide,
                                           previewGrants: shot.grants,
-                                          keyCheck: shot.keyCheck, manualOpen: shot.manualOpen)
+                                          keyCheck: shot.keyCheck)
                     .environment(\.onboardingStatic, true)
                     .environment(\.colorScheme, scheme)
                 let r = ImageRenderer(content: view)

@@ -23,7 +23,6 @@ from pathlib import Path
 from .app_notes import FILE_NAME as NOTES_FILE
 
 TASKS_FILE = "tasks.sqlite"
-CATALOG_DIR = "catalog"
 RUNS_DIR = "runs"
 # What telemetry names a session log: YYYYMMDD-HHMMSS-xxxxxx.jsonl.
 LOG_NAME = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\.jsonl")
@@ -129,19 +128,6 @@ def _tasks_problem(path: Path) -> str:
     return ""
 
 
-def _catalog_problem(folder: Path) -> str:
-    if not folder.is_dir():
-        return ""
-    for path in sorted(folder.glob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return f"{path.name} cannot be read (it is fetched again on the next lookup)"
-        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
-            return f"{path.name} has no model list (it is fetched again on the next lookup)"
-    return ""
-
-
 def stores(data_dir: str | Path) -> list[Store]:
     """Every store in the folder, in the order the README lists them."""
     folder = Path(data_dir).expanduser()
@@ -153,12 +139,6 @@ def stores(data_dir: str | Path) -> list[Store]:
     tasks = folder / TASKS_FILE
     if tasks.exists():
         out.append(Store(TASKS_FILE, "tasks, notes and history", _tree_size(tasks), _tasks_problem(tasks)))
-    catalog = folder / CATALOG_DIR
-    if catalog.is_dir():
-        lists = len(list(catalog.glob("*.json")))
-        out.append(
-            Store(CATALOG_DIR + "/", f"{lists} saved model list(s)", _tree_size(catalog), _catalog_problem(catalog))
-        )
     runs = folder / RUNS_DIR
     if runs.is_dir():
         logs = [p for p in runs.iterdir() if p.is_file() and LOG_NAME.fullmatch(p.name)]

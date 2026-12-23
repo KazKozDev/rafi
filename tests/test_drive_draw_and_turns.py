@@ -64,10 +64,9 @@ def test_a_drawing_path_in_the_prompt_parses_and_runs_as_a_drag():
 # ---------------------------------------------------------------- turn limit
 
 
-def test_turns_default_to_six_in_the_one_mode():
+def test_time_and_not_turns_ends_a_run_by_default():
     cfg = Config()
-    assert DEFAULT_MAX_TURNS == 6
-    assert cfg.turns_for("background") == 6
+    assert cfg.turns_for("background") == DEFAULT_MAX_TURNS >= cfg.max_seconds / 3  # a turn takes about 3 s
 
 
 @pytest.mark.parametrize("turns", [1, 4, 6, 25])
@@ -105,7 +104,7 @@ def _session(mode, **cfg):
 @pytest.mark.parametrize(
     "mode, cfg, turns",
     [
-        ("background", {}, 6),
+        ("background", {}, DEFAULT_MAX_TURNS),
         ("background", {"max_turns": 5}, 5),
         ("background", {"max_turns": 12}, 12),
     ],

@@ -167,7 +167,7 @@ def test_an_unreachable_server_is_a_failed_decider_like_any_other():
 
 # ------------------------------------------------ no key, nothing leaked
 def test_no_key_is_sent_and_nothing_leaks(monkeypatch, caplog, capsys):
-    for env in ("RAFI_NEMOTRON_API_KEY", "TYPESAFE_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+    for env in ("RAFI_NEMOTRON_API_KEY", "TYPESAFE_API_KEY", "DASHSCOPE_API_KEY", "DASHSCOPE_API_KEY"):
         monkeypatch.setenv(env, SECRET)
     seen: list[httpx.Request] = []
     caplog.set_level(logging.DEBUG)

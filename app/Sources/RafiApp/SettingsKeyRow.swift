@@ -30,7 +30,7 @@ struct SettingsKeyRow: View {
     @FocusState private var focused: Bool
 
     private var standing: Standing {
-        .of(saved: key != nil, verified: verified, inUse: account == "DASHSCOPE_API_KEY" && state.usesQwenLive && (state.live || state.typedLive))
+        .of(saved: key != nil, verified: verified, inUse: account == state.engine.keyAccount && (state.live || state.typedLive))
     }
 
     var body: some View {

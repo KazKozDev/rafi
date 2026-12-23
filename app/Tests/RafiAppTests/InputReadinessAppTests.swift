@@ -25,9 +25,8 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     store.removePersistentDomain(forName: suite)
     let s = AppState(store: store, mic: mic)
     s.keyIsSaved = { _ in false }
-    s.provider = "OpenAI"
-    s.model = "gpt-6-luna"
-    s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
+    s.provider = "Gemini"
+    s.consent = Disclosure.Consent(accepted: Set(s.recipients()))
     s.startAudioWatch = { _ in { } }
     s.readPermissions = { p }
     var recorded: [InputReadiness.Status] = []
@@ -47,7 +46,7 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.draft == "open the Downloads folder", "the request can be sent again once it is fixed")
     let status = recorded().last
     #expect(status?.problems == ["screen-recording", "model-key"])
-    #expect(status?.provider == "OpenAI")
+    #expect(status?.provider == "Gemini")
 }
 
 /// The preflight said no, but this session's capture delivered a frame a

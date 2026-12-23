@@ -2,7 +2,7 @@
 the screen; its function calls become Rafi line commands.
 
     mic PCM ──────────────┐
-    screen frames (≤fps) ─┼─> LiveBackend (Gemini Live / OpenAI Realtime / Qwen)
+    screen frames (≤fps) ─┼─> LiveBackend (Qwen Omni / Gemini Live / Gemma 4)
                           │         │ tool calls          │ transcripts, audio
                           │         v                     v
                           │   act / find / check / say / task   -> client bubble, speaker
@@ -26,13 +26,13 @@ from typing import Any, Sequence
 from PIL import Image, ImageChops
 
 from .. import draw
-from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..redact import redact
 from ..types import Frame, ToolSpec
+from ..providers.base import ProviderError
 from .conversation import IdleRules, LiveLog, is_idle
-from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage, voiced
+from .base import LiveBackend, LiveEvent, Usage, voiced
 from .resolve import Found, Resolver
 
 ALL_DONE = "NOTHING_LEFT"
@@ -44,7 +44,7 @@ How to work:
 1. Do, do not talk about it. A request to open, find, look up, type, press, delete, change or send something is carried out on the computer with act, never answered from memory. "Look up how X is spelled" means search for it on the computer and answer from what the page shows. Reply without tools only to small talk, a question about what is on the screen, or a question you can answer yourself and were not asked to look up (arithmetic, advice, general knowledge): then just answer, without opening anything.
 2. Finish the whole request. It often has several steps ("open the site, find the search and type X there"). After each act result look at the new screen and call act again for the next step, until every part is done. Text without a tool call ends your turn: never announce a next step, just take it.
 3. Check before you say it is done: go through each part of the request and find it on the newest screen. A result of ok means the input was sent, not that it had the effect. If the screen does not show the effect, continue or try another way.
-4. If a step fails or an element is not found, try again differently: describe it by the text visible on it, wait 1500 for a page to load, scroll, or use the keyboard. After three different tries say in one sentence what is in the way.
+4. If a step fails or an element is not found, try again differently: describe it by the text visible on it, wait 1500 for a page to load, scroll, or use the keyboard. Do not give up and do not report a failure while a way is left. If you are stuck, hand the whole request over with task("delegate"): a slower helper that thinks longer finishes it. Only what needs the user (a password, a choice, a purchase) is told to the user.
 5. Do exactly what was asked and nothing more. Do not send, submit, buy or delete anything the user did not ask for. Told not to send? Type and stop there.
 6. Requests are short, and speech recognition misspells names. Understand "there", "him", "it" from the screen and from what was said before. Correct an obvious mishearing yourself. Ask one short question only when two readings lead to different actions.
 7. Say only what you did and what you can read on the newest screen. Never fill in a number, name, price or result from memory or by guessing. If the page does not show it, look further, or say that it is not there. If an action failed, never report it as done.
@@ -64,7 +64,7 @@ Tools:
 - draw(lines): only when the user asks to be shown where something is. Never acts, and is not for answers:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"    clear
 - say(text): a short message on screen, only for something the user must read later.
-- task(op, text): "delegate" gives the planner a long job to do while you keep talking, "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job. Do ordinary requests yourself.
+- task(op, text): "delegate" gives the planner a long job to do while you keep talking, "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job. Do ordinary requests yourself; when stuck, delegate instead of reporting a failure.
 
 The user may call you by name ("Rafi", "Рафики"; it may be misspelled). If you hear only the name, wait silently. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 REPORT_PROMPT = f"""
@@ -84,9 +84,19 @@ REVIEW = (
     "Go through every part of the request. If a part that needs an action is not done yet, or the screen does not "
     "show its effect, call act now for the next step, without text. Never repeat a part that is done, and add "
     "nothing that was not asked. If you told the user something that did not happen or that the screen does not show "
-    "(a message sent, a number, a name), do it or find it now, or correct yourself in one sentence. The user heard "
-    "your reply already: never say it again in other words. If everything is done, or it was only a question you answered, or you are waiting "
+    "(a message sent, a number, a name), do it or find it now, or correct yourself in one sentence. If you stopped "
+    'because you found no way, call task with op "delegate" now. {heard}'
+    "If everything is done, or it was only a question you answered, or you are waiting "
     f"for the user, reply with exactly {ALL_DONE}."
+)
+HEARD_ALREADY = "The user heard your reply already: never say it again in other words. "
+NOT_HEARD_YET = (
+    "The user has not heard your reply yet: it is told when nothing is missing. If it is wrong, reply with the "
+    "whole corrected answer in one sentence instead. "
+)
+HELPER_DONE = (
+    '[Rafi note, not the user] The helper worked on "{request}" and ended ({state}): {note}. This is the screen '
+    "now. Give the user the final reply: the result, or, if it did not finish, what is in the way. Do not act."
 )
 RECORD_LINES = 12
 PLAIN_AFTER_FAILURES = 3  # act calls that failed in a row
@@ -94,6 +104,7 @@ GIVE_UP_AFTER_FAILURES = 8
 MAX_REVIEWS = 8  # per request; each one needs an action since the last
 ACT_LINE_LIMIT = 12
 IDLE_POLL_S = 0.25
+REPLY_END_S = 5.0
 SCREEN_AFTER_ACT_S = 1.2
 # A click or Return can load a page: show the model the page, not its loading.
 LOADING_VERBS = frozenset({"click", "double", "press", "open", "el_press"})
@@ -110,8 +121,6 @@ PLAYBACK_SLACK_S = 1.0
 # The room is quiet again this long after the agent's voice ended.
 ECHO_TAIL_S = 0.5
 NOT_PLAYING = float("-inf")
-BARGED_IN = "stopped: the user started talking over you"
-HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 
 TOOLS = [
     ToolSpec(
@@ -185,7 +194,6 @@ class LiveMetrics:
     started_t: float = 0.0
     frames_sent: int = 0
     frames_skipped: int = 0
-    crops_sent: int = 0
     audio_s: float = 0.0
     tool_calls: list[dict] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
@@ -305,19 +313,16 @@ class LiveAgent:
         resolver: Resolver,
         decider,
         *,
-        crop_below: float = 0.3,
         keepalive_s: float = 60.0,
         idle_gap_s: float = 3.0,
         busy_hold_s: float = 4.0,
         burst_s: float = 2.0,
         speak: bool = False,
     ):
-        self.early_navigation = False
         self.s = session
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
-        self.crop_below = crop_below
         self.keepalive_s = keepalive_s
         # Frame pacing (LiveKit-style): the backend's max fps while the user
         # speaks or the agent acts, one frame per `idle_gap_s` otherwise.
@@ -353,20 +358,13 @@ class LiveAgent:
         self.agent_text = ""
         self.user_text = ""
         self.closed = False
-        # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
-        # cancel no tool calls: the agent does both when the user talks.
-        self.duplex = getattr(backend, "full_duplex", False) is True
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
-        # Such a model gets silence from the microphone from its first action or
+        # A half-duplex model gets silence from the microphone from its first action or
         # word until the request is done (`_deaf`): it would hear itself, or the
         # room, and break off its own work.
         self.half_duplex = getattr(backend, "half_duplex", False) is True
         self.review_voice = b""  # of the reply to a review: heard only if it corrects something
         self.at_work = False
-        self._barged: set[str] = set()  # call ids cancelled by a barge-in
-        # Set by a spoken "stop" until the user speaks again: the agent's
-        # voice is dropped and its tool calls (duplex ones come late) refused.
-        self.heard_stop = False
         # Close by itself once the request is done (live.start auto_close).
         self.auto_close: IdleRules | None = None
         # Opened by a typed request and no voice joined: nothing more can
@@ -383,15 +381,6 @@ class LiveAgent:
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
         extra = self.log.prompt()
-        configure = getattr(self.backend, "configure_session", None)
-        if configure:
-            configure(False, extra, early_navigation=self.early_navigation)
-        elif self.duplex:
-            extra += (
-                "\nUse the live screen while listening. You may start a clear scroll or app launch "
-                "while the user speaks. Wait for the full instruction before other actions. "
-                "Never repeat an action when the transcript finishes."
-            )
         # The offline decider cannot see: it would answer yes to everything.
         sees = getattr(self.decider, "name", "") != "local"
         tools = TOOLS if sees else [t for t in TOOLS if t.name != "check"]
@@ -426,10 +415,13 @@ class LiveAgent:
         self.request = text
         self.record = ()  # what really ran for it, for the review
         self.failures = 0
+        self.stuck = False  # the last action could not run
+        self.handed_over = self.helping = False  # the helper got this request; it is at work
         self.acted = True  # something to review: an action, or the first reply
         self.reviews = 0
         self.reviewing, self.review_voice = False, b""
         self.said = ""  # the reply the user got
+        self.held: tuple[str, bytes] | None = None  # the reply and its voice, until the review is in
 
     def _turn_ended(self) -> None:
         """The model finished a response. One with a tool call goes on when
@@ -439,18 +431,38 @@ class LiveAgent:
         if goes_on:
             return
         self.reply_due = self.reviewing = False
+        if self.stuck and self._may_hand_over():
+            self.reviewing = self.reply_due = True
+            self._spawn(self._hand_over())
+            return
         if (
             self.request
             and self.acted
             and self.reviews < MAX_REVIEWS
             and getattr(self.backend, "reviews", False)
-            and not (self.heard_stop or self.user_speaking or self.tasks)
+            and not (self.user_speaking or self.tasks)
         ):
             self.acted, self.reviewing, self.reply_due = False, True, True
             self.reviews += 1
-            task = asyncio.create_task(self._review(self.request))
-            self.tasks.add(task)
-            task.add_done_callback(self.tasks.discard)
+            self._spawn(self._review(self.request))
+
+    def _spawn(self, work) -> None:
+        task = asyncio.create_task(work)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def _may_hand_over(self) -> bool:
+        """Once per request, or two models could pass it back and forth."""
+        planner = getattr(self.backend, "planner", "")
+        return bool(planner and self.request and not self.handed_over and not self.user_speaking)
+
+    async def _hand_over(self) -> None:
+        """It stopped on an action that failed: the helper goes on from there."""
+        if (await self.tool_task("delegate", self.request)).get("ok"):
+            self.reply_due = False  # the model has nothing to answer until the helper ends
+            return
+        self.acted = False  # this is its review
+        await self._review(self.request)
 
     def _note_act(self, result: dict) -> dict:
         """Keep what an act really did, for the review. After a few failures
@@ -461,12 +473,14 @@ class LiveAgent:
         skipped = tuple(f"NEVER RAN: {line}" for line in result.get("not_run") or ())
         self.record = (*self.record, *done, *failed, *skipped)[-RECORD_LINES:]
         self.failures = self.failures + 1 if error else 0
+        # An unverified action may have worked, and what was refused stays refused.
+        self.stuck = bool(error) and "_unverified" not in error and not any(map(act_denied, done))
         if self.failures < PLAIN_AFTER_FAILURES:
             return result
         return {
             **result,
             "error": f"{error}. {self.failures} actions failed in a row. Do not repeat them: do something "
-            "different, or tell the user what is in the way.",
+            "different, or hand the request over with task delegate.",
         }
 
     @staticmethod
@@ -490,7 +504,8 @@ class LiveAgent:
         if not before.request:
             return
         self._new_request(before.request)
-        self.record, self.failures = before.record, before.failures
+        self.record, self.failures, self.held = before.record, before.failures, before.held
+        self.handed_over = before.handed_over
         self.used = self.reply_due = True
         self.touch()
         self.last_work_t = self.last_event_t
@@ -520,14 +535,15 @@ class LiveAgent:
     async def _review(self, request: str) -> None:
         try:
             record = "What really ran: " + "; ".join(self.record) + ". " if self.record else "No action ran. "
-            await self._send_with_screen(REVIEW.format(request=request[-400:], record=record))
+            heard = NOT_HEARD_YET if self.record else HEARD_ALREADY
+            await self._send_with_screen(REVIEW.format(request=request[-400:], record=record, heard=heard))
         except Exception as exc:
             self.reply_due = self.reviewing = False
             self.metrics.errors.append(f"review: {exc}"[:200])
+            await self._answer_held()
 
     async def typed(self, text: str) -> None:
         """A typed request, in the same conversation as the voice."""
-        self.heard_stop = False
         self.used = self.reply_due = True
         self.touch()
         self.last_work_t = self.last_event_t
@@ -568,7 +584,12 @@ class LiveAgent:
             await asyncio.sleep(IDLE_POLL_S)
             if self.s.live is not self:
                 continue
-            if self.failures >= GIVE_UP_AFTER_FAILURES:
+            if self.failures >= GIVE_UP_AFTER_FAILURES and not self.helping:
+                if self.stuck and self._may_hand_over():
+                    if self.s.turn_busy():
+                        continue
+                    if (await self.tool_task("delegate", self.request)).get("ok"):
+                        continue
                 await self._give_up()
                 return
             if self.s.turn_busy() or self.tasks:
@@ -647,8 +668,7 @@ class LiveAgent:
         return hold is not None and hold(f) is not None
 
     async def _frames(self) -> None:
-        """Change-gated frames at <= the backend's fps (paced by activity);
-        crops of small changes for backends that bill each image separately."""
+        """Change-gated frames at <= the backend's fps (paced by activity)."""
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
         while True:
@@ -675,30 +695,14 @@ class LiveAgent:
                     img = im.convert("RGB")
             except Exception:
                 continue
-            frac, box = diff_box(prev, img)
+            _, box = diff_box(prev, img)
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
-            send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
-                send, note = self._crop(f, img, box)
-                self.metrics.crops_sent += 1
-            if await self.backend.send_frame(send, note):
+            if await self.backend.send_frame(f):
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
-
-    def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
-        x0, y0, x1, y1 = box
-        pad = 24
-        x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
-        x1, y1 = min(img.width, x1 + pad), min(img.height, y1 + pad)
-        buf = BytesIO()
-        img.crop((x0, y0, x1, y1)).save(buf, "JPEG", quality=75)
-        note = f"Screen update: only the region x={x0} y={y0} w={x1 - x0} h={y1 - y0} of the {img.width}x{img.height} screen changed; this image is that region."
-        return Frame(
-            buf.getvalue(), x1 - x0, y1 - y0, f.t, seq=f.seq, meta=dict(f.meta, crop=[x0, y0, x1 - x0, y1 - y0])
-        ), note
 
     async def _events(self) -> None:
         async for ev in self.backend.events():
@@ -726,15 +730,12 @@ class LiveAgent:
                 if ev.call_id in self._answered:
                     await self._reply(ev, self._answered[ev.call_id])
                 return
-            if self.heard_stop:
-                self.trace.append({"t": round(s.clock.now(), 3), "refused_after_stop": ev.name})
-                await self._reply(ev, {"ok": False, "error": HEARD_STOP})
-                return
             self.turn_tools += 1
             self.at_work = True
             self.reviewing, self.review_voice = False, b""  # it goes on working
             self.acted = self.acted or ev.name == "act"
-            self.said = "" if ev.name == "act" else self.said  # the next reply tells what that changed
+            if ev.name == "act":
+                self.said, self.held = "", None  # the next reply tells what that changed
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)
             if ev.call_id:
@@ -744,7 +745,6 @@ class LiveAgent:
                 self.tasks.discard(task)
                 if cid:
                     self._cancelled_calls.discard(cid)
-                    self._barged.discard(cid)
                     # Cancelled before it answered: still never run again.
                     self._answered.setdefault(cid, {"ok": False, "error": "cancelled"})
                     if self._tool_tasks.get(cid) is task:
@@ -768,18 +768,14 @@ class LiveAgent:
                 self.used = True
                 self.request = f"{self.request} {self.user_text}".strip()
                 self.log.add("user", self.user_text)
-            if ev.final and self.duplex and is_stop(ev.text):
-                await self._spoken_stop()
         elif ev.kind == "transcript_out":
-            if self.heard_stop:
-                return
             if self.agent_text and ev.args.get("line"):
                 self.agent_text += " "
             self.agent_text += ev.text
             if not self.reviewing and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
-            if self.reviewing or self.said:  # heard once it is known to say something new
+            if self.reviewing or self.said or self.record:  # heard once it is known to be the answer
                 self.review_voice += ev.audio
             else:
                 await self._play(ev.audio)
@@ -794,9 +790,6 @@ class LiveAgent:
                 # Speech while it still works on the last words goes on with
                 # the same request: a pause cut the sentence.
                 self._new_request(self.request if self.reply_due or self.tasks else "")
-                if self.duplex:
-                    self.heard_stop = False
-                    await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
             if ev.active and getattr(self.backend, "frame_on_speech", False) is True:
                 # The ordinary change gate may have skipped a static screen.
@@ -810,21 +803,7 @@ class LiveAgent:
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
-            if self.agent_text.strip(" \n.!*").upper() == ALL_DONE or self._repeats(self.agent_text):
-                self.agent_text = ""
-            voice, self.review_voice = self.review_voice, b""
-            if voice and self.agent_text.strip() and not self._unshown(self.agent_text):
-                await self._play(voice)
-            self._turn_ended()
-            if self.agent_text.strip():
-                self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
-                text = self.agent_text.replace(REPORT, "").strip()
-                self.log.add("Rafi", text)
-                await self._keep(text)
-                if text and not self._unshown(self.agent_text):
-                    self.said = text
-                    await s.emit("live.transcript", role="agent", text=text[-400:], final=True)
-            self.agent_text = ""
+            await self._turn_complete()
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
@@ -832,43 +811,50 @@ class LiveAgent:
             # stderr is the app's brain.log: without this a broken session leaves no trace.
             print(f"live {self.backend.name}: {redact(ev.text)[:200]}", file=sys.stderr, flush=True)
 
+    async def _turn_complete(self) -> None:
+        """The reply to work that ran waits for the review of that work: it is
+        heard once, when nothing was missing, or the corrected one is instead."""
+        text, self.agent_text = self.agent_text.strip(), ""
+        voice, self.review_voice = self.review_voice, b""
+        if self.helping or text.strip(" \n.!*").upper() == ALL_DONE or self._repeats(text):
+            text = ""
+        goes_on = self.turn_tools > 0 and getattr(self.backend, "response_per_result", False)
+        self._turn_ended()
+        shown = text.replace(REPORT, "").strip()
+        if text:
+            self.trace.append({"t": round(self.s.clock.now(), 3), "agent": text[-200:]})
+            self.log.add("Rafi", shown)
+        if text and not self._unshown(text):
+            self.held = None
+            if self.reviewing and self.record:
+                self.said, self.held = shown, (shown, voice)
+            else:
+                await self._answer(shown, b"" if goes_on else voice)
+            return
+        if text:
+            await self._keep(shown)
+        if not goes_on and not self.helping:
+            await self._answer_held()
+
+    async def _answer_held(self) -> None:
+        held, self.held = self.held, None
+        if held is not None:
+            await self._answer(*held)
+
+    async def _answer(self, text: str, voice: bytes) -> None:
+        if voice:
+            await self._play(voice)
+        self.said = text
+        await self._keep(text)
+        await self.s.emit("live.transcript", role="agent", text=text[-400:], final=True)
+
     async def _play(self, audio: bytes) -> None:
         """The model's voice, to the client."""
-        if not self.speak or self.heard_stop:
+        if not self.speak:
             return
         self.at_work = True
         self.playing_until = max(self.s.clock.now(), self.playing_until) + len(audio) / 2 / OUT_RATE
         await self.s.emit_media(3, audio)
-
-    async def _barge_in(self) -> None:
-        """The user started talking on a full-duplex backend, which sends no
-        `interrupted` and cancels nothing itself: tool calls still running
-        stop before their next line and answer that the user talked over
-        them, and while the agent's voice is still playing the client is
-        told to drop it (`interrupted`), as the server does on other models."""
-        s = self.s
-        for cid, task in list(self._tool_tasks.items()):
-            if not task.done():
-                self._barged.add(cid)
-                task.cancel()
-        if s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
-            self.playing_until = NOT_PLAYING
-            self.agent_text = ""
-            self.metrics.interrupts += 1
-            self.trace.append({"t": round(s.clock.now(), 3), "barge_in": True})
-            await s.emit("live.activity", who="agent", active=False, interrupted=True)
-
-    async def _spoken_stop(self) -> None:
-        """The user's whole utterance was a stop word ("stop", "arrête"...):
-        stop like Esc twice (tools, a delegated job), drop the agent's queued
-        voice, and refuse its tool calls until the user speaks again."""
-        s = self.s
-        self.heard_stop = True
-        self.playing_until = NOT_PLAYING
-        self.agent_text = ""
-        self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
-        await s.emit("live.activity", who="agent", active=False, interrupted=True)
-        await s.stop()
 
     # ------------------------------------------------------------------- tools
     async def _tool(self, ev: LiveEvent) -> None:
@@ -890,9 +876,7 @@ class LiveAgent:
             if ev.call_id in self._cancelled_calls:
                 self._cancelled_calls.discard(ev.call_id)
                 raise
-            barged = ev.call_id in self._barged
-            self._barged.discard(ev.call_id)
-            result = {"ok": False, "error": BARGED_IN if barged else "stopped by the user"}
+            result = {"ok": False, "error": "stopped by the user"}
             await self._reply(ev, result)
             raise
         except TypeError as exc:
@@ -1085,18 +1069,19 @@ class LiveAgent:
                         # field edit. Invalidate those queued calls as well.
                         if act_denied(status) or "_unverified" in (_trailing_group(status) or ""):
                             self.denials += 1
-                        return self._cut_short(done, status, batch[n:])
+                        why = "" if act_denied(status) else self.s.act_feedback
+                        return self._cut_short(done, status, batch[n:], why)
         return {"ok": True, "done": done}
 
     @staticmethod
-    def _cut_short(done: list[str], error: str, rest: Sequence[str]) -> dict:
+    def _cut_short(done: list[str], error: str, rest: Sequence[str], hint: str = "") -> dict:
         """A failed line ends the batch: say which lines never ran, or the
         model takes them for done. The text of an unverified edit may well be
         there, and then only the rest is missing."""
         if "type_unverified" in error:
             error += ". The text may be in the field all the same: look at the screen, and do not type it twice"
         skipped = {"not_run": list(rest)} if rest else {}
-        return {"ok": False, "done": done, "error": error, **skipped}
+        return {"ok": False, "done": done, "error": error, **({"hint": hint} if hint else {}), **skipped}
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
@@ -1157,14 +1142,14 @@ class LiveAgent:
         if op == "delegate":
             if not text.strip():
                 return {"ok": False, "error": "delegate needs text"}
+            helped = self.helping
             try:
                 # The live model wrote this text: never a user task for memory.
-                t = await s.start(text, user=False)
-            except ValueError as exc:
+                t = await s.start(text, user=False, **self._helper_options())
+            except (ValueError, ProviderError) as exc:
+                self.helping = helped
                 return {"ok": False, "error": str(exc)}
-            watcher = asyncio.create_task(self._watch_delegate(t["task_id"]))
-            self.tasks.add(watcher)
-            watcher.add_done_callback(self.tasks.discard)
+            self._spawn(self._watch_delegate(t["task_id"], self.request or text))
             return {
                 "ok": True,
                 "task_id": t["task_id"],
@@ -1180,14 +1165,44 @@ class LiveAgent:
             return {"ok": True}
         return {"ok": True, "tasks": [s.describe(t) for t in s.tasks.recent(8)]}
 
-    async def _watch_delegate(self, task_id: int) -> None:
+    def _helper_options(self) -> dict[str, Any]:
+        """The thinking model of the same company, and what it has to know."""
+        planner = getattr(self.backend, "planner", "")
+        if not planner:
+            return {}
+        self.handed_over = self.helping = True
+        tried = (
+            f" A faster model already ran: {'; '.join(self.record)}. What failed may work now." if self.record else ""
+        )
+        # It goes on with the task in the list: as a second one, the planner did the first as well.
+        return {
+            "provider": planner,
+            "key": self.s.typed_task,
+            "hints": [f'The user\'s own words: "{self.request[-400:]}".{tried}'],
+        }
+
+    async def _watch_delegate(self, task_id: int, request: str) -> None:
         job = self.s.job
-        if job is not None:
-            await asyncio.gather(job, return_exceptions=True)
+        try:
+            if job is not None:
+                await asyncio.gather(job, return_exceptions=True)
+        except asyncio.CancelledError:  # Stop
+            self.helping = self.reviewing = self.reply_due = False
+            raise
         d = self.s.describe(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
         self.log.add("Rafi", f"finished {d.get('title', '')}: {d['state']} {note}")
-        await self.backend.send_text(f"[Rafi note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+        if not self.helping:
+            await self.backend.send_text(f"[Rafi note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+            return
+        waited = 0.0
+        while self.reply_due and waited < REPLY_END_S:  # one reply at a time: it may still answer the hand-over
+            await asyncio.sleep(IDLE_POLL_S)
+            waited += IDLE_POLL_S
+        self.record = (*self.record, f"helper: {d['state']} {note[:200]}")[-RECORD_LINES:]
+        self.helping = self.stuck = self.acted = self.reviewing = False  # it checked its own work
+        self.failures, self.said, self.held, self.reply_due = 0, "", None, True
+        await self._send_with_screen(HELPER_DONE.format(request=request[-400:], state=d["state"], note=note[:300]))
 
     # ----------------------------------------------------------------- report
     def summary(self) -> dict[str, Any]:
@@ -1197,11 +1212,10 @@ class LiveAgent:
             "provider": self.backend.name,
             "frames_sent": m.frames_sent,
             "frames_per_min": round(m.frames_sent / mins, 1),
-            "crops_sent": m.crops_sent,
             "audio_s": round(m.audio_s, 1),
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
-            "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),
+            "cost_usd": round(m.usage.cost(self.backend.model), 5),
             "resolver": dict(self.resolver.stats),
             "decisions": m.decisions,
             "interrupts": m.interrupts,

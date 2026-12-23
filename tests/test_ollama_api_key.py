@@ -48,8 +48,8 @@ def test_stock_ollama_sends_no_key(env):
 
 def test_ollamas_key_goes_to_ollama_only(env):
     env.setenv("OLLAMA_API_KEY", "ollama-test-key-not-real")
-    for spec in ("lmstudio:m", "vllm:m"):
-        assert "authorization" not in providers.get_provider(spec, Config()).headers(), spec
+    env.delenv("DASHSCOPE_API_KEY", raising=False)
+    assert Config().api_key("dashscope") is None
 
 
 def test_ollama_still_needs_no_key_and_errors_hide_it(env):

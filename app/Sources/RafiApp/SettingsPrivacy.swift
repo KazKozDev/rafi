@@ -61,8 +61,8 @@ struct SettingsPrivacy: View {
         PageSection("Data & memory") {
             PageToggle("Remember recent tasks", note: "Your last \(MemoryStore.maxTasks) requests and stated preferences help with the next one.",
                        isOn: $state.companion.memoryEnabled)
-            PageRow("Memory") { Button("Clear") { clearing = .memory }.accessibilityLabel("Clear memory").disabled(state.memory.contents.isEmpty) }
-            PageRow("Task history") { Button("Clear") { clearing = .history }.accessibilityLabel("Clear task history").disabled(state.tasks.isEmpty) }
+            PageRow("Memory") { Button { clearing = .memory } label: { clearLabel }.accessibilityLabel("Clear memory").disabled(state.memory.contents.isEmpty) }
+            PageRow("Task history") { Button { clearing = .history } label: { clearLabel }.accessibilityLabel("Clear task history").disabled(state.tasks.isEmpty) }
             PageRow("All stored data") {
                 Button("Clear all") { clearing = .all }.disabled(state.memory.contents.isEmpty && state.tasks.isEmpty)
             }
@@ -73,6 +73,9 @@ struct SettingsPrivacy: View {
         } message: { Text($0.explains) }
     }
 
+    /// As wide as "Clear all" below it.
+    private var clearLabel: some View { Text("Clear all").hidden().overlay { Text("Clear") } }
+
     private func clear(_ what: Clearing) {
         if what != .history { state.clearMemory() }
         if what != .memory { state.clearHistory() }
@@ -80,7 +83,7 @@ struct SettingsPrivacy: View {
 
     private var processing: some View {
         PageSection("Where data goes") {
-            ForEach(Self.routes(recipients: state.recipients(includeLive: true), voice: Disclosure.recipient(spec: state.liveProvider), memoryOn: state.companion.memoryEnabled), id: \.what) { route in
+            ForEach(Self.routes(recipients: state.recipients(), voice: state.notesRecipient, memoryOn: state.companion.memoryEnabled), id: \.what) { route in
                 PageRow(route.what) { Text(route.goes).foregroundStyle(P.ink2).multilineTextAlignment(.trailing) }
             }
         }

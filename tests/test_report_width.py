@@ -22,9 +22,9 @@ from rafi.config import Config
 @pytest.fixture
 def doctor(monkeypatch, capsys, tmp_path):
     cfg = Config(
-        provider="openai:gpt-6-luna",
+        provider="dashscope:qwen3.8-omni-flash",
         decider="local",
-        key_envs={"openai": ["TEST_OPENAI_KEY"]},
+        key_envs={"dashscope": ["TEST_QWEN_KEY"]},
         data_dir=str(tmp_path / "a data folder with a long enough name to need wrapping"),
     )
     monkeypatch.setattr(cli, "_config_from_args", lambda args: cfg)
@@ -32,11 +32,9 @@ def doctor(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli, "_local_servers", AsyncMock(return_value=[]))
     monkeypatch.setattr(cli, "_port_open", lambda *args: False)
     monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
-    for check in ("pointer_check", "chatgpt_plan_check"):
-        monkeypatch.setattr(cli, check, lambda cfg: ("off", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])
+    monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("off", None))
     monkeypatch.setattr(cli, "doctor_notes", lambda cfg: [])
-    monkeypatch.delenv("TEST_OPENAI_KEY", raising=False)
+    monkeypatch.delenv("TEST_QWEN_KEY", raising=False)
 
     from rafi.capture import displays
 

@@ -44,7 +44,7 @@ def planner(monkeypatch, turns, seen):
 
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: Planner())
     monkeypatch.setenv(
-        "OPENROUTER_API_KEY", "test-key"
+        "DASHSCOPE_API_KEY", "test-key"
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)
 
 
@@ -59,7 +59,7 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="open Safari and search for kites")
             first = (await until(ws, "computer.commands"))["cmds"][0]
             assert first["line"] == "press cmd+l" and first["mode"] == "background"
@@ -96,7 +96,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
 
     async def run():
         async with client("background", platform="windows") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="type Ada into the name field")
             first = (await until(ws, "computer.commands"))["cmds"][0]
             assert first["line"] == "click 10 10"
@@ -136,7 +136,7 @@ def test_refusal_gets_a_retry_even_if_early_step_done_would_pass(monkeypatch, fi
 
     async def run():
         async with client("background", platform="macos") as (_, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.app_response_timeout_s = 0.01
             monkeypatch.setattr(s, "request", request)
             return await s.brain(planning=True).run("open Safari")
@@ -155,7 +155,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.max_turns = 10
             await send(ws, "input.text.append", text="open Safari and search for kites")
             for _ in range(MAX_RECOVERIES + 1):
@@ -181,7 +181,7 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
 
     async def run():
         async with client(mode, platform="macos", drive_consent=True) as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="open Safari and search for kites")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await refuse(ws, c, error)
@@ -240,7 +240,7 @@ def test_a_follow_up_task_sees_what_was_asked_and_done_before(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "memory.set", text="Stated preferences: I use Safari")
             await run_tasks(ws, s, ["play 2048 until the score passes 100", "write me a haiku about that game"])
             assert [q for q, _, _ in s.history] == [
@@ -269,7 +269,7 @@ def test_earlier_tasks_are_kept_only_while_memory_is_on(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             # Memory off (the default for a headless client): nothing is kept at all.
             await run_tasks(ws, s, ["first", "second"])
             assert s.history == [] and s._history == []
@@ -292,7 +292,7 @@ def test_earlier_tasks_expire_and_do_not_cross_a_mode_change(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "memory.set", text="x")
             await run_tasks(ws, s, ["old task", "new task"])
             # Older than 30 minutes: gone; the fresh one stays.
@@ -315,7 +315,7 @@ def test_only_tasks_the_user_started_are_called_the_users(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "memory.set", text="x")
             await run_tasks(ws, s, ["typed by the user"])
             await run_tasks(ws, s, ["sent by another app"], via="mcp")
@@ -343,7 +343,7 @@ def test_copy_sends_the_region_of_the_frame_as_a_picture(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="take a screenshot of just the board")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "copy 10 20 50 40"
@@ -379,7 +379,7 @@ def test_open_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="Δ42")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["line"] == 'open "Δ42"'
@@ -417,7 +417,7 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
 
     async def run():
         async with client("background", platform="macos", target_app="FixtureApp", capture="app") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.exclude_bundle_ids = ["com.example.hidden"]
             await send(ws, "input.text.append", text="Partagé")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
@@ -440,3 +440,13 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
     assert opened[0].opened_app == "Other"
+
+
+def test_the_installed_apps_are_named_only_when_a_name_was_not_found():
+    from rafi.server.dispatch import _app_names
+
+    apps = _app_names({"via": "none", "apps": "Adobe Photoshop 2025, Safari"})
+    assert "Adobe Photoshop 2025" in recoverable("open_not_found", "background", apps)
+    assert "Adobe" not in recoverable("quit_failed", "background", apps)
+    for bad in (None, {}, {"apps": 3}, {"apps": "a\nb"}, {"apps": "x" * 9_000}):
+        assert _app_names(bad) == ""

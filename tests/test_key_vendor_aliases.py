@@ -1,8 +1,8 @@
 """Every spec name maps to the vendor whose key it reads.
 
 A spec name with no alias in cli._key_vendor looks up a key under its own name
-(say "openai-responses"), finds none, and the app refuses it with "No key"
-even when the key it actually reads (OPENAI_API_KEY) is set.
+(say "google"), finds none, and the app refuses it with "No key"
+even when the key it actually reads (GEMINI_API_KEY) is set.
 """
 
 import asyncio
@@ -21,44 +21,44 @@ from rafi.server.dispatch import MissingKey
 @pytest.mark.parametrize("vendor", sorted(set(VENDORS) | set(DECIDERS) | set(LIVE_VENDORS)))
 def test_every_spec_name_reads_a_known_key(vendor):
     # structured:<provider spec> reads the key of the provider it wraps.
-    model = "openai-responses:gpt-5.4-mini" if vendor == "structured" else "some-model"
+    model = "google:gemini-3.5-flash-lite" if vendor == "structured" else "some-model"
     key = _key_vendor(f"{vendor}:{model}")
     assert key is None or key in DEFAULT_KEY_ENVS, (vendor, key)
 
 
-def test_openai_responses_reads_the_openai_key(monkeypatch):
+def test_google_reads_the_gemini_key(monkeypatch):
     _clear_keys(monkeypatch)
-    spec = "openai-responses:gpt-5.4-mini"
-    assert _key_vendor(spec) == "openai"
+    spec = "google:gemini-3.5-flash-lite"
+    assert _key_vendor(spec) == "gemini"
     assert not _vendor_has_key(Config(), spec)
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
     assert _vendor_has_key(Config(), spec)
     notes = serve_notes(Config(provider=spec, decider="local"))
-    assert f"model {spec} uses OPENAI_API_KEY, from this environment" in notes
+    assert f"model {spec} uses GEMINI_API_KEY, from this environment" in notes
 
 
-def test_app_runs_openai_responses_when_openai_key_is_set(monkeypatch):
+def test_app_runs_google_when_the_gemini_key_is_set(monkeypatch):
     _clear_keys(monkeypatch)
-    spec = "openai-responses:gpt-5.4-mini"
+    spec = "google:gemini-3.5-flash-lite"
 
     async def run():
         async with _session(Config(provider=spec, decider="local"), "background") as (_, s):
             with pytest.raises(MissingKey) as exc:
                 s.require_key(spec)
-            assert exc.value.env == "OPENAI_API_KEY"
-            monkeypatch.setenv("OPENAI_API_KEY", "x")
+            assert exc.value.env == "GEMINI_API_KEY"
+            monkeypatch.setenv("GEMINI_API_KEY", "x")
             s.require_key(spec)  # the key it reads is set: must not raise
 
     asyncio.run(run())
 
 
 def test_doctor_compares_the_key_vendor_with_the_app_provider(monkeypatch):
-    """claude:... and the app's Anthropic need the same key: no "only for this terminal" note."""
+    """google:... and the app's Gemini need the same key: no "only for this terminal" note."""
     _clear_keys(monkeypatch)
-    cfg = Config(provider="claude:claude-haiku-5-5", decider="local")
-    fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("Anthropic", False))
-    assert "needs ANTHROPIC_API_KEY, which is not set" in fixes[0]
+    cfg = Config(provider="google:gemini-3.5-flash-lite", decider="local")
+    fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("Gemini", False))
+    assert "needs GEMINI_API_KEY, which is not set" in fixes[0]
     assert all("only for a brain you start in this terminal" not in f for f in fixes)
     # A different key in the app still gets the note.
-    fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("OpenRouter", False))
-    assert fixes[0].endswith("This is only for a brain you start in this terminal: Rafi.app uses OpenRouter.")
+    fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("Alibaba DashScope", False))
+    assert fixes[0].endswith("This is only for a brain you start in this terminal: Rafi.app uses Alibaba DashScope.")

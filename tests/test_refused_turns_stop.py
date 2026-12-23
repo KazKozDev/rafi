@@ -33,7 +33,7 @@ def test_a_planner_that_only_writes_refused_lines_stops_early(monkeypatch):
 
     async def run():
         async with client("background", platform="windows", target_app="Notepad", capture="app") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.max_turns = 12
             await send(ws, "input.text.append", text="open Notepad and type hello")
             while True:
@@ -62,7 +62,7 @@ def test_a_turn_that_runs_a_line_resets_the_count(monkeypatch):
 
     async def run():
         async with client("background", platform="windows", target_app="Notepad", capture="app") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.max_turns = 12
             await send(ws, "input.text.append", text="write a note in Notepad")
             click = (await until(ws, "computer.commands"))["cmds"][0]

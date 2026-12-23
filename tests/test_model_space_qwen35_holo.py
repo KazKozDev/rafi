@@ -24,7 +24,7 @@ def click_for(spec: str, line: str = "click 500 500") -> tuple[str, dict]:
 
 @pytest.mark.parametrize(
     "spec",
-    ["ollama:qwen3.5:4b", "ollama:qwen3.5:9b-q4_K_M", "lmstudio:Qwen/Qwen3.5-9B", "vllm:qwen3.5"],
+    ["ollama:qwen3.5:4b", "ollama:qwen3.5:9b-q4_K_M", "ollama:Qwen/Qwen3.5-9B", "ollama:qwen3.5"],
 )
 def test_qwen35_points_on_the_grid_and_lands_in_frame_pixels(spec):
     space, args = click_for(spec)
@@ -34,7 +34,7 @@ def test_qwen35_points_on_the_grid_and_lands_in_frame_pixels(spec):
 
 @pytest.mark.parametrize(
     "spec",
-    ["ollama:ahmadwaqar/holo-3.1:4b-q4", "vllm:Hcompany/Holo3.1-4B", "openai-compatible:holo3"],
+    ["ollama:ahmadwaqar/holo-3.1:4b-q4", "ollama:Hcompany/Holo3.1-4B", "ollama:holo3"],
 )
 def test_holo31_points_on_the_grid_and_lands_in_frame_pixels(spec):
     space, args = click_for(spec)

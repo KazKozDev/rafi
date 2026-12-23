@@ -6,25 +6,19 @@ struct SettingsIntelligence: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        let selected = state.modelProfile
         PageSection {
-            PageRow("Model profile") {
-                Picker("Model profile", selection: Binding(get: { selected }, set: { state.applyProfile($0) })) {
-                    ForEach(ModelProfile.options) { Text($0.title).tag($0.profile) }
-                    if !ModelProfile.options.contains(where: { $0.profile == selected }) {
-                        Divider()
-                        Text(selected.title).tag(selected)
-                    }
+            PageRow("Model", note: state.engine.about) {
+                Picker("Model", selection: Binding(get: { state.provider }, set: state.chooseModel)) {
+                    ForEach(BrainLaunch.providers, id: \.name) { Text($0.fullName).tag($0.name) }
                 }
                 .rowPicker()
             }
-            PageRow("Provider") { value(selected.provider == "Local" ? "Ollama on this Mac" : selected.provider) }
-            PageRow("Command model") { value(selected.model) }
-            PageRow("Realtime model", note: "Hears you and sees the screen while Live is on.") { value(selected.liveTitle) }
+            PageRow("Provider") { value(state.engine.keyAccount == nil ? "Ollama on this Mac" : state.provider) }
+            if state.engine.keyAccount == nil { PageRow("Setup", note: state.engine.keyHint) { EmptyView() } }
             PageRow("Connection") { value(state.status.word) }
         }
         PageSection("API keys") {
-            ForEach(BrainLaunch.offered.filter { $0.keyAccount != nil }, id: \.name) { provider in
+            ForEach(BrainLaunch.providers.filter { $0.keyAccount != nil }, id: \.name) { provider in
                 SettingsKeyRow(state: state, provider: provider.name, account: provider.keyAccount ?? "")
             }
         }

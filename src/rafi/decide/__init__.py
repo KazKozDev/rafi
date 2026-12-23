@@ -2,15 +2,12 @@
 
 Specs:
   local                          offline heuristics (default, no network)
-  openai:gpt-6-luna              OpenAI Decisions API
   gemini-decision[:<model>]      Google Gemini Decisions API (gemini-decision-2
                                  by default, or gemini-decision-1); also
                                  spelled gemini:gemini-decision-2
   structured:<provider spec>     JSON answers from any provider, e.g.
-                                 structured:openrouter:google/gemini-2.5-flash
+                                 structured:dashscope:qwen3.8-omni-flash
   jev[:<model>]                  TypeSafe Jev (optional)
-  jev:openrouter:<model>         Jev through OpenRouter's Decisions API,
-                                 e.g. jev:openrouter:typesafe/jev-1.14
   nemotron[:<model>]             NVIDIA Nemotron 3.5 Decision on your own
                                  vLLM or SGLang server (text only, no key)
 """
@@ -30,11 +27,7 @@ DECIDERS: dict[str, str] = {
     "heuristic": "local",
     "none": "local",
     "fake": "fake",
-    "openai": "openai_decisions",
-    "openai-decisions": "openai_decisions",
-    "decisions": "openai_decisions",
     "gemini-decision": "gemini_decisions",
-    # gemini:gemini-decision-2, spelled like openai:gpt-6-luna (VIKSIT-GARG).
     "gemini": "gemini_decisions",
     "structured": "structured",
     "jev": "jev",

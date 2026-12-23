@@ -22,18 +22,18 @@ import Testing
 
     state.chooseModel("Local")
     #expect(state.provider == "Local")
-    #expect(state.model == BrainLaunch.provider(named: "Local").defaultModel)
+    #expect(state.providerSpec == "ollama:gemma4")
     #expect(applied == 1)
 
     state.chooseModel("Gemini")
     #expect(state.provider == "Gemini")
     #expect(applied == 2)
 
-    state.chooseModel("Anthropic")
+    state.chooseModel("Alibaba DashScope")
     #expect(applied == 3)
 
     // The same provider again changes nothing and restarts nothing.
-    state.chooseModel("Anthropic")
+    state.chooseModel("Alibaba DashScope")
     #expect(applied == 3)
 }
 
@@ -59,7 +59,7 @@ import Testing
     guard let store = UserDefaults(suiteName: suite) else { return }
     store.removePersistentDomain(forName: suite)
     defer { store.removePersistentDomain(forName: suite) }
-    store.set("OpenAI", forKey: "provider")  // an install from before, never touched voice
+    store.set("Gemini", forKey: "provider")  // an install from before, never touched voice
     #expect(!AppState(store: store).voiceOn)
     store.set(true, forKey: "voiceOn")  // someone who turned it on keeps it
     #expect(AppState(store: store).voiceOn)
@@ -93,9 +93,9 @@ import Testing
     store.set(marker, forKey: "brainURL")
     let state = AppState(store: store)
     #expect(state.brainURL == marker)
-    state.model = marker
-    #expect(store.string(forKey: "model") == marker)
-    #expect(AppState.store.string(forKey: "model") != marker)
+    state.wakeName = marker
+    #expect(store.string(forKey: "wakeName") == marker)
+    #expect(AppState.store.string(forKey: "wakeName") != marker)
 }
 
 /// Private mode is gone: who shared one app only is asked again before the
@@ -107,9 +107,9 @@ import Testing
     defer { store.removePersistentDomain(forName: suite) }
     for (mode, asked) in [("app", true), ("screen", false)] {
         store.removePersistentDomain(forName: suite)
-        store.set("OpenAI", forKey: "provider")
+        store.set("Gemini", forKey: "provider")
         store.set(true, forKey: "onboarded")
-        store.set(["OpenAI", "Google"], forKey: "disclosureRecipients")
+        store.set(["Google"], forKey: "disclosureRecipients")
         store.set(mode, forKey: "captureMode")
         store.set("Safari", forKey: "privateApp")
         let state = AppState(store: store)
@@ -117,7 +117,7 @@ import Testing
         #expect(state.disclosureAccepted == !asked, "\(mode)")
         #expect(store.object(forKey: "captureMode") == nil && store.object(forKey: "privateApp") == nil)
         // Only the first launch after the update asks: the answer sticks.
-        state.consent.accept(["OpenAI", "Google"])
+        state.consent.accept(["Google"])
         #expect(AppState(store: store).disclosureAccepted, "\(mode)")
     }
 }

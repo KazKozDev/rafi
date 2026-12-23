@@ -70,9 +70,9 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
     as_brain_host(monkeypatch, "macos")
     model = StubModel(case.model)
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *a, **k: model)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # never used: the stub plans
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")  # never used: the stub plans
     mac = FakeMac(front=case.front, running=set(case.running), page_scrolls=case.page_scrolls)
-    config = Config(provider="openai:gpt-6-luna", decider="local", app_response_timeout_s=0.4)
+    config = Config(provider="dashscope:qwen3.8-omni-flash", decider="local", app_response_timeout_s=0.4)
     hub = Hub(config, owner_token=APP_OWNER_TOKEN)
     t0 = time.monotonic()
     seq = 0

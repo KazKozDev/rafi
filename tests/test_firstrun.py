@@ -41,13 +41,9 @@ ALL_OK = [
 
 def _clear_keys(monkeypatch):
     for name in (
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "CLAUDE_API_KEY",
+        "DASHSCOPE_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
-        "OPENROUTER_API_KEY",
-        "DEEPSEEK_API_KEY",
         "TYPESAFE_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -55,9 +51,8 @@ def _clear_keys(monkeypatch):
 
 def test_doctor_all_good(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    assert doctor_fixes(ALL_OK, {"openrouter", "openai"}, set(), Config()) == []
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "x")
+    assert doctor_fixes(ALL_OK, {"dashscope"}, set(), Config()) == []
     assert doctor_notes(Config()) == []
 
 
@@ -72,18 +67,22 @@ def test_doctor_explains_missing_permissions_and_keys(monkeypatch):
     assert "Microphone is blocked for Terminal" in text
     assert "No model is reachable" in text and "fake:demo" in text
     assert not any("MISSING" in f for f in fixes)
-    assert "offline 'local' checker" in doctor_notes(Config())[0]
-    assert "set OPENAI_API_KEY" in doctor_notes(Config())[0]
+    assert doctor_notes(Config()) == []  # the default checker needs no key
     # A Gemini Decision checker names the key it reads.
     note = doctor_notes(Config(decider="gemini-decision"))[0]
-    assert "gemini-decision has no key" in note and "set GEMINI_API_KEY" in note and "OPENAI" not in note
+    assert (
+        "gemini-decision has no key" in note
+        and "offline 'local' checker" in note
+        and "set GEMINI_API_KEY" in note
+        and "DASHSCOPE" not in note
+    )
 
 
 def test_doctor_points_to_a_model_you_have_a_key_for(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("GEMINI_API_KEY", "x")
-    fixes = doctor_fixes(ALL_OK, {"gemini"}, set(), Config(provider="anthropic:claude-haiku-5-5"))
-    assert any("needs ANTHROPIC_API_KEY" in f and "--provider gemini:" in f for f in fixes)
+    fixes = doctor_fixes(ALL_OK, {"gemini"}, set(), Config(provider="dashscope:qwen3.8-omni-flash"))
+    assert any("needs DASHSCOPE_API_KEY" in f and "--provider gemini:" in f for f in fixes)
 
 
 def test_doctor_local_server_counts_as_a_model(monkeypatch):
@@ -94,20 +93,20 @@ def test_doctor_local_server_counts_as_a_model(monkeypatch):
 
 def test_serve_falls_back_to_local_decider(monkeypatch):
     _clear_keys(monkeypatch)
-    cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna")
+    cfg = Config(provider="fake:demo", decider="gemini-decision:gemini-decision-2")
     notes = serve_notes(cfg)
     assert cfg.decider == "local" and "offline" in notes[0]
-    cfg = Config(provider="openrouter:google/gemini-3.1-flash-lite", decider="local")
-    assert any("OPENROUTER_API_KEY" in n for n in serve_notes(cfg))
+    cfg = Config(provider="dashscope:qwen3.8-omni-flash", decider="local")
+    assert any("DASHSCOPE_API_KEY" in n for n in serve_notes(cfg))
 
 
-@pytest.mark.parametrize("env", ["OPENAI_API_KEY", "TEST_OPENAI_KEY", None])
-def test_openai_responses_key(monkeypatch, env):
+@pytest.mark.parametrize("env", ["DASHSCOPE_API_KEY", "TEST_QWEN_KEY", None])
+def test_the_selected_models_key(monkeypatch, env):
     _clear_keys(monkeypatch)
-    provider = "openai-responses:test"
+    provider = "dashscope:test"
     cfg = Config(provider=provider, decider=f"structured:{provider}")
-    if env == "TEST_OPENAI_KEY":
-        cfg.set_key_env("openai", env)
+    if env == "TEST_QWEN_KEY":
+        cfg.set_key_env("dashscope", env)
     if env:
         monkeypatch.setenv(env, "synthetic-key")
 
@@ -119,29 +118,33 @@ def test_openai_responses_key(monkeypatch, env):
         assert f"${env}" in report and f"uses {env}" in notes
     else:
         assert cfg.decider == "local"
-        assert "NOT set" in report and "needs OPENAI_API_KEY" in notes
+        assert "NOT set" in report and "needs DASHSCOPE_API_KEY" in notes
 
 
 def test_serve_says_where_the_key_came_from(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
-    monkeypatch.setenv("RAFI_APP_KEYS", "OPENROUTER_API_KEY")
-    notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
-    assert notes[-1] == "model openrouter:x/y uses OPENROUTER_API_KEY, from Rafi.app (Keychain)"
+    monkeypatch.setenv("DASHSCOPE_API_KEY", FAKE_OR_KEY)
+    monkeypatch.setenv("RAFI_APP_KEYS", "DASHSCOPE_API_KEY")
+    notes = serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))
+    assert notes[-1] == "model dashscope:qwen3.8-omni-flash uses DASHSCOPE_API_KEY, from Rafi.app (Keychain)"
     assert len(notes) == 1
     assert not any("sk-or" in n for n in notes)
     monkeypatch.delenv("RAFI_APP_KEYS")
-    assert serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1].endswith("from this environment")
+    assert serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1].endswith(
+        "from this environment"
+    )
 
 
 def test_serve_without_key_says_who_should_supply_it(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("RAFI_APP_KEYS", "")  # started by the app, nothing saved
-    assert "not saved in Rafi.app" in serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
+    assert (
+        "not saved in Rafi.app" in serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]
+    )
     monkeypatch.delenv("RAFI_APP_KEYS")  # started by hand
     monkeypatch.setattr("sys.platform", "darwin")
-    note = serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
-    assert "export OPENROUTER_API_KEY=" in note and "reach only the brain the app starts" in note
+    note = serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]
+    assert "export DASHSCOPE_API_KEY=" in note and "reach only the brain the app starts" in note
 
 
 @pytest.mark.parametrize("platform", ["linux", "win32"])
@@ -149,13 +152,13 @@ def test_missing_key_advice_matches_preview_platform(monkeypatch, platform):
     _clear_keys(monkeypatch)
     monkeypatch.delenv("RAFI_APP_KEYS", raising=False)
     monkeypatch.setattr("sys.platform", platform)
-    note = serve_notes(Config(provider="openrouter:x/y", decider="local"))[-1]
-    assert "needs OPENROUTER_API_KEY" in note and "Rafi.app" not in note
+    note = serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]
+    assert "needs DASHSCOPE_API_KEY" in note and "Rafi.app" not in note
     if platform == "win32":
         assert "user environment variables" in note and "export " not in note
         assert "restart" in note
     else:
-        assert "export OPENROUTER_API_KEY=" in note
+        assert "export DASHSCOPE_API_KEY=" in note
 
 
 class _Run:
@@ -174,24 +177,26 @@ class _Run:
 def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("RAFI_KEYCHAIN_SERVICE", "ai.rafi.test")
-    run = _Run("OpenRouter", True)
+    run = _Run("Alibaba DashScope", True)
     app = app_selection(run)
-    assert app == ("OpenRouter", True)
+    assert app == ("Alibaba DashScope", True)
     keychain_call = run.calls[1]
     assert keychain_call[:2] == ["/usr/bin/security", "find-generic-password"]
     assert "-w" not in keychain_call and "-g" not in keychain_call  # never reads the secret
     assert keychain_call[keychain_call.index("-s") + 1] == "ai.rafi.test"
-    lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
+    lines = selected_key_report(Config(provider="dashscope:qwen3.8-omni-flash"), *app)
     assert lines[0] == (
-        "Selected model: openrouter:x/y. FAIL: its key OPENROUTER_API_KEY is NOT set in this terminal, "
+        "Selected model: dashscope:qwen3.8-omni-flash. FAIL: its key DASHSCOPE_API_KEY or ALIBABA_API_KEY is NOT set in this terminal, "
         "so every request to a brain started here fails."
     )
     assert "saved in the Keychain" in lines[1] and "only to the brain the app starts" in lines[1]
 
-    monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
-    lines = selected_key_report(Config(provider="openrouter:x/y"), *app_selection(_Run("OpenRouter", False)))
-    assert "available here (from $OPENROUTER_API_KEY)" in lines[0]
-    assert "no OPENROUTER_API_KEY is saved in the app" in lines[1]
+    monkeypatch.setenv("DASHSCOPE_API_KEY", FAKE_OR_KEY)
+    lines = selected_key_report(
+        Config(provider="dashscope:qwen3.8-omni-flash"), *app_selection(_Run("Alibaba DashScope", False))
+    )
+    assert "available here (from $DASHSCOPE_API_KEY)" in lines[0]
+    assert "no DASHSCOPE_API_KEY is saved in the app" in lines[1]
     assert not any("sk-or" in line for line in lines)
 
     assert selected_key_report(Config(provider="fake:demo"), *app_selection(_Run("Demo", True))) == [
@@ -321,11 +326,11 @@ async def _session(cfg, mode, target_app="FixtureApp", **create):
 
 
 def test_a_new_user_with_no_key_can_still_try_scroll_down(monkeypatch):
-    """The app starts on OpenRouter with no key: the practice page's rehearsal needs no model."""
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    """The app starts on Qwen with no key: the practice page's rehearsal needs no model."""
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
 
     async def run():
-        cfg = Config(provider="openrouter:anthropic/claude-haiku-5.5", decider="local")
+        cfg = Config(provider="dashscope:qwen3.8-omni-flash", decider="local")
         async with _session(cfg, "background", target_app=None, rehearsal=True) as (ws, _):
             await _send(ws, "input.text.append", text="scroll down")
             lines = []
@@ -408,7 +413,7 @@ def test_rehearsal_must_be_a_boolean(value):
 
 def test_per_task_scripted_provider_runs_in_background_with_a_target():
     async def run():
-        async with _session(Config(provider="openrouter:some/model", decider="local"), "background") as (_, s):
+        async with _session(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"), "background") as (_, s):
             await s.call("run_task", text="hi", provider="fake:demo")
             assert s.job is not None
 

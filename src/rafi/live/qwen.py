@@ -15,7 +15,7 @@ from ..providers.base import ProviderError
 
 from ..types import Frame
 from .base import LiveEvent, voiced
-from .openai import OpenAIRealtimeBackend
+from .realtime import RealtimeBackend
 
 DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/api-ws/v1"
 
@@ -58,7 +58,7 @@ def fitted(frame: Frame, limit: int = MAX_IMAGE_CHARS) -> str:
         image = image.resize(tuple(max(1, round(side * SHRINK)) for side in image.size))
 
 
-class QwenOmniBackend(OpenAIRealtimeBackend):
+class QwenOmniBackend(RealtimeBackend):
     frame_on_speech = True
     _speaking = False
     _last_frame = -1e9
@@ -67,15 +67,15 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
     _open_calls: frozenset[str] = frozenset()  # calls the server still waits for
     max_fps = 1.0
     audio_rate = 16_000
-    prefers_crops = False
     vendor = "qwen"
     function_call_event = "response.function_call_arguments.done"
     screen_after_act = True
     half_duplex = True  # it takes its own voice from the loudspeaker for the user's
+    planner = "dashscope:deepseek-v4.1-flash-1214"  # same company; the first build trained for computer use
     reviews = True  # stops early: ask it to compare the request with the screen
 
-    def __init__(self, *args, voice: str | None = None, **kw):
-        super().__init__(*args, **kw)
+    def __init__(self, *args, base_url: str = DEFAULT_BASE_URL, voice: str | None = None, **kw):
+        super().__init__(*args, base_url=base_url, **kw)
         self.voice = voice  # None: the model's default
         # With a shorter pause it cuts a sentence at every comma and acts on the pieces.
         self.silence_ms = max(self.silence_ms, SENTENCE_PAUSE_MS)
@@ -207,7 +207,7 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
         voice = {"voice": self.voice} if self.speak and self.voice else {}  # or it may go back to its own
         await self._send({"type": "session.update", "session": {"turn_detection": value, **voice}})
 
-    async def send_frame(self, frame: Frame, note: str = "") -> bool:
+    async def send_frame(self, frame: Frame) -> bool:
         now = time.monotonic()
         if not self._speaking or now - self._last_frame < 0.5:
             return False

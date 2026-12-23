@@ -109,7 +109,7 @@ struct SettingsVoice: View {
 
     private var output: some View {
         PageSection("Speech output") {
-            PageToggle("Speak responses aloud", isOn: $state.voiceOn)
+            PageToggle("Speak responses aloud", note: state.voiceNote, isOn: $state.voiceOn)
             if state.usesQwenLive {
                 PageRow("Voice", note: sampleFailed ? "The sample cannot be played." : "Heard from the next request on.") {
                     HStack(spacing: 8) {

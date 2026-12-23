@@ -49,8 +49,7 @@ private final class FakeRecognizer: UtteranceRecognizing {
         state = AppState(store: store, mic: mic)
         state.keyIsSaved = { _ in false }
         state.provider = "Alibaba DashScope"
-        state.liveProvider = LiveProviders.qwenOmni
-        if consent { state.consent = Disclosure.Consent(accepted: Set(state.recipients(includeLive: true))) }
+        if consent { state.consent = Disclosure.Consent(accepted: Set(state.recipients())) }
         state.startAudioWatch = { _ in { } }
         state.audioClock = { 1000 }
         state.authorizeListening = { $0(nil) }

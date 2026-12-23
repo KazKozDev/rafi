@@ -30,7 +30,6 @@ class FakeLiveBackend:
     max_fps = 1.0
     burst_fps = 2.5
     audio_rate = 24_000
-    prefers_crops = False
 
     def __init__(self, model: str = "fixture", *, script=None, silence_ms: int = 300, think_s: float = 0.0):
         self.model = model or "fixture"
@@ -80,7 +79,7 @@ class FakeLiveBackend:
             await self.q.put(LiveEvent("tool_call", call_id=f"call_{self._calls}", name=name, args=dict(args)))
         await self.q.put(LiveEvent("turn_complete"))
 
-    async def send_frame(self, frame: Frame, note: str = "") -> bool:
+    async def send_frame(self, frame: Frame) -> bool:
         self.frames_sent += 1
         return True
 

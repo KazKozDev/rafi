@@ -143,7 +143,7 @@ public enum DiagnosticReport {
         // up to its first ": " ("task 3 stopped: Task stopped"): what follows
         // ("Task stopped: <summary>", an error's echoed body) can carry model
         // or instruction text. A colon inside a word (a model spec such as
-        // openai:gpt-6-luna) is not a separator.
+        // gemini:gemini-3.5-flash-lite) is not a separator.
         if let m = line.firstMatch(of: #/^task (\S+) (\w+)(?:: (.*))?$/#) {
             let head = "task \(m.1) \(m.2)"
             guard m.2 != "done", let message = m.3.map(String.init) else { return head }

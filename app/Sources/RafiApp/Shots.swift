@@ -30,14 +30,12 @@ enum Shots {
         if let i = argv.firstIndex(of: "--theme"), i + 1 < argv.count { state.companion.appearance = argv[i + 1] == "dark" ? .dark : .light }
         let w: NSWindow
         switch name {
-        case "settings-qwen":
+        case "settings-gemma":
             state.provider = "Local"
-            state.model = BrainLaunch.provider(named: "Local").defaultModel
-            state.liveProvider = LiveProviders.qwenOmni
             w = AppWindows.make("settings", state: state)
             w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: .intelligence))
         case _ where SettingsView.Pane(rawValue: String(name.dropFirst("settings-".count))) != nil:
-            if name == "settings-voice" { (state.voiceOn, state.liveProvider) = (true, LiveProviders.qwenOmni) }
+            if name == "settings-voice" { state.voiceOn = true }
             if name == "settings-advanced" {
                 state.brainNote = "Port 8765 is used by another program (not a Rafi brain), so Rafi's brain listens on 8766 this time."
                 state.brainIsRunning = { true }
@@ -50,7 +48,7 @@ enum Shots {
             state.consent = Disclosure.Consent(accepted: [])
             state.companion.memoryEnabled = true
             w = AppWindows.make("disclosure", state: state)
-        case "popover", "popover-demo", "popover-live", "popover-answer", "popover-idle":
+        case "popover", "popover-live", "popover-answer", "popover-idle":
             if name == "popover-live" {
                 state.live = true
                 state.tasks = []
@@ -59,14 +57,6 @@ enum Shots {
             if name == "popover-answer" || name == "popover-idle" { state.tasks = [] }
             if name == "popover-answer" {
                 state.answer = "Завтра в Москве +5, днём возможен дождь, к вечеру прояснится. Ветер слабый, до 4 м/с. Зонт лучше взять с собой, а на выходных обещают солнце и до +9."
-            }
-            if name == "popover-demo" {  // no key saved, a Codex CLI signed in
-                state.provider = "OpenAI"
-                state.model = "gpt-6-luna"
-                state.status = .off
-                state.tasks = []
-                state.chatgptSignIn = .chatgpt
-                state.keyIsSaved = { _ in false }
             }
             let host = NSHostingView(rootView: PopoverView(state: state))
             let size = host.fittingSize
@@ -114,9 +104,7 @@ enum Shots {
         s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
         s.keyGlimpse = { _ in .init(tail: "4f2a", isOwn: true) }
         s.readPermissions = { .init(screenRecording: true, accessibility: true, microphone: .allowed) }
-        s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
         s.provider = "Alibaba DashScope"
-        s.model = ModelChoice.preselectedModel(provider: s.provider)
         s.status = .connected
         s.label = .waiting
         s.mode = .background

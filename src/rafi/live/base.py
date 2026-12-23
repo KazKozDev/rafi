@@ -18,20 +18,11 @@ from ..types import Frame, ToolSpec
 PRICES: dict[str, dict[str, float]] = {
     "gemini-live-1": dict(in_text=0.75, in_audio=3.00, in_image=1.00, out_text=4.50, out_audio=12.00),
     "gemini-4-live": dict(in_text=0.75, in_audio=3.00, in_image=1.00, out_text=4.50, out_audio=12.00),
-    # Duplex bills session minutes (PER_MINUTE); tokens are its thinking only.
-    "gemini-live-duplex-1": dict(in_text=1.50, in_audio=0, in_image=0, out_text=7.50, out_audio=0),
-    "gpt-realtime-2.1": dict(in_text=4.00, in_audio=32.00, in_image=5.00, out_text=24.00, out_audio=64.00),
-    "gpt-realtime-2.1-mini": dict(in_text=0.60, in_audio=10.00, in_image=0.80, out_text=2.40, out_audio=20.00),
     "qwen3.8-omni-flash-realtime": dict(in_text=0.23, in_audio=0.93, in_image=0.23, out_text=0.70, out_audio=1.87),
     # planner and helper models
     "gemini-3.5-flash-lite": dict(in_text=0.30, in_audio=0.30, in_image=0.30, out_text=2.50, out_audio=2.50),
     "gemini-3.1-flash-lite": dict(in_text=0.25, in_audio=0.50, in_image=0.25, out_text=1.50, out_audio=1.50),
-    "gpt-6-luna": dict(in_text=0.10, in_audio=0.10, in_image=0.10, out_text=0.50, out_audio=0.50),
 }
-# $ per session minute for models billed by time (paid tier, 2026-12-17):
-# gemini-live-duplex-1 is $0.09 audio + $0.015 for 1 fps video.
-PER_MINUTE: dict[str, float] = {"gemini-live-duplex-1": 0.105}
-DECISIONS_PER_M_INPUT = 0.10  # OpenAI Decisions API, output free
 
 
 @dataclass
@@ -87,11 +78,10 @@ class LiveBackend(Protocol):
     # Optional `send_typed(text, frame)`: a typed request together with the
     # screen, for a backend whose frames otherwise go only with speech; and
     # `send_screen(frame)`: the screen after an action, before its reply.
-    prefers_crops: bool  # each image is a separate, costly item: send changed regions
 
     async def connect(self, system: str, tools: Sequence[ToolSpec]) -> None: ...
     async def send_audio(self, pcm: bytes, rate: int) -> None: ...
-    async def send_frame(self, frame: Frame, note: str = "") -> bool: ...
+    async def send_frame(self, frame: Frame) -> bool: ...
     async def send_text(self, text: str) -> None: ...
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None: ...
     def events(self) -> AsyncIterator[LiveEvent]: ...

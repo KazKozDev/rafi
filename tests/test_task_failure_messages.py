@@ -36,7 +36,7 @@ def finish(result=None, raises=None, monkeypatch=None):
 
 def test_model_error_reaches_the_user_history_and_log(monkeypatch, capsys):
     fake_key = "-".join(["sk", "test", "0123456789abcdef"])  # joined at runtime: not a literal for secret scanners
-    monkeypatch.setenv("OPENAI_API_KEY", fake_key)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", fake_key)
     result = RunResult("error", error=f"HTTPStatusError: 401 Unauthorized for key {fake_key}")
     errors, notes, state = finish(result)
     message = "Task failed: HTTPStatusError: 401 Unauthorized for key [redacted]"
@@ -111,11 +111,9 @@ def test_model_failure_names_the_model_not_verification(capsys):
     # A provider error (bad key, rate limit, network, unreadable reply) says
     # the model call failed and why; never "without verification".
     result = RunResult("error", error="HTTP 429 from api.openai.com: Rate limit reached (rate_limit_exceeded)")
-    result.failed_model = "openai:gpt-6-luna"
+    result.failed_model = "dashscope:qwen3.8-omni-flash"
     errors, notes, state = finish(result)
-    message = (
-        "Model call failed (openai:gpt-6-luna): HTTP 429 from api.openai.com: Rate limit reached (rate_limit_exceeded)"
-    )
+    message = "Model call failed (dashscope:qwen3.8-omni-flash): HTTP 429 from api.openai.com: Rate limit reached (rate_limit_exceeded)"
     assert errors == [{"code": "error", "message": message}]
     assert notes == [message] and state == "stopped"
     assert f"error: {message}" in capsys.readouterr().err

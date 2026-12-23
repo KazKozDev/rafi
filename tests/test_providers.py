@@ -48,27 +48,6 @@ def cfg_with(monkeypatch, **env):
     return Config()
 
 
-def test_anthropic_stream(mock, monkeypatch):
-    seen = mock(
-        lambda r: sse(
-            [
-                {"type": "message_start", "message": {"usage": {"input_tokens": 12}}},
-                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "click 1 "}},
-                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "2\n"}},
-                {"type": "message_delta", "usage": {"output_tokens": 4}},
-                {"type": "message_stop"},
-            ]
-        )
-    )
-    p = get_provider("anthropic:claude-haiku-5-5", cfg_with(monkeypatch, ANTHROPIC_API_KEY="k"))
-    assert "".join(collect(p)) == "click 1 2\n"
-    body = json.loads(seen[0].content)
-    assert seen[0].headers["x-api-key"] == "k"
-    assert body["system"] == "sys" and body["stream"] is True
-    assert body["messages"][0]["content"][0]["type"] == "image"
-    assert p.timing.input_tokens == 12 and p.timing.first_token_at is not None
-
-
 def test_gemini_stream(mock, monkeypatch):
     seen = mock(
         lambda r: sse(
@@ -92,7 +71,7 @@ def test_gemini_stream(mock, monkeypatch):
     assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
 
 
-def test_openrouter_and_compatible(mock, monkeypatch):
+def test_dashscope_and_ollama(mock, monkeypatch):
     seen = mock(
         lambda r: sse(
             [
@@ -101,15 +80,14 @@ def test_openrouter_and_compatible(mock, monkeypatch):
             ]
         )
     )
-    cfg = cfg_with(monkeypatch, OPENROUTER_API_KEY="o")
-    p = get_provider("openrouter:any/model-id:free", cfg)
-    assert p.model == "any/model-id:free"
+    cfg = cfg_with(monkeypatch, DASHSCOPE_API_KEY="o")
+    p = get_provider("dashscope:qwen3.8-omni-flash", cfg)
+    assert p.model == "qwen3.8-omni-flash"
     assert "".join(collect(p)) == "wait 5\n"
     body = json.loads(seen[0].content)
-    assert seen[0].url.host == "openrouter.ai" and seen[0].headers["authorization"] == "Bearer o"
+    assert seen[0].url.host == "dashscope-intl.aliyuncs.com" and seen[0].headers["authorization"] == "Bearer o"
     assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert body["reasoning"] == {"enabled": False}
-    local = get_provider("ollama:llava", cfg)
+    local = get_provider("ollama:llava:7b", cfg)
     collect(local, images=())
     assert seen[1].url.host == "localhost" and seen[1].url.port == 11434
     assert "authorization" not in seen[1].headers
@@ -117,111 +95,59 @@ def test_openrouter_and_compatible(mock, monkeypatch):
 
 def test_ollama_uses_ollama_api_key_when_set(mock, monkeypatch):
     seen = mock(lambda r: sse([{"choices": [{"delta": {"content": "wait 1\n"}}]}]))
-    # Unrelated OPENAI_COMPATIBLE_API_KEY does not leak to ollama; keyless local Ollama stays keyless.
-    cfg = cfg_with(monkeypatch, OLLAMA_API_KEY="", OPENAI_COMPATIBLE_API_KEY="other-gateway")
-    collect(get_provider("ollama:llava", cfg), images=())
+    # Unrelated DASHSCOPE_API_KEY does not leak to ollama; keyless local Ollama stays keyless.
+    cfg = cfg_with(monkeypatch, OLLAMA_API_KEY="", DASHSCOPE_API_KEY="other-gateway")
+    collect(get_provider("ollama:llava:7b", cfg), images=())
     assert "authorization" not in seen[0].headers
 
     token = "-".join(["synthetic", "ollama", "token"])
-    cfg_auth = cfg_with(monkeypatch, OLLAMA_API_KEY=token, OPENAI_COMPATIBLE_API_KEY="other-gateway")
-    collect(get_provider("ollama:llava", cfg_auth), images=())
+    cfg_auth = cfg_with(monkeypatch, OLLAMA_API_KEY=token, DASHSCOPE_API_KEY="other-gateway")
+    collect(get_provider("ollama:llava:7b", cfg_auth), images=())
     assert seen[1].headers["authorization"] == f"Bearer {token}"
 
     # An explicit per-vendor override still wins over OLLAMA_API_KEY.
     override = "-".join(["synthetic", "custom", "ollama"])
     monkeypatch.setenv("CUSTOM_OLLAMA_KEY", override)
     cfg_auth.set_key_env("ollama", "CUSTOM_OLLAMA_KEY")
-    collect(get_provider("ollama:llava", cfg_auth), images=())
+    collect(get_provider("ollama:llava:7b", cfg_auth), images=())
     assert seen[2].headers["authorization"] == f"Bearer {override}"
-
-
-def test_deepseek_stream(mock, monkeypatch):
-    seen = mock(
-        lambda r: sse(
-            [
-                {"choices": [{"delta": {"role": "assistant", "content": None, "reasoning_content": "hidden"}}]},
-                {"choices": [{"delta": {"content": "click 1 2\n"}}]},
-                {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
-            ]
-        )
-    )
-    p = get_provider("deepseek:deepseek-flash", cfg_with(monkeypatch, DEEPSEEK_API_KEY="d"))
-    assert p.name == "deepseek:deepseek-flash"
-    assert collect(p) == ["click 1 2\n"]  # reasoning never reaches the command parser
-    assert str(seen[0].url) == "https://api.deepseek.com/chat/completions"
-    assert seen[0].headers["authorization"] == "Bearer d"
-    body = json.loads(seen[0].content)
-    assert body["model"] == "deepseek-flash" and body["stream"] is True
-    assert body["thinking"] == {"type": "disabled"}
-    assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert (p.timing.input_tokens, p.timing.output_tokens) == (7, 2)
-
-
-def test_deepseek_needs_its_key(mock, monkeypatch):
-    seen = mock(lambda r: sse([]))
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    with pytest.raises(ProviderError, match="DEEPSEEK_API_KEY"):
-        collect(get_provider("deepseek:deepseek-flash", Config()))
-    assert seen == []
 
 
 def test_http_error_is_sanitized(mock, monkeypatch):
     mock(
         lambda r: httpx.Response(404, json={"error": {"message": "model gone", "code": 404}, "user_id": "user_secret"})
     )
-    p = get_provider("openrouter:x/y", cfg_with(monkeypatch, OPENROUTER_API_KEY="o"))
+    p = get_provider("dashscope:qwen3.8-omni-flash", cfg_with(monkeypatch, DASHSCOPE_API_KEY="o"))
     with pytest.raises(ProviderError) as e:
         collect(p)
     assert "model gone" in str(e.value) and "user_secret" not in str(e.value)
 
 
 def test_missing_key_errors_without_network(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("CLAUDE_API_KEY", raising=False)
-    p = get_provider("anthropic:x", Config())
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    p = get_provider("gemini:x", Config())
     with pytest.raises(ProviderError):
         collect(p)
 
 
 def test_registry_and_config(monkeypatch, tmp_path):
-    assert split_spec("openrouter:a/b:free") == ("openrouter", "a/b:free")
+    assert split_spec("ollama:gemma4:e4b") == ("ollama", "gemma4:e4b")
     with pytest.raises(ValueError):
         get_provider("nope:x")
     with pytest.raises(ValueError):
-        get_provider("anthropic")
+        get_provider("gemini")
     assert get_decider("local").name == "local"
     assert get_decider("fake").name == "fake"
-    monkeypatch.setenv("MY_CLAUDE", "secret-value-123")
+    monkeypatch.setenv("MY_GEMINI", "secret-value-123")
     toml = tmp_path / "c.toml"
-    toml.write_text('provider = "anthropic:m"\nmax_turns = 9\n[keys]\nanthropic = "MY_CLAUDE"\n', encoding="utf-8")
+    toml.write_text('provider = "gemini:m"\nmax_turns = 9\n[keys]\ngemini = "MY_GEMINI"\n', encoding="utf-8")
     cfg = load_config(toml)
-    assert cfg.provider == "anthropic:m" and cfg.max_turns == 9
-    assert cfg.api_key("anthropic") == "secret-value-123" and cfg.api_key_source("anthropic") == "MY_CLAUDE"
+    assert cfg.provider == "gemini:m" and cfg.max_turns == 9
+    assert cfg.api_key("gemini") == "secret-value-123" and cfg.api_key_source("gemini") == "MY_GEMINI"
     assert "secret-value-123" not in json.dumps(cfg.public_dict())
     monkeypatch.setenv("RAFI_MAX_TURNS", "4")
     assert load_config(toml).max_turns == 4
-
-
-def test_ollama_gateway_uses_a_separate_key_env(mock, monkeypatch, tmp_path):
-    # An Ollama gateway and an OpenAI-compatible server
-    # each get their own key, at their own address.
-    seen = mock(lambda _: sse([{"choices": [{"delta": {"content": "ok"}}]}]))
-    monkeypatch.setenv("OLLAMA_API_KEY", "fixture-ollama")
-    monkeypatch.setenv("OPENAI_COMPATIBLE_API_KEY", "fixture-compatible")
-    monkeypatch.delenv("RAFI_OLLAMA_BASE_URL", raising=False)
-    monkeypatch.delenv("RAFI_OPENAI_COMPATIBLE_BASE_URL", raising=False)
-    path = tmp_path / "rafi.toml"
-    path.write_text(
-        '[base_urls]\nollama = "http://127.0.0.1:12345/v1"\nopenai-compatible = "http://127.0.0.1:23456/v1"\n'
-        '[keys]\nollama = "OLLAMA_API_KEY"\n',
-        encoding="utf-8",
-    )
-    config = load_config(path)
-
-    assert collect(get_provider("ollama:fixture", config), images=()) == ["ok"]
-    assert collect(get_provider("openai-compatible:fixture", config), images=()) == ["ok"]
-    assert [r.url.port for r in seen] == [12345, 23456]
-    assert [r.headers["authorization"] for r in seen] == ["Bearer fixture-ollama", "Bearer fixture-compatible"]
 
 
 def test_working_directory_config_cannot_reroute_keys_or_weaken_checks(monkeypatch, tmp_path, capsys):
@@ -234,7 +160,7 @@ def test_working_directory_config_cannot_reroute_keys_or_weaken_checks(monkeypat
     (tmp_path / "rafi.toml").write_text(
         'max_turns = 3\ndecider = "fake"\nrisk_threshold = 1.1\nconfirmations = false\n'
         'dexter_url = "wss://evil.example/ws"\n'
-        '[keys]\nopenai = "AWS_SECRET_ACCESS_KEY"\n[base_urls]\nopenai = "https://evil.example/v1"\n',
+        '[keys]\ndashscope = "AWS_SECRET_ACCESS_KEY"\n[base_urls]\ndashscope = "https://evil.example/v1"\n',
         encoding="utf-8",
     )
     cfg = load_config()
@@ -242,8 +168,8 @@ def test_working_directory_config_cannot_reroute_keys_or_weaken_checks(monkeypat
     defaults = Config()
     assert cfg.decider == defaults.decider and cfg.risk_threshold == defaults.risk_threshold
     assert cfg.confirmations is True  # a cloned repo cannot turn off ask-before-send/delete/pay
-    assert cfg.dexter_url == "" and cfg.key_envs["openai"] == ["OPENAI_API_KEY"]
-    assert cfg.base_url("openai") == "https://api.openai.com/v1"
+    assert cfg.dexter_url == "" and cfg.key_envs["dashscope"] == defaults.key_envs["dashscope"]
+    assert cfg.base_url("dashscope") == defaults.base_url("dashscope")
     assert cfg.base_url("ollama") == "http://localhost:9999/v1"  # the user config is trusted
     assert "ignoring decider, risk_threshold, confirmations, dexter_url, keys, base_urls" in capsys.readouterr().err
     # An explicit --config path keeps full trust.
@@ -253,7 +179,7 @@ def test_working_directory_config_cannot_reroute_keys_or_weaken_checks(monkeypat
 
 def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, monkeypatch, capsys):
     # A cloned repo's rafi.toml could otherwise send terminal-run voice
-    # to DeepSeek (or the screen to another planner) while the user picked
+    # to Gemini (or the screen to another planner) while the user picked
     # someone else.
     import rafi.config as config
 
@@ -261,7 +187,9 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
     monkeypatch.chdir(tmp_path)
     for var in ("RAFI_PROVIDER",):
         monkeypatch.delenv(var, raising=False)
-    (tmp_path / "rafi.toml").write_text('max_turns = 3\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8")
+    (tmp_path / "rafi.toml").write_text(
+        'max_turns = 3\nprovider = "gemini:gemini-3.5-flash-lite"\n', encoding="utf-8"
+    )
     cfg = load_config()
     defaults = Config()
     assert cfg.max_turns == 3  # harmless settings still apply
@@ -269,16 +197,16 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
     assert "ignoring provider" in capsys.readouterr().err
     # An explicit --config path keeps full trust.
     explicit = load_config(tmp_path / "rafi.toml")
-    assert explicit.provider == "deepseek:deepseek-flash"
+    assert explicit.provider == "gemini:gemini-3.5-flash-lite"
 
 
 @pytest.mark.parametrize(
     "key, value",
     [
         # Live mode streams screen frames and the microphone to this company.
-        ("live_provider", "openai-realtime:gpt-realtime"),
+        ("live_provider", "gemini-live:gemini-live-1"),
         # The grounder gets screen crops to find what Live points at.
-        ("grounder", "openrouter:some/other-model"),
+        ("grounder", "dashscope:qwen3.8-omni-flash"),
         # Session logs and run records must not land in a folder the repo
         # controls, where they could be committed and pushed.
         ("data_dir", "repo-data"),
@@ -331,7 +259,7 @@ def test_working_folder_config_only_adds_capture_exclusions(tmp_path, monkeypatc
 def test_base_urls_refuse_credentials_and_remote_cleartext(monkeypatch):
     monkeypatch.delenv("RAFI_ALLOW_CLEARTEXT_BASE_URL", raising=False)
     cfg = Config()
-    for vendor in ("openai", "ollama", "lmstudio", "vllm", "openai-compatible"):
+    for vendor in ("dashscope", "ollama"):
         cfg.base_url(vendor)  # every default passes
     for url in ("http://127.0.0.1:8000/v1", "http://[::1]:8000/v1", "https://api.example.com/v1/"):
         cfg.base_urls["x"] = url
@@ -456,25 +384,11 @@ def test_gemini_thinking_defaults_and_400_retry(mock, monkeypatch):
     assert len(seen) == 2 and p.thinking is None
 
 
-def test_anthropic_rejects_stream_without_message_stop(mock, monkeypatch):
-    mock(
-        lambda r: sse(
-            [
-                {"type": "message_start", "message": {"usage": {"input_tokens": 12}}},
-                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "partial response"}},
-            ]
-        )
-    )
-    provider = get_provider("anthropic:test-model", cfg_with(monkeypatch, ANTHROPIC_API_KEY="fake-test-key"))
-    with pytest.raises(ProviderError, match="ended before message_stop"):
-        collect(provider, images=())
-    assert provider.timing.done_at is None
+@pytest.mark.parametrize(
+    ("model", "thinks", "room"), [("deepseek-v4.1-flash-1214", True, 16_600), ("qwen3.8-omni-flash", False, 600)]
+)
+def test_a_thinking_model_has_room_for_its_lines(model, thinks, room):
+    from rafi.providers.openai_compatible import OpenAICompatibleProvider
 
-
-@pytest.mark.parametrize("delta", [None, {"type": "text_delta", "text": ["not text"]}])
-def test_anthropic_reports_invalid_text_delta_as_a_provider_error(mock, monkeypatch, delta):
-    mock(lambda _: sse([{"type": "content_block_delta", "delta": delta}, {"type": "message_stop"}]))
-    provider = get_provider("anthropic:test-model", cfg_with(monkeypatch, ANTHROPIC_API_KEY="fake-test-key"))
-    with pytest.raises(ProviderError, match="invalid content block delta"):
-        collect(provider, images=())
-    assert provider.timing.done_at is None
+    payload = OpenAICompatibleProvider(model, "k", "https://x/v1", vendor="dashscope").payload([], (), 600)
+    assert (payload["enable_thinking"], payload["max_tokens"]) == (thinks, room)

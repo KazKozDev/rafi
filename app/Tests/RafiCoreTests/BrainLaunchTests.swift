@@ -4,26 +4,31 @@ import Testing
 
 @Suite struct BrainLaunchTests {
     static let fake = "sk-or-v1-" + String(repeating: "x", count: 16)  // synthetic, built at runtime
-    @Test func providerSpecUsesModelOrDefault() {
-        #expect(BrainLaunch.spec(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite") == "openrouter:google/gemini-3.1-flash-lite")
-        #expect(BrainLaunch.spec(provider: "Anthropic", model: "  ") == "anthropic:claude-haiku-5-5")
-        #expect(BrainLaunch.spec(provider: "Local", model: "llava") == "ollama:llava")
-        #expect(BrainLaunch.spec(provider: "Demo", model: "") == "fake:demo")
-        #expect(BrainLaunch.spec(provider: "openai", model: "gpt-6-luna") == "openai:gpt-6-luna")
-        #expect(BrainLaunch.keyAccounts == ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
-                                            "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "DEEPINFRA_API_KEY",
-                                            "FIREWORKS_API_KEY", "BASETEN_API_KEY"])
-        #expect(BrainLaunch.spec(provider: "DeepSeek", model: "") == "deepseek:deepseek-flash")
+    @Test func threeEnginesEachWithOneModelForLiveAndCommands() {
+        let engines = BrainLaunch.providers
+        #expect(engines.map(\.title) == ["Qwen Omni", "Gemini Live", "Gemma 4"])
+        #expect(engines.map(\.fullName) == ["Qwen 3.8 Omni Flash", "Gemini Live 1", "Gemma 4 E4B"])
+        #expect(engines.map(\.live) == ["qwen:qwen3.8-omni-flash-realtime", "gemini-live:gemini-live-1", "ollama:gemma4"])
+        #expect(engines.map { BrainLaunch.spec(provider: $0.name) }
+            == ["dashscope:qwen3.8-omni-flash", "gemini:gemini-3.5-flash-lite", "ollama:gemma4"])
+        #expect(BrainLaunch.keyAccounts == ["DASHSCOPE_API_KEY", "GEMINI_API_KEY"])
+        // What is heard and what is done go to the same company.
+        for e in engines {
+            #expect(Disclosure.recipient(spec: e.live) == Disclosure.recipients(provider: e.name).first)
+            #expect(!e.about.isEmpty && !e.keyHint.isEmpty)
+        }
+        #expect(BrainLaunch.spec(provider: "Demo") == "fake:demo")
         #expect(BrainLaunch.provider(named: "Demo").keyAccount == nil)
+        #expect(BrainLaunch.provider(named: "OpenAI").name == ModelChoice.defaultProvider, "a provider that is gone")
     }
 
     @Test func brainGetsTheSelectedProvidersKeyNotEveryKey() {
-        #expect(BrainLaunch.brainKeyAccounts(provider: "OpenRouter", liveProvider: "gemini-live:gemini-4-live")
-            == ["OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"])
-        #expect(BrainLaunch.brainKeyAccounts(provider: "Anthropic", liveProvider: "openai-realtime:gpt-realtime")
-            == ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"])
-        #expect(BrainLaunch.brainKeyAccounts(provider: "Demo", liveProvider: "gemini-live:x") == ["GEMINI_API_KEY", "OPENAI_API_KEY"])
-        #expect(!BrainLaunch.brainKeyAccounts(provider: "OpenAI", liveProvider: "openai:x").contains("OPENROUTER_API_KEY"))
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Alibaba DashScope") == ["DASHSCOPE_API_KEY"])
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Gemini") == ["GEMINI_API_KEY"])
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Local").isEmpty && BrainLaunch.brainKeyAccounts(provider: "Demo").isEmpty)
+        // A report scrubs keys of removed providers that are still saved.
+        #expect(BrainLaunch.everyKeyAccount(stored: ["OPENAI_API_KEY", "GEMINI_API_KEY"])
+            == ["DASHSCOPE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"])
     }
 
     @Test func childEnvironmentCarriesKeychainKeysAndStripsInheritedOnes() {
@@ -32,13 +37,13 @@ import Testing
                     "ANTHROPIC_API_KEY": "inherited-a", "TYPESAFE_API_KEY": "inherited-t",
                     "RAFI_DEXTER_KEY": "own-server", "RAFI_PROVIDER": "ollama:m"]
         let env = BrainLaunch.childEnvironment(base: base,
-                                               keys: ["OPENROUTER_API_KEY": Self.fake, "OPENAI_API_KEY": ""])
-        #expect(env["OPENROUTER_API_KEY"] == Self.fake)  // saved in the Keychain: still reaches the brain
+                                               keys: ["DASHSCOPE_API_KEY": Self.fake, "OPENAI_API_KEY": ""])
+        #expect(env["DASHSCOPE_API_KEY"] == Self.fake)  // saved in the Keychain: still reaches the brain
         #expect(env["OPENAI_API_KEY"] == nil)  // inherited, and an empty Keychain value adds nothing
         #expect(env["openai_api_key"] == nil && env["ANTHROPIC_API_KEY"] == nil && env["TYPESAFE_API_KEY"] == nil)
         // Not a model key: the user's own pointer server and other settings stay.
         #expect(env["RAFI_DEXTER_KEY"] == "own-server" && env["RAFI_PROVIDER"] == "ollama:m")
-        #expect(env["RAFI_APP_KEYS"] == "OPENROUTER_API_KEY")
+        #expect(env["RAFI_APP_KEYS"] == "DASHSCOPE_API_KEY")
         #expect(env["RAFI_EXIT_WITH_APP"] == "1" && env["PYTHONUNBUFFERED"] == "1" && env["PATH"] == "/usr/bin")
         #expect(BrainLaunch.childEnvironment(base: [:], keys: [:])["RAFI_APP_KEYS"] == "")
         // Every Keychain account is a key name that is stripped when inherited.
@@ -58,16 +63,16 @@ import Testing
     }
 
     @Test func keyFingerprintChangesWithTheKey() {
-        let a = BrainLaunch.fingerprint(["OPENROUTER_API_KEY": "one"])
-        #expect(a == BrainLaunch.fingerprint(["OPENROUTER_API_KEY": "one", "OPENAI_API_KEY": ""]))
-        #expect(a != BrainLaunch.fingerprint(["OPENROUTER_API_KEY": "two"]))
+        let a = BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "one"])
+        #expect(a == BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "one", "OPENAI_API_KEY": ""]))
+        #expect(a != BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "two"]))
         #expect(a != BrainLaunch.fingerprint([:]))
     }
 
     @Test func externalBrainNoteSaysKeysStayInTheApp() {
-        let n = BrainLaunch.externalBrainNote(brainURL: "ws://127.0.0.1:8765/v1/session", provider: "OpenRouter", keySaved: true)
-        #expect(n.contains("already running") && n.contains("started outside the app") && n.contains("OPENROUTER_API_KEY"))
-        #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "OpenRouter", keySaved: false).contains("outside the app"))
+        let n = BrainLaunch.externalBrainNote(brainURL: "ws://127.0.0.1:8765/v1/session", provider: "Alibaba DashScope", keySaved: true)
+        #expect(n.contains("already running") && n.contains("started outside the app") && n.contains("DASHSCOPE_API_KEY"))
+        #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "Alibaba DashScope", keySaved: false).contains("outside the app"))
         #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "Demo", keySaved: true).contains("key"))
     }
 

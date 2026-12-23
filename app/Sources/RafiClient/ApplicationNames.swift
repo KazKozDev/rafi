@@ -45,6 +45,27 @@ enum ApplicationNames {
         "брейв": braveIDs,
     ]
 
+    /// The apps in `directories` and one folder below them: Adobe and others
+    /// install into a folder of their own.
+    private static func apps(in directories: [String]) -> [URL] {
+        func list(_ url: URL) -> [URL] {
+            (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+        }
+        func isApp(_ url: URL) -> Bool { url.pathExtension.lowercased() == "app" }
+        let roots = Set(directories)  // Utilities is one of them and inside another
+        return directories.flatMap { list(URL(fileURLWithPath: $0)) }.flatMap { url -> [URL] in
+            if isApp(url) { return [url] }
+            return roots.contains(url.path) ? [] : list(url).filter(isApp)
+        }
+    }
+
+    /// The names `open` takes, for a model that asked for one that is not there.
+    static func all(directories: [String] = OpenTarget.appDirectories(
+        home: FileManager.default.homeDirectoryForCurrentUser.path
+    )) -> [String] {
+        Set(apps(in: directories).map { $0.deletingPathExtension().lastPathComponent }).sorted()
+    }
+
     /// Fallback when the ordinary filename and running-app lookups miss.
     /// A localized name never wins over another app's identity: when any
     /// bundle matches by filename, bundle identifier or Info.plist name, only
@@ -52,22 +73,18 @@ enum ApplicationNames {
     static func installed(_ name: String, directories: [String] = OpenTarget.appDirectories(
         home: FileManager.default.homeDirectoryForCurrentUser.path
     )) -> OpenTarget? {
-        let fm = FileManager.default
         let query = name.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty, !query.contains("/"), !query.hasPrefix("~") else { return nil }
         let aliases = spokenNames[query.lowercased()] ?? []
         var identity: [URL] = [], localized: [URL] = [], spoken: [URL] = []
-        for dir in directories {
-            let urls = (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)) ?? []
-            for url in urls where url.pathExtension.lowercased() == "app" {
-                if !aliases.isEmpty, let id = Bundle(url: url)?.bundleIdentifier, aliases.contains(id) {
-                    spoken.append(url)
-                }
-                switch match(query, url: url) {
-                case .identity?: identity.append(url)
-                case .localized?: localized.append(url)
-                case nil: break
-                }
+        for url in apps(in: directories) {
+            if !aliases.isEmpty, let id = Bundle(url: url)?.bundleIdentifier, aliases.contains(id) {
+                spoken.append(url)
+            }
+            switch match(query, url: url) {
+            case .identity?: identity.append(url)
+            case .localized?: localized.append(url)
+            case nil: break
             }
         }
         let hits = !identity.isEmpty ? identity : (!localized.isEmpty ? localized : spoken)

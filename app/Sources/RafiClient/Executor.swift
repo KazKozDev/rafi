@@ -796,6 +796,16 @@ public final class Executor {
         return Bundle(url: url)?.bundleIdentifier?.lowercased() == t
     }
 
+    /// Replaceable in tests.
+    public var installedApps: () -> [String] = { ApplicationNames.all() }
+
+    /// No app has that name: say which ones there are, so the model picks a
+    /// real one. A session limited to one app learns nothing about the others.
+    private func notFound(_ code: String) -> ExecOutcome {
+        let names = targetApp == nil ? installedApps().joined(separator: ", ") : ""
+        return ExecOutcome(ok: false, error: code, via: "none", observed: names.isEmpty ? [:] : ["apps": names])
+    }
+
     /// `open "name"`: no input events. A session with a target app (Private
     /// mode) opens only that app; any other session opens any app.
     func open(_ name: String) -> ExecOutcome {
@@ -812,7 +822,7 @@ public final class Executor {
                 }
                 target = .link(url: url, browser: browser)
             } else {
-                guard let resolved = resolveOpen(name) else { return fail("open_not_found") }
+                guard let resolved = resolveOpen(name) else { return notFound("open_not_found") }
                 target = resolved
             }
         } catch let error as OpenTarget.LinkError {
@@ -872,7 +882,7 @@ public final class Executor {
     func quit(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         guard let resolved = resolveOpen(name) ?? Self.windowOwner(name),
-              case .app(let path) = resolved else { return fail("quit_not_found") }
+              case .app(let path) = resolved else { return notFound("quit_not_found") }
         if !isTargetApp(path) { return fail("off_target_app") }
         let t = clock.now()
         if simulated { return ExecOutcome(ok: true, via: "dry-run", postedAt: t, observed: ["quit": "app"]) }

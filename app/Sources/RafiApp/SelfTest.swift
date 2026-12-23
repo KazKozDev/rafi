@@ -36,7 +36,7 @@ enum SelfTest {
         store.removePersistentDomain(forName: suite)
         let port = freePort()
         store.set("ws://127.0.0.1:\(port)/v1/session", forKey: "brainURL")
-        store.set(ModelChoice.defaultProvider, forKey: "provider")  // never the first-model pick: no key lookup, no Codex, no Ollama
+        store.set(ModelChoice.defaultProvider, forKey: "provider")  // never the first-model pick: no key lookup
         AppState.store = store
         AppState.memoryDirectory = out.appendingPathComponent("memory", isDirectory: true)
         HistoryStore.enabled = false

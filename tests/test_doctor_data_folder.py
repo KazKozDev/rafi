@@ -7,7 +7,6 @@ store that cannot be read named as such rather than silently skipped.
 
 from __future__ import annotations
 
-import json
 import os
 import stat
 
@@ -33,13 +32,10 @@ def test_an_empty_folder_says_so(tmp_path):
 def test_every_store_is_listed_with_its_size(tmp_path):
     AppNotes.in_data_dir(tmp_path).add("Mail", "sign with Best, Sam")
     Telemetry(str(tmp_path / "runs"), SessionClock())
-    (tmp_path / "catalog").mkdir()
-    (tmp_path / "catalog" / "openrouter.json").write_text(json.dumps({"fetched_at": 1, "models": []}))
 
     text = joined(datadir.report(tmp_path))
 
     assert "app-notes.json" in text and "per-app notes" in text
-    assert "catalog/" in text and "1 saved model list" in text
     assert "runs/" in text and "1 timing log" in text
     assert "B" in text  # a size, not just a name
 
@@ -56,13 +52,6 @@ def test_a_task_store_that_is_not_a_database_is_named(tmp_path):
     text = joined(datadir.report(tmp_path))
     assert "tasks.sqlite" in text
     assert "cannot be" in text
-
-
-def test_a_catalog_file_that_is_not_json_is_named(tmp_path):
-    (tmp_path / "catalog").mkdir()
-    (tmp_path / "catalog" / "vercel.json").write_text("<html>proxy</html>")
-    text = joined(datadir.report(tmp_path))
-    assert "vercel.json" in text and "fetched again" in text
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")

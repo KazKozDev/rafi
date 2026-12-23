@@ -63,11 +63,11 @@ def run_click(monkeypatch, before_ack, after_ack, after_done=()):
     click_then_done(monkeypatch)
     # The planner spec below needs a key to pass the session's missing-key
     # check; click_then_done stands in for the model, so nothing is sent.
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")
 
     async def go():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             s.cfg.app_response_timeout_s = TIMEOUT
             await send(ws, "input.text.append", text="click the button")
             c = (await until(ws, "computer.commands"))["cmds"][0]

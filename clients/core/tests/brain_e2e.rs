@@ -69,10 +69,10 @@ fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("DASHSCOPE_API_KEY")
+        .env_remove("ALIBABA_API_KEY")
         .env_remove("GEMINI_API_KEY")
-        .env_remove("OPENROUTER_API_KEY")
+        .env_remove("GOOGLE_API_KEY")
         // Only the token given here: never one from the test's environment.
         .env_remove("RAFI_OWNER_TOKEN")
         .envs(token.map(|t| ("RAFI_OWNER_TOKEN", t)))

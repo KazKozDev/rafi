@@ -14,37 +14,9 @@ import Testing
     @Test func voiceThatStaysOnTheMacIsNotListedAsSent() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true)
             == "Rafi sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac.")
-        // Local voice is gone: Live is the only voice path, so its company is
-        // a recipient either way; voiceLocal only changes the wording below.
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:gemini-4-live", openAIKey: true, voiceLocal: true)
-            == ["Anthropic", "Google", "OpenAI"])
         #expect(Disclosure.indicator(recipients: ["OpenAI"], voiceLocal: true)
             == "Sending your screen and app text to OpenAI; your voice stays on this Mac")
         #expect(!Disclosure.indicator(recipients: ["OpenAI"], voiceLocal: true).contains("voice and"))
-    }
-
-    @Test func localVoiceWorksWithConsentAndNamedCompanies() {
-        // OpenAI stays named with its key saved even with local voice: the safety check uses it.
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: true, voiceLocal: true)
-            == ["Anthropic", "OpenAI"])
-        // The ChatGPT plan and a remote Ollama are still named.
-        #expect(Disclosure.recipients(provider: "OpenAI", model: "gpt-6-luna", liveProvider: nil, openAIKey: false, voiceLocal: true)
-            == ["OpenAI"])
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: "gemini-live:x", openAIKey: false,
-                                      localBaseURL: "http://gpu-box.lan:11434/v1", voiceLocal: true)
-            == ["the Ollama server at gpu-box.lan", "Google"])
-        // Consent: the set is the same with or without the old local-voice flag.
-        var consent = Disclosure.Consent()
-        let local = Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:x", openAIKey: false, voiceLocal: true)
-        consent.accept(local)
-        let cloud = Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:x", openAIKey: false)
-        #expect(consent.covers(local) && consent.covers(cloud) && consent.unaccepted(cloud).isEmpty)
-        // The setup-level first run passes it through.
-        #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
-                                    openAIKey: false, voiceLocal: true)
-            == "Rafi sends your screen and the text of the app you are using to Anthropic and Google, while it is running. Your voice stays on this Mac.")
-        #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true, openAIKey: false)
-            .contains("to Anthropic and Google"))
     }
 
     @Test func localVoiceAndMemoryBothShow() {
@@ -52,11 +24,6 @@ import Testing
         #expect(both == "Rafi sends your screen and the text of the app you are using to OpenAI, while it is running. Your voice stays on this Mac. "
             + Disclosure.memorySent)
         #expect(!both.contains("your voice and"))
-        // The setup-level overload passes both through.
-        #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
-                                    openAIKey: false, voiceLocal: true, memoryOn: true)
-            == "Rafi sends your screen and the text of the app you are using to Anthropic and Google, while it is running. Your voice stays on this Mac. "
-            + Disclosure.memorySent)
     }
 
     @Test func firstRunMentionsMemoryOnlyWhenOn() {
@@ -73,123 +40,58 @@ import Testing
     }
 
     @Test func recipientsAreEveryCompanyThatGetsData() {
-        // Planner, Live model and OpenAI (speech-to-text, safety check), once each.
-        #expect(Disclosure.recipients(provider: "OpenAI", liveProvider: "openai-realtime:gpt-realtime", openAIKey: true) == ["OpenAI"])
-        #expect(Disclosure.recipients(provider: "OpenRouter", liveProvider: "gemini-live:gemini-4-live", openAIKey: true)
-            == ["OpenRouter", "Google", "OpenAI"])
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false) == ["Anthropic"])
-        #expect(Disclosure.recipients(provider: "DeepSeek", model: "deepseek-flash", liveProvider: nil, openAIKey: false) == ["DeepSeek"])
+        #expect(Disclosure.recipients(provider: "Alibaba DashScope") == ["Alibaba Cloud"])
+        #expect(Disclosure.recipients(provider: "Gemini") == ["Google"])
         // Local and Demo models keep frames on the Mac.
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false).isEmpty)
-        #expect(Disclosure.recipients(provider: "Demo", liveProvider: nil, openAIKey: true) == ["OpenAI"])
+        #expect(Disclosure.recipients(provider: "Local").isEmpty)
+        #expect(Disclosure.recipients(provider: "Demo").isEmpty)
         #expect(Disclosure.list(["A", "B"]) == "A and B")
     }
 
-    /// The Live model's company is named only while Live is on: the Demo model
-    /// with Live off must not say the screen goes to Google.
-    @Test func firstRunNamesTheLiveModelOnlyWhileLiveIsOn() {
-        let demoLiveOff = Disclosure.firstRun(provider: "Demo", model: "demo", liveProvider: "gemini-live:gemini-4-live",
-                                              liveOn: false, openAIKey: false)
-        #expect(!demoLiveOff.contains("Google") && demoLiveOff.contains("on this Mac only"))
-        #expect(Disclosure.firstRun(provider: "Demo", model: "demo", liveProvider: "gemini-live:gemini-4-live",
-                                    liveOn: true, openAIKey: false).contains("to Google,"))
-        #expect(Disclosure.firstRun(provider: "OpenAI", model: "gpt-6-luna", liveProvider: "gemini-live:gemini-4-live",
-                                    liveOn: false, openAIKey: true)
-            == "Rafi sends your screen, your voice and the text of the app you are using to OpenAI, while it is running.")
-        #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:gemini-4-live",
-                                    liveOn: true, openAIKey: false).contains("to Anthropic and Google,"))
-    }
-
-    /// The ChatGPT plan sends screenshots to OpenAI through the Codex CLI, with
-    /// no OpenAI key saved: it must never read as "stays on this Mac".
-    @Test func chatGPTPlanNamesOpenAIWithoutAKey() {
-        #expect(Disclosure.company(vendor: "chatgpt") == "OpenAI" && Disclosure.company(vendor: "codex") == "OpenAI")
-        #expect(Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil, openAIKey: false) == ["OpenAI"])
-        let text = Disclosure.firstRun(provider: ChatGPTPlan.providerName, model: nil, liveProvider: "gemini-live:gemini-4-live",
-                                       liveOn: false, openAIKey: false)
-        #expect(text == "Rafi sends your screen, your voice and the text of the app you are using to OpenAI, while it is running.")
-        #expect(Disclosure.menuBarTitle(recipients: Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil,
-                                                                          openAIKey: false)) == "Screen → OpenAI")
-    }
-
-    /// Picking DeepSeek (planner, and push to talk when no OpenAI key is
-    /// saved) adds DeepSeek: nothing goes there until the user agrees to a
-    /// disclosure that names it.
-    @Test func switchingToDeepSeekAsksAgainAndNamesIt() {
+    /// One company per engine; another engine's company asks again and is named.
+    @Test func anotherEngineAsksAgainAndNamesItsCompany() {
+        let qwen = Disclosure.recipients(provider: "Alibaba DashScope"), gemini = Disclosure.recipients(provider: "Gemini")
+        #expect(qwen == ["Alibaba Cloud"] && gemini == ["Google"])
         var consent = Disclosure.Consent()
-        consent.accept(Disclosure.recipients(provider: "OpenAI", liveProvider: nil, openAIKey: true))
-        let deepseek = Disclosure.recipients(provider: "DeepSeek", model: "deepseek-flash", liveProvider: nil, openAIKey: false)
-        #expect(deepseek == ["DeepSeek"])
-        #expect(!consent.covers(deepseek) && consent.unaccepted(deepseek) == ["DeepSeek"])
-        #expect(Disclosure.newRecipientsLine(consent.unaccepted(deepseek)) == "New since you last agreed: DeepSeek.")
-        // With an OpenAI key saved, push to talk and the safety check use OpenAI: both named.
-        #expect(Disclosure.recipients(provider: "DeepSeek", model: nil, liveProvider: nil, openAIKey: true) == ["DeepSeek", "OpenAI"])
-        // A DeepSeek model routed through OpenRouter names both.
-        #expect(Disclosure.recipients(provider: "OpenRouter", model: "deepseek/deepseek-chat", liveProvider: nil, openAIKey: false)
-            == ["OpenRouter (DeepSeek model)"])
-    }
-
-    /// Turning Live on adds the Live model's company: the accepted set does
-    /// not cover it, so the app asks again and names who is new.
-    @Test func liveOnAddsGoogleAndAsks() {
-        var consent = Disclosure.Consent()
-        let liveOff = Disclosure.recipients(provider: "OpenAI", liveProvider: nil, openAIKey: false)
-        let liveOn = Disclosure.recipients(provider: "OpenAI", liveProvider: "gemini-live:gemini-4-live", openAIKey: false)
-        #expect(!consent.covers(liveOff))  // first run: always asks
-        consent.accept(liveOff)
-        #expect(consent.covers(liveOff))
-        #expect(!consent.covers(liveOn) && consent.unaccepted(liveOn) == ["Google"])
-        #expect(Disclosure.newRecipientsLine(consent.unaccepted(liveOn)) == "New since you last agreed: Google.")
-        consent.accept(liveOn)
-        #expect(consent.covers(liveOn) && consent.covers(liveOff))
+        #expect(!consent.covers(qwen))  // first run: always asks
+        consent.accept(qwen)
+        #expect(consent.covers(qwen) && !consent.covers(gemini) && consent.unaccepted(gemini) == ["Google"])
+        #expect(Disclosure.newRecipientsLine(consent.unaccepted(gemini)) == "New since you last agreed: Google.")
         #expect(Disclosure.newRecipientsLine([]) == nil)
-        // The Demo model with Live off sends nothing, but the first run still asks once.
-        var demo = Disclosure.Consent()
-        let demoOff = Disclosure.recipients(provider: "Demo", liveProvider: nil, openAIKey: false)
-        #expect(demoOff.isEmpty && !demo.covers(demoOff))
-        demo.accept(demoOff)
-        #expect(demo.covers(demoOff))
-        #expect(!demo.covers(Disclosure.recipients(provider: "Demo", liveProvider: "gemini-live:gemini-4-live", openAIKey: false)))
+        // Gemma sends nothing, but the first run still asks once.
+        var local = Disclosure.Consent()
+        #expect(Disclosure.recipients(provider: "Local").isEmpty && !local.covers([]))
+        local.accept([])
+        #expect(local.covers([]) && !local.covers(qwen))
     }
 
     /// Switching to a new company asks; switching back to one already
     /// accepted does not.
     @Test func switchingBackToAnAcceptedCompanyDoesNotAsk() {
         var consent = Disclosure.Consent()
-        let openAI = Disclosure.recipients(provider: "OpenAI", liveProvider: nil, openAIKey: false)
-        let anthropic = Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false)
-        consent.accept(openAI)
-        #expect(!consent.covers(anthropic) && consent.unaccepted(anthropic) == ["Anthropic"])
-        consent.accept(anthropic)
-        #expect(consent.covers(openAI))  // back to OpenAI: no new disclosure
-        #expect(consent.covers(anthropic))
-        #expect(consent.stored == ["Anthropic", "OpenAI"])
-    }
-
-    /// Accepted "on this Mac only" with the Demo model, then switched to
-    /// OpenAI: a new company, so the app asks before anything goes there.
-    @Test func demoToOpenAIAsks() {
-        var consent = Disclosure.Consent()
-        consent.accept(Disclosure.recipients(provider: "Demo", liveProvider: nil, openAIKey: false))
-        let openAI = Disclosure.recipients(provider: "OpenAI", model: "gpt-6-luna", liveProvider: nil, openAIKey: false)
-        #expect(!consent.covers(openAI) && consent.unaccepted(openAI) == ["OpenAI"])
-        // Saving an OpenAI key (speech-to-text, safety check) also adds OpenAI.
-        #expect(!consent.covers(Disclosure.recipients(provider: "Demo", liveProvider: nil, openAIKey: true)))
+        let gemini = Disclosure.recipients(provider: "Gemini")
+        let qwen = Disclosure.recipients(provider: "Alibaba DashScope")
+        consent.accept(gemini)
+        #expect(!consent.covers(qwen) && consent.unaccepted(qwen) == ["Alibaba Cloud"])
+        consent.accept(qwen)
+        #expect(consent.covers(gemini))  // back to Gemini: no new disclosure
+        #expect(consent.covers(qwen))
+        #expect(consent.stored == ["Alibaba Cloud", "Google"])
     }
 
     /// The Local model stays "on this Mac" only when Ollama listens on a
     /// loopback address; any other host is named.
     @Test func nonLoopbackOllamaIsNotThisMac() {
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false).isEmpty)
+        #expect(Disclosure.recipients(provider: "Local").isEmpty)
         for url in ["http://localhost:11434/v1", "http://127.0.0.1:11434/v1", "http://[::1]:11434/v1"] {
-            #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false, localBaseURL: url).isEmpty)
+            #expect(Disclosure.recipients(provider: "Local", localBaseURL: url).isEmpty)
         }
-        let remote = Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
+        let remote = Disclosure.recipients(provider: "Local",
                                            localBaseURL: "https://gpu-box.example.net/v1")
         #expect(remote == ["the Ollama server at gpu-box.example.net"])
         #expect(Disclosure.firstRun(recipients: remote).contains("to the Ollama server at gpu-box.example.net,"))
         #expect(!Disclosure.firstRun(recipients: remote).contains("this Mac"))
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
+        #expect(Disclosure.recipients(provider: "Local",
                                       localBaseURL: "http://192.168.1.20:11434/v1") == ["the Ollama server at 192.168.1.20"])
         #expect(!Disclosure.isLoopback(host: "127.example.com") && Disclosure.isLoopback(host: "127.0.0.2"))
         // A remote Ollama is a new recipient: accepting "this Mac" does not cover it.
@@ -215,20 +117,6 @@ import Testing
         #expect(!migrated.covers(["OpenAI", "Google"]))  // Live on still asks
         #expect(Disclosure.Consent.load(stored: nil, legacyAccepted: false, legacyRecipients: { ["OpenAI"] }).accepted == nil)
         #expect(Disclosure.Consent.load(stored: [], legacyAccepted: false, legacyRecipients: { [] }).covers([]))
-    }
-
-    /// A router passes the request to another company: name both.
-    @Test func routedModelsNameTheModelsCompany() {
-        #expect(Disclosure.recipients(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite", liveProvider: nil, openAIKey: false)
-            == ["OpenRouter (Google model)"])
-        #expect(Disclosure.recipients(provider: "OpenRouter", model: "anthropic/claude-haiku-5.5",
-                                      liveProvider: "gemini-live:gemini-4-live", openAIKey: true)
-            == ["OpenRouter (Anthropic model)", "Google", "OpenAI"])
-        #expect(Disclosure.plannerName(provider: "OpenRouter", model: "someone-new/model") == "OpenRouter")
-        #expect(Disclosure.plannerName(provider: "OpenAI", model: "gpt-6-luna") == "OpenAI")
-        #expect(Disclosure.plannerName(provider: "Local", model: "qwen/qwen2.5vl") == nil)  // stays on the Mac
-        #expect(Disclosure.firstRun(recipients: ["OpenRouter (Google model)", "OpenAI"])
-            == "Rafi sends your screen, your voice and the text of the app you are using to OpenRouter (Google model) and OpenAI, while it is running.")
     }
 
     /// Idle: frames stay with the brain on this Mac until you ask.
@@ -262,63 +150,44 @@ import Testing
     }
 
     /// The planner, safety check and speech-to-text a connected
-    /// brain reports are named, so a brain started by hand with an OpenAI key
-    /// in its shell never sends to OpenAI under "Stays on this Mac".
+    /// brain reports are named, so a brain started by hand with another
+    /// company's key in its shell never sends there under "Stays on this Mac".
     @Test func whatTheConnectedBrainReportsIsNamed() {
-        func r(_ specs: [String], openAIKey: Bool = false, baseURL: @escaping (String) -> String? = { _ in nil }) -> [String] {
-            Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: openAIKey,
-                                  brainSpecs: specs, baseURL: baseURL)
+        func r(_ specs: [String], baseURL: @escaping (String) -> String? = { _ in nil }) -> [String] {
+            Disclosure.recipients(provider: "Local", brainSpecs: specs, baseURL: baseURL)
         }
-        #expect(r(["ollama:qwen2.5vl:7b", "local", "off"]).isEmpty)
-        #expect(r(["ollama:qwen2.5vl:7b", "heuristic"]).isEmpty)
-        #expect(r(["ollama:qwen2.5vl:7b", "openai:gpt-6-luna", "openai:gpt-4o-mini-transcribe"]) == ["OpenAI"])
-        #expect(r(["anthropic:claude-sonnet-5", "openai:gpt-6-luna"]) == ["Anthropic", "OpenAI"])
-        #expect(r(["structured:openrouter:google/gemini-2.5-flash"]) == ["OpenRouter (Google model)"])
-        #expect(r(["jev:openrouter:typesafe/jev-1.14"]) == ["OpenRouter"])
+        #expect(r(["ollama:gemma4", "local"]).isEmpty)
+        #expect(r(["ollama:gemma4", "heuristic"]).isEmpty)
+        #expect(r(["dashscope:qwen3.8-omni-flash", "gemini-decision"]) == ["Alibaba Cloud", "Google"])
+        #expect(r(["structured:gemini:gemini-3.5-flash-lite"]) == ["Google"])
         #expect(r(["jev"]) == ["TypeSafe"])
-        #expect(r(["groq:whisper-large-v3"]) == ["Groq"])
-        #expect(r(["someco:model"]) == ["someco"])  // unknown here: named by its id, never left out
+        #expect(r(["openai:gpt-6-luna"]) == ["openai"])  // unknown here: named by its id, never left out
         #expect(r(["nemotron"]).isEmpty)  // its default address is this Mac
         #expect(r(["nemotron"], baseURL: { _ in "http://127.0.0.1:8000/v1" }).isEmpty)
         #expect(r(["nemotron"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["the Nemotron server at gpu-box.lan"])
-        #expect(r(["openai:gpt-6-luna"], openAIKey: true) == ["OpenAI"])  // named once
         // The same names as the app's own settings, so a brain the app started asks nothing new.
-        #expect(Disclosure.recipients(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite", liveProvider: nil,
-                                      openAIKey: false, brainSpecs: ["openrouter:google/gemini-3.1-flash-lite", "local"])
-            == ["OpenRouter (Google model)"])
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
-                                      localBaseURL: "http://gpu-box.lan:11434",
-                                      brainSpecs: ["ollama:qwen2.5vl:7b"], baseURL: { _ in "http://gpu-box.lan:11434" })
+        #expect(Disclosure.recipients(provider: "Gemini", brainSpecs: ["gemini:gemini-3.5-flash-lite", "local"]) == ["Google"])
+        #expect(Disclosure.recipients(provider: "Local", localBaseURL: "http://gpu-box.lan:11434",
+                                      brainSpecs: ["ollama:gemma4"], baseURL: { _ in "http://gpu-box.lan:11434" })
             == ["the Ollama server at gpu-box.lan"])
     }
 
     @Test func geminiDeciderNamesGoogle() {
         // A Gemini Decision safety check gets the action, the task and the newest frame.
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false,
-                                      decider: "gemini-decision:gemini-decision-2") == ["Anthropic", "Google"])
-        #expect(Disclosure.recipients(provider: "Gemini", liveProvider: nil, openAIKey: true, decider: "gemini-decision")
-            == ["Google", "OpenAI"])
-        #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:gemini-4-live", liveOn: false,
-                                    openAIKey: false, decider: "gemini-decision").contains("to Anthropic and Google"))
-        #expect(Disclosure.deciderCompany("structured:gemini:gemini-3.1-flash-lite") == "Google")
+        let both = Disclosure.recipients(provider: "Alibaba DashScope", decider: "gemini-decision:gemini-decision-2")
+        #expect(both == ["Alibaba Cloud", "Google"])
+        #expect(Disclosure.recipients(provider: "Gemini", decider: "gemini-decision") == ["Google"])
+        #expect(Disclosure.deciderCompany("structured:gemini:gemini-3.5-flash-lite") == "Google")
         #expect(Disclosure.deciderCompany("gemini:gemini-decision-2") == "Google")
         #expect(Disclosure.deciderCompany("jev") == "TypeSafe")
-        #expect(Disclosure.deciderCompany("jev:openrouter:typesafe/jev-1.14") == "OpenRouter")
-        // The default OpenAI Decisions checker is named by the OpenAI key, as before; offline ones by nobody.
-        for spec in ["openai:gpt-6-luna", "structured:openai:gpt-6-luna", "local", "nemotron", "fake", "", "  "] {
-            #expect(Disclosure.deciderCompany(spec) == nil)
-        }
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false, decider: "openai:gpt-6-luna")
-            == ["Anthropic"])
-        // A user who accepted Anthropic only is asked again before a Gemini decider gets anything.
-        let consent = Disclosure.Consent(accepted: ["Anthropic"])
-        #expect(!consent.covers(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false,
-                                                      decider: "gemini-decision")))
+        for spec in ["local", "nemotron", "fake", "", "  "] { #expect(Disclosure.deciderCompany(spec) == nil) }
+        // Who accepted Alibaba only is asked again before a Gemini decider gets anything.
+        #expect(!Disclosure.Consent(accepted: ["Alibaba Cloud"]).covers(both))
     }
 
     @Test func deciderSpecComesFromTheEnvironmentThenTheConfigFile() {
         let toml = """
-            provider = "anthropic:claude-haiku-5-5"
+            provider = "gemini:gemini-3.5-flash-lite"
             decider = "gemini-decision:gemini-decision-2"  # safety check
             [base_urls]
             decider = "x"

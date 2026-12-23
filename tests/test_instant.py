@@ -336,7 +336,9 @@ async def client(mode="background", **cfg):
         mode = "background"
     # A real provider and decider spec with no key set: instant commands must
     # not need either.
-    config = Config(**{"provider": "openai:gpt-6-luna", "decider": "openai:gpt-6-luna", **cfg})
+    config = Config(
+        **{"provider": "dashscope:qwen3.8-omni-flash", "decider": "gemini-decision:gemini-decision-2", **cfg}
+    )
     hub = Hub(config, owner_token=APP_OWNER_TOKEN)  # the app that started the brain
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -396,7 +398,7 @@ def test_done_check_scroll_down_text_to_posted_event_no_network(monkeypatch):
     """Done check: typed "scroll down" -> `computer.commands` posted to the
     client fast (under 50 ms) and acknowledged after the background
     screen-change check, with zero network calls."""
-    for name in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+    for name in ("DASHSCOPE_API_KEY", "DASHSCOPE_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     net = NoNetwork(monkeypatch)
     to_command, to_ack = [], []
@@ -551,7 +553,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 
     monkeypatch.setattr("rafi.server.session.get_provider", provider)
     monkeypatch.setenv(
-        "OPENAI_API_KEY", "test-key"
+        "DASHSCOPE_API_KEY", "test-key"
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)
 
     async def run():
@@ -567,7 +569,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
             await asyncio.wait_for(s.job, 3)
 
     asyncio.run(run())
-    assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
+    assert built == ["dashscope:qwen3.8-omni-flash", "dashscope:qwen3.8-omni-flash"]
 
 
 @pytest.mark.parametrize(
@@ -584,7 +586,7 @@ def test_open_refusals_stay_instant_and_never_call_planner(
 ):
     as_brain_host(monkeypatch, "macos")
     net = NoNetwork(monkeypatch)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")
 
     async def run():
         async with client("background", decider="fake") as (ws, s):
@@ -615,7 +617,7 @@ def test_a_name_no_app_has_goes_on_to_the_model(monkeypatch, request_text, line,
     """Nothing happened yet, so the same task continues with the model, which
     knows that "телеграм" is Telegram and "яндекс в сафари" is a page."""
     as_brain_host(monkeypatch, "macos")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")
     turns = []
 
     class Planner:
@@ -649,7 +651,7 @@ def test_a_name_no_app_has_goes_on_to_the_model(monkeypatch, request_text, line,
 def test_a_name_no_app_has_without_a_key_says_so(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     net = NoNetwork(monkeypatch)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
 
     async def run():
         async with client("background", decider="fake") as (ws, s):

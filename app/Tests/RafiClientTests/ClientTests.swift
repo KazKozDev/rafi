@@ -15,7 +15,7 @@ import Testing
     @Test func sessionsCaptureAndTapByDefaultAndBlankFramesHoldNoPixels() throws {
         let cfg = SessionConfig()
         #expect(cfg.captureEnabled && cfg.inputTap && !cfg.blankFrames && cfg.flyToTargets)
-        #expect(!cfg.speakLive && cfg.speech == nil)  // spoken replies are opt-in
+        #expect(!cfg.speakLive)  // spoken replies are opt-in
         #expect(!ClientSession(config: cfg).speakLive)
         let jpeg = try #require(ClientSession.grayJPEG(width: 64, height: 40))
         #expect(jpeg.prefix(2) == Data([0xFF, 0xD8]))
@@ -834,6 +834,22 @@ import Testing
         var cfg = SessionConfig()
         cfg.confirmCountdown = 3
         #expect(ClientSession(config: cfg).confirmCountdown == 3)
+    }
+
+    @Test func theCompanionStaysBesideTheRealMouseWhileItWorks() {
+        let m = BuddyModel()
+        m.followPointer = false
+        m.ridesPointer = true
+        m.set(state: .working)
+        let beside = Theme.Buddy.restOffset
+        for (x, y) in [(10.0, 20.0), (300.0, 40.0)] {
+            m.advance(pointer: CGPoint(x: x, y: y))
+            #expect(m.pose.tip == CGPoint(x: x + beside.width, y: y + beside.height))
+        }
+        m.set(state: .idle)
+        let parked = m.pose.tip
+        m.advance(pointer: .zero)
+        #expect(m.pose.tip == parked)
     }
 
     @Test func leavingTheWaitingStateAnswersNoOnce() {

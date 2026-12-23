@@ -146,12 +146,6 @@ class CountingDecider:
         return await self.inner.decide(questions, **kw)
 
 
-def decision_cost(counter: dict) -> float:
-    # Decisions API: $0.10 per 1M input tokens, output free. ~300 text tokens
-    # per call plus ~1,600 per 1280 px screenshot (OpenAI image tiling).
-    return (counter["calls"] * 300 + counter["images"] * 1600) * 0.10 / 1e6
-
-
 # ------------------------------------------------------------------ bench
 class Bench:
     def __init__(self, cfg: Config, *, rafi: Path, fixture: Path, out_dir: Path, log=print):
@@ -427,8 +421,7 @@ class Bench:
                 if s.last_error:
                     r.notes.append(f"error {s.last_error}")
             r.decisions = counter["calls"]
-            paid_decider = self.cfg.decider.split(":", 1)[0] in {"openai", "openai-decisions", "decisions"}
-            r.cost_usd = round(r.cost_usd + (decision_cost(counter) if paid_decider else 0.0), 5)
+            r.cost_usd = round(r.cost_usd, 5)
             r.frames_per_min = round(r.frames_to_model / mins, 1)
             r.cost_per_min = round(r.cost_usd / mins, 4)
             if r.first_action is not None:

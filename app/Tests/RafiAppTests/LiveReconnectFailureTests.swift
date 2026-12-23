@@ -20,7 +20,7 @@ import Testing
     state.mode = .background
     state.session = ClientSession(config: SessionConfig())  // an open session, as when Live is on
     state.live = true
-    state.consent = Disclosure.Consent(accepted: Set(state.recipients(includeLive: true)))  // Live's company accepted
+    state.consent = Disclosure.Consent(accepted: Set(state.recipients()))  // Live's company accepted
     state.overlay.model.set(state: .listening)
 
     state.connect()  // reconnects; the brain fails to start, which ends Live

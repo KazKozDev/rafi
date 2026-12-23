@@ -5,9 +5,8 @@
 //! where the user sees that.
 //!
 //! Same rule as the app (`Disclosure.recipient`): offline checks send
-//! nothing; a self-hosted server (Ollama, LM Studio, vLLM, Nemotron,
-//! OpenAI-compatible) is named only when its address is not loopback. Unlike
-//! the app, a vendor this list does not know is named by its own id rather
+//! nothing; a self-hosted server (Ollama, Nemotron) is named only when its address
+//! is not loopback. Unlike the app, a vendor this list does not know is named by its own id rather
 //! than left out.
 
 use std::net::IpAddr;
@@ -19,37 +18,9 @@ const OFFLINE: &[&str] = &["local", "heuristic", "none", "fake", "off"];
 
 fn company(vendor: &str) -> Option<&'static str> {
     Some(match vendor {
-        "openrouter" => "OpenRouter",
-        "openai" | "openai-responses" | "openai-realtime" | "realtime" | "openai-decisions" | "decisions"
-        | "chatgpt" | "codex" => "OpenAI",
-        "anthropic" | "claude" => "Anthropic",
-        "gemini" | "google" | "gemini-live" | "gemini-computer-use" => "Google",
-        "deepseek" => "DeepSeek",
+        "gemini" | "google" | "gemini-live" | "gemini-computer-use" | "gemini-decision" => "Google",
         "dashscope" | "qwen" | "qwen-omni" => "Alibaba Cloud",
-        "vercel" => "Vercel",
-        "groq" => "Groq",
         "jev" | "typesafe" => "TypeSafe",
-        _ => return None,
-    })
-}
-
-/// The company behind a routed model id (`google/gemini-3.1-flash-lite`).
-fn model_company(model: &str) -> Option<&'static str> {
-    let (prefix, _) = model.split_once('/')?;
-    Some(match prefix.to_ascii_lowercase().as_str() {
-        "google" => "Google",
-        "openai" => "OpenAI",
-        "anthropic" => "Anthropic",
-        "meta-llama" | "meta" => "Meta",
-        "mistralai" | "mistral" => "Mistral",
-        "qwen" => "Alibaba Cloud",
-        "x-ai" | "xai" => "xAI",
-        "deepseek" => "DeepSeek",
-        "moonshotai" => "Moonshot AI",
-        "z-ai" => "Zhipu AI",
-        "amazon" => "Amazon",
-        "microsoft" => "Microsoft",
-        "cohere" => "Cohere",
         _ => return None,
     })
 }
@@ -57,10 +28,7 @@ fn model_company(model: &str) -> Option<&'static str> {
 fn self_hosted(vendor: &str) -> Option<&'static str> {
     Some(match vendor {
         "ollama" => "Ollama",
-        "lmstudio" => "LM Studio",
-        "vllm" => "vLLM",
         "nemotron" => "Nemotron",
-        "openai-compatible" => "OpenAI-compatible",
         _ => return None,
     })
 }
@@ -97,25 +65,15 @@ pub fn recipient(spec: &str, base_url: &dyn Fn(&str) -> Option<String>) -> Optio
     if vendor == "structured" {
         return recipient(rest, base_url); // structured:<provider spec>
     }
-    if (vendor == "jev" || vendor == "typesafe") && rest.to_ascii_lowercase().starts_with("openrouter:") {
-        return Some("OpenRouter".into());
-    }
     if let Some(label) = self_hosted(&vendor) {
         return match base_url(&vendor).filter(|u| !u.trim().is_empty()) {
             Some(url) if is_loopback(host(url.trim())) => None,
             Some(url) => Some(format!("the {label} server at {}", host(url.trim()))),
-            // Ollama, LM Studio, vLLM and Nemotron default to this computer.
-            None if vendor != "openai-compatible" => None,
-            None => Some(format!("the {label} server set in the brain's config")),
+            None => None, // both default to this computer
         };
     }
-    let Some(company) = company(&vendor) else {
-        return Some(vendor); // unknown here: say what the brain said
-    };
-    match model_company(rest) {
-        Some(routed) if routed != company => Some(format!("{company} ({routed} model)")),
-        _ => Some(company.into()),
-    }
+    // Unknown here: say what the brain said.
+    Some(company(&vendor).map_or(vendor, Into::into))
 }
 
 /// The brain itself, when `brain_url` is not on this computer: the screen
@@ -206,17 +164,23 @@ mod tests {
 
     #[test]
     fn a_key_in_the_shell_shows_up_as_a_named_company() {
-        let c = created("anthropic:claude-sonnet-5", "openai:gpt-6-luna");
+        let c = created(
+            "gemini:gemini-3.5-flash-lite",
+            "structured:dashscope:qwen3.8-omni-flash",
+        );
         assert_eq!(
             line(&c, &none),
-            "hosted services the brain sends screen or text to: Anthropic (planner); OpenAI (safety check)"
+            "hosted services the brain sends screen or text to: Google (planner); Alibaba Cloud (safety check)"
         );
     }
 
     #[test]
     fn recipients_are_the_companies_the_line_names() {
-        let c = created("anthropic:claude-sonnet-5", "openai:gpt-6-luna");
-        assert_eq!(recipients(&c, &none), ["Anthropic", "OpenAI"]);
+        let c = created(
+            "gemini:gemini-3.5-flash-lite",
+            "structured:dashscope:qwen3.8-omni-flash",
+        );
+        assert_eq!(recipients(&c, &none), ["Google", "Alibaba Cloud"]);
         let local = created("ollama:qwen2.5vl:7b", "local");
         assert!(recipients(&local, &none).is_empty());
     }
@@ -238,26 +202,19 @@ mod tests {
             line(&c, &none),
             "hosted services: none, the brain's planner and safety check stay on this computer"
         );
-        let hosted = created("openrouter:google/gemini-3.1-flash-lite", "local");
+        let hosted = created("dashscope:qwen3.8-omni-flash", "local");
         assert_eq!(
             line(&hosted, &none),
-            "hosted services the brain sends screen or text to: OpenRouter (Google model) (planner)"
+            "hosted services the brain sends screen or text to: Alibaba Cloud (planner)"
         );
     }
 
     #[test]
     fn specs_name_their_company_like_the_app() {
-        assert_eq!(recipient("openai:gpt-6-luna", &none).as_deref(), Some("OpenAI"));
-        assert_eq!(
-            recipient("structured:openrouter:google/gemini-2.5-flash", &none).as_deref(),
-            Some("OpenRouter (Google model)")
-        );
-        assert_eq!(
-            recipient("jev:openrouter:typesafe/jev-1.14", &none).as_deref(),
-            Some("OpenRouter")
-        );
+        assert_eq!(recipient("gemini-live:gemini-live-1", &none).as_deref(), Some("Google"));
+        assert_eq!(recipient("structured:gemini:x", &none).as_deref(), Some("Google"));
+        assert_eq!(recipient("qwen-omni:x", &none).as_deref(), Some("Alibaba Cloud"));
         assert_eq!(recipient("jev", &none).as_deref(), Some("TypeSafe"));
-        assert_eq!(recipient("groq:whisper-large-v3", &none).as_deref(), Some("Groq"));
         assert_eq!(recipient("off", &none), None);
         assert_eq!(recipient("someco:model", &none).as_deref(), Some("someco"));
     }
@@ -269,14 +226,10 @@ mod tests {
         let v6 = |_: &str| Some("http://[::1]:8000/v1".to_string());
         assert_eq!(recipient("nemotron", &none), None);
         assert_eq!(recipient("ollama:qwen2.5vl:7b", &lo), None);
-        assert_eq!(recipient("vllm:x", &v6), None);
+        assert_eq!(recipient("ollama:x", &v6), None);
         assert_eq!(
             recipient("nemotron", &lan).as_deref(),
             Some("the Nemotron server at gpu-box.lan")
-        );
-        assert_eq!(
-            recipient("openai-compatible:x", &none).as_deref(),
-            Some("the OpenAI-compatible server set in the brain's config")
         );
     }
 

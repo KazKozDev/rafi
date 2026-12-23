@@ -7,7 +7,7 @@ struct SharingSummary: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        let recipients = state.shownRecipients
+        let recipients = state.recipients()
         let local = recipients.isEmpty
         let localAudio = local
         let added = state.consent.accepted == nil ? [] : state.consent.unaccepted(recipients)
@@ -48,7 +48,7 @@ struct DisclosureView: View {
             SharingSummary(state: state)
             HStack(spacing: 12) {
                 Spacer()
-                Button(state.shownRecipients.isEmpty ? "Continue" : "Allow sharing") {
+                Button(state.recipients().isEmpty ? "Continue" : "Allow sharing") {
                     state.acceptDisclosure()
                     done()
                 }.buttonStyle(PrimaryButton())

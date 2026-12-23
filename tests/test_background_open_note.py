@@ -56,9 +56,9 @@ async def run(mode, observed, monkeypatch):
     as_brain_host(monkeypatch, "macos")
     planner = Planner(['open "Safari"\n', 'done "Safari is open"\n'])
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *a, **k: planner)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # never used: the stub plans
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")  # never used: the stub plans
     hub = Hub(
-        Config(provider="openai:gpt-6-luna", decider="local", app_response_timeout_s=0.3),
+        Config(provider="dashscope:qwen3.8-omni-flash", decider="local", app_response_timeout_s=0.3),
         owner_token=APP_OWNER_TOKEN,
     )
     seq = 0

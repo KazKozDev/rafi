@@ -27,7 +27,6 @@ def _cfg(**kw):
         ("decider", "heuristic"),
         ("decider", "none"),
         ("provider", "ollama:llama3"),  # the default address is loopback
-        ("provider", "lmstudio:x"),
         ("decider", "nemotron"),  # its default server is 127.0.0.1
         ("decider", "structured:ollama:llama3"),
         ("live provider", "gemini-live:gemini-4-live"),
@@ -40,16 +39,16 @@ def test_configured_and_local_choices_are_allowed(kind, spec):
 @pytest.mark.parametrize(
     "kind, spec",
     [
-        ("provider", "openrouter:google/gemini-3.1-flash-lite"),
+        ("provider", "dashscope:qwen3.8-omni-flash"),
         ("provider", "openai:gpt-5"),
         ("provider", "anthropic:claude"),
         ("provider", "gemini:x"),
         ("provider", "deepseek:x"),
         ("decider", "jev"),
         ("decider", "typesafe"),
-        ("decider", "jev:openrouter:typesafe/jev-1.14"),
-        ("decider", "openai:gpt-6-luna"),
-        ("decider", "structured:openrouter:google/gemini-2.5-flash"),
+        ("decider", "jev:dashscope:qwen3.8-omni-flash"),
+        ("decider", "dashscope:qwen3.8-omni-flash"),
+        ("decider", "structured:dashscope:qwen3.8-omni-flash"),
         ("live provider", "openai-realtime:gpt-realtime"),
         ("live provider", "gemini-live:another-model"),
     ],
@@ -69,13 +68,13 @@ def test_a_self_hosted_server_off_this_computer_is_not_local():
 
 
 def test_the_users_allowlist_widens_the_choice():
-    cfg = _cfg(allowed_providers=["openrouter", "anthropic:claude-x"], allowed_deciders=["jev"])
-    assert egress.check("provider", "openrouter:any/model", cfg)  # a vendor alone: any model
-    assert egress.check("provider", "anthropic:claude-x", cfg)
+    cfg = _cfg(allowed_providers=["dashscope", "gemini:gemini-x"], allowed_deciders=["jev"])
+    assert egress.check("provider", "dashscope:qwen3.8-omni-flash", cfg)  # a vendor alone: any model
+    assert egress.check("provider", "gemini:gemini-x", cfg)
     with pytest.raises(ValueError):
-        egress.check("provider", "anthropic:claude-y", cfg)  # a spec with a model: that model only
+        egress.check("provider", "gemini:gemini-y", cfg)  # a spec with a model: that model only
     assert egress.check("decider", "jev:typesafe/jev-1.14", cfg)
-    assert egress.check("live provider", "openrouter:x", cfg)
+    assert egress.check("live provider", "dashscope:x", cfg)
     anything = _cfg(allowed_providers=["*"], allowed_deciders=["*"])  # the user opts out
     assert egress.check("provider", "openai:gpt-5", anything)
     assert egress.check("decider", "jev", anything)
@@ -91,9 +90,9 @@ def test_an_mcp_caller_cannot_route_a_task_to_an_unconfigured_cloud():
     async def run():
         async with _session(_cfg(), "background") as (_, s):
             for args in (
-                {"provider": "openrouter:google/gemini-3.1-flash-lite"},
+                {"provider": "dashscope:qwen3.8-omni-flash"},
                 {"decider": "jev"},
-                {"provider": "fake:demo", "decider": "openai:gpt-6-luna"},
+                {"provider": "fake:demo", "decider": "gemini-decision:gemini-decision-2"},
             ):
                 with pytest.raises(ValueError, match="not allowed"):
                     await s.call("run_task", text="open notes", **args)
@@ -138,6 +137,6 @@ def test_a_cloned_repos_config_cannot_widen_the_allowlist(tmp_path, monkeypatch)
 
 def test_the_allowlist_comes_from_the_environment(monkeypatch):
     monkeypatch.setattr(config_mod, "CONFIG_PATHS", [])
-    monkeypatch.setenv("RAFI_ALLOWED_PROVIDERS", "openrouter,anthropic:claude-x")
+    monkeypatch.setenv("RAFI_ALLOWED_PROVIDERS", "openrouter,gemini:gemini-x")
     cfg = config_mod.load_config()
-    assert cfg.allowed_providers == ["openrouter", "anthropic:claude-x"]
+    assert cfg.allowed_providers == ["openrouter", "gemini:gemini-x"]

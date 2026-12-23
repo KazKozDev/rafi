@@ -48,7 +48,7 @@ async def replay(monkeypatch, elements, script, *, task, decider, risk=None, sta
     turn."""
     after = after or {}
     seq = [17]
-    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+    for key in ("GEMINI_API_KEY", "DASHSCOPE_API_KEY", "GEMINI_API_KEY", "DASHSCOPE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     if risk is not None:
         monkeypatch.setenv("RAFI_FAKE_ANSWERS", json.dumps({"risk": risk, "step_done": step_done}))

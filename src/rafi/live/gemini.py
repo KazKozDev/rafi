@@ -54,7 +54,6 @@ class GeminiLiveBackend:
     # faster frames are dropped by the session, so no faster burst after an act.
     burst_fps = 1.0
     audio_rate = 16_000  # native rate; the API also resamples other rates
-    prefers_crops = False  # frames are a video stream: keep them whole
 
     def __init__(
         self,
@@ -110,7 +109,7 @@ class GeminiLiveBackend:
         chunk = resample_pcm16(pcm, rate, self.audio_rate)
         await self.session.send_audio(chunk, sample_rate=self.audio_rate)
 
-    async def send_frame(self, frame: Frame, note: str = "") -> bool:
+    async def send_frame(self, frame: Frame) -> bool:
         ok = await self.session.send_frame(frame, wait=False)
         if ok:
             self.frames_sent += 1

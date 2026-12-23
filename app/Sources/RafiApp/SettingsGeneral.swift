@@ -35,7 +35,7 @@ struct SettingsGeneral: View {
         }
         PageSection("Status") {
             PageRow("Agent") { value(status.level == .ready ? "Ready" : status.title) }
-            PageRow("Active model") { value(state.modelProfile.title) }
+            PageRow("Active model") { value(state.engine.title) }
             PageRow("Voice") { value(state.voiceOn ? (state.usesQwenLive ? state.liveVoiceName : "On") : "Off") }
         }
     }

@@ -19,9 +19,9 @@ from rafi.live.conversation import LiveLog
 from rafi.live.base import LiveEvent, Usage, resample_pcm16
 from rafi.live.fake import FakeLiveBackend
 from rafi.live.gemini import GeminiLiveBackend, usage_from
-from rafi.live.openai import OpenAIRealtimeBackend
-from rafi.live.openai import usage_from as oa_usage
 from rafi.live.qwen import QwenOmniBackend
+from rafi.live.realtime import RealtimeBackend
+from rafi.live.realtime import usage_from as oa_usage
 from rafi.server.session import Session
 from rafi.types import Frame
 
@@ -129,7 +129,7 @@ def test_gemini_events_parsing():
     assert kinds[-1][0] == "closed"
 
 
-@pytest.mark.parametrize("backend", [GeminiLiveBackend, OpenAIRealtimeBackend])
+@pytest.mark.parametrize("backend", [GeminiLiveBackend, QwenOmniBackend])
 def test_live_uses_system_socks_proxy(backend, monkeypatch):
     from python_socks.async_.asyncio import Proxy
 
@@ -144,21 +144,19 @@ def test_live_uses_system_socks_proxy(backend, monkeypatch):
         loop = asyncio.get_running_loop()
         monkeypatch.setattr(loop, "create_connection", AsyncMock(side_effect=AssertionError("unexpected network")))
         with pytest.raises(OSError, match="mock SOCKS dial"):
-            await backend(api_key="k", base_url="https://live.invalid").connect("sys", [])
+            await backend("m", api_key="k", base_url="https://live.invalid").connect("sys", [])
 
     asyncio.run(run())
     dial.assert_awaited_once()
     assert dial.await_args.args == ("live.invalid", 443)
 
 
-@pytest.mark.parametrize("site", ["gemini-live", "openai-live", "openai-realtime-planner"])
+@pytest.mark.parametrize("site", ["gemini-live", "qwen-live"])
 @pytest.mark.parametrize("base_url", ["https://127.0.0.1:9/v1", "https://localhost:9/v1", "https://[::1]:9/v1"])
 def test_loopback_base_url_never_goes_through_the_proxy(site, base_url, monkeypatch):
     # With SOCKS_PROXY set and no NO_PROXY, a local server's key and frames
     # must not be handed to the proxy (the httpx clients and dexter skip it too).
     from python_socks.async_.asyncio import Proxy
-
-    from rafi.providers.openai_realtime import OpenAIRealtime
 
     monkeypatch.setattr("urllib.request.getproxies", lambda: {"socks": "http://127.0.0.1:1080"})
     monkeypatch.setattr("urllib.request.proxy_bypass", lambda host: False)
@@ -171,27 +169,14 @@ def test_loopback_base_url_never_goes_through_the_proxy(site, base_url, monkeypa
         with pytest.raises(OSError, match="direct dial"):
             if site == "gemini-live":
                 await GeminiLiveBackend(api_key="k", base_url=base_url).connect("sys", [])
-            elif site == "openai-live":
-                await OpenAIRealtimeBackend(api_key="k", base_url=base_url).connect("sys", [])
             else:
-                async for _ in OpenAIRealtime(api_key="k", base_url=base_url).stream([]):
-                    pass
+                await QwenOmniBackend("m", api_key="k", base_url=base_url).connect("sys", [])
 
     asyncio.run(run())
     proxied.assert_not_awaited()
 
 
-def test_openai_session_update_has_tools_and_vad():
-    b = OpenAIRealtimeBackend(api_key="k")
-    from rafi.live import TOOLS
-
-    s = b.session_update("sys", TOOLS)["session"]
-    assert {t["name"] for t in s["tools"]} == {"act", "find", "check", "say", "task", "draw"}
-    assert s["audio"]["input"]["turn_detection"]["interrupt_response"] is True
-    assert b.prefers_crops and b.max_fps <= 1
-
-
-def test_openai_dispatches_only_completed_function_calls():
+def test_realtime_dispatches_only_completed_function_calls():
     def call(call_id, status):
         fields = dict(call_id=call_id, name="say", arguments='{"text":"hello"}')
         yield dict(type="response.function_call_arguments.done", **fields)
@@ -206,7 +191,7 @@ def test_openai_dispatches_only_completed_function_calls():
     ]
 
     async def run():
-        b = OpenAIRealtimeBackend(api_key="k")
+        b = RealtimeBackend("m", api_key="k", base_url="https://live.invalid")
         b._ws = Mock(recv=AsyncMock(side_effect=map(json.dumps, messages)))
         events = b.events()
         assert await anext(events) == LiveEvent("tool_call", call_id="c1", name="say", args={"text": "hello"})
@@ -219,87 +204,10 @@ def test_openai_dispatches_only_completed_function_calls():
 
 
 def test_qwen_dispatches_on_arguments_done():
-    b = QwenOmniBackend(api_key="k")
+    b = QwenOmniBackend("m", api_key="k", base_url="https://live.invalid")
     call = dict(type="response.function_call_arguments.done", call_id="c1", name="say", arguments='{"text":"hi"}')
     b._ws = Mock(recv=AsyncMock(side_effect=[json.dumps(call)]))
     assert asyncio.run(anext(b.events())) == LiveEvent("tool_call", call_id="c1", name="say", args={"text": "hi"})
-
-
-@pytest.mark.parametrize(("limit", "expected"), [(1, "FFFFF"), (2, "FCFFC"), (3, "FCCFC")])
-def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
-    from rafi.live.agent import LiveAgent
-
-    # F = full screen, C = crop. Two small changes, a new screen, then a small change.
-    screen = Image.new("RGB", (320, 160))
-    frames = []
-    boxes = [None, (16, 16, 48, 48), (256, 96, 288, 128), (0, 0, 320, 160), (80, 64, 112, 96)]
-    for seq, box in enumerate(boxes, 1):
-        if box:
-            screen.paste("black" if seq == 5 else "white", box)
-        buf = BytesIO()
-        screen.save(buf, "JPEG")
-        frames.append(Frame(buf.getvalue(), *screen.size, t=float(seq), seq=seq))
-
-    async def run():
-        session = Mock()
-        session.ring.wait_for = AsyncMock(side_effect=frames)
-        session.ring.newest.side_effect = frames
-        session.frame_hold.return_value = None  # no frame is held
-        backend = OpenAIRealtimeBackend(api_key="k")
-        backend.keep_images = limit
-        backend._ws = AsyncMock()
-        agent = LiveAgent(session, backend, None, None)
-        agent.frame_gap = lambda: 0
-        with pytest.raises(StopAsyncIteration):
-            await agent._frames()
-        return [json.loads(call.args[0]) for call in backend._ws.send.await_args_list]
-
-    # Replay the wire messages. Even between deletes a crop needs its full screen.
-    retained = {}
-    sent = ""
-    for message in asyncio.run(run()):
-        if message["type"] == "conversation.item.delete":
-            del retained[message["item_id"]]
-        else:
-            assert len(retained) <= limit
-            item = message["item"]
-            content = item["content"]
-            kind = "C" if content[0]["type"] == "input_text" else "F"
-            if kind == "F":
-                assert content[-1]["image_url"] == frames[len(sent)].data_url()
-            retained[item["id"]] = kind
-            sent += kind
-        assert next(iter(retained.values())) == "F"
-    assert sent == expected
-    assert len(retained) <= limit
-
-
-def test_openai_crops_cannot_outlive_their_screen(monkeypatch):
-    cm = AsyncMock()
-    first, second = AsyncMock(), AsyncMock()
-    cm.__aenter__.side_effect = [first, second]
-    monkeypatch.setattr("rafi.live.openai.connect", Mock(return_value=cm))
-
-    async def run():
-        backend = OpenAIRealtimeBackend(api_key="k")
-        full = Frame(jpeg(320, 160), 320, 160, 0)
-        crop = Frame(jpeg(16, 16), 16, 16, 1, meta={"crop": [8, 8, 16, 16]})
-        await backend.connect("sys", [])
-        assert await backend.send_frame(full)
-        assert await backend.send_frame(crop, "update")
-        assert not await backend.send_frame(crop, "update")
-        await backend.close()
-        await backend.connect("sys", [])
-        assert not await backend.send_frame(crop, "update")
-        assert await backend.send_frame(full)
-        await backend.close()
-
-    asyncio.run(run())
-    # No deletes referencing image IDs from the old connection.
-    assert [json.loads(c.args[0])["type"] for c in second.send.await_args_list] == [
-        "session.update",
-        "conversation.item.create",
-    ]
 
 
 def local_session():
@@ -693,7 +601,7 @@ def test_live_interruption_discards_the_unfinished_reply(complete_after_interrup
         try:
             await agent._on_event(LiveEvent("transcript_out", text="I was going to "))
             await agent._on_event(LiveEvent("interrupted"))
-            # OpenAI follows cancellation with turn_complete. Gemini can send the next reply first.
+            # Qwen follows cancellation with turn_complete. Gemini can send the next reply first.
             if complete_after_interrupt:
                 await agent._on_event(LiveEvent("turn_complete"))
             await agent._on_event(LiveEvent("transcript_out", text="Okay, "))

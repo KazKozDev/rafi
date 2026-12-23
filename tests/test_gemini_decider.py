@@ -178,7 +178,7 @@ def test_registry_and_models():
     assert get_decider("gemini-decision:gemini-decision-1", cfg).model == "gemini-decision-1"
     with pytest.raises(ValueError):
         get_decider("gemini-decision:gemini-4-neon", cfg)
-    # Spelled like openai:gpt-6-luna.
+    # Spelled like dashscope:qwen3.8-omni-flash.
     assert get_decider("gemini:gemini-decision-2", cfg).model == "gemini-decision-2"
     with pytest.raises(ValueError):
         get_decider("gemini:gemini-3.1-flash-lite", cfg)

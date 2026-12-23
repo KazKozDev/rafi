@@ -48,7 +48,7 @@ def run_task(monkeypatch, turns, step_done, script):
 
     async def run():
         async with client("background", platform="macos") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             await send(ws, "input.text.append", text="delete the selected file")
             return await script(ws)
 

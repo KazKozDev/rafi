@@ -104,7 +104,7 @@ def test_reload_with_xcode_mail_or_an_editor_in_front_presses_nothing(monkeypatc
     monkeypatch.setattr("rafi.server.session.get_provider", to_the_model)
     # The session's planner spec (openai:) must pass the missing-key check to
     # reach the stand-in above; nothing is sent.
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")
 
     async def run():
         async with client("background") as (ws, s):
@@ -151,7 +151,7 @@ def test_the_target_app_decides_over_the_frontmost_report(monkeypatch, target, f
     monkeypatch.setattr("rafi.server.session.get_provider", to_the_model)
     # The session's planner spec (openai:) must pass the missing-key check to
     # reach the stand-in above; nothing is sent.
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-key")
     monkeypatch.setattr(instant, "match", lambda *a, **k: seen.append(k.get("app")) or real(*a, **k))
 
     async def run():

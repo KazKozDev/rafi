@@ -59,6 +59,29 @@ import Testing
         #expect(path(resolve(id)) == real(first))
     }
 
+    /// Photoshop sits in a folder of its own, under a name with a year.
+    @Test func anAppInAFolderOfItsOwnOpensByItsExactNameAndEveryListedNameOpens() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photoshop = try writeApp(in: dir.appendingPathComponent("Adobe Photoshop 2025"), file: "Adobe Photoshop 2025")
+        try writeApp(in: dir, file: "Telegram")
+        func resolve(_ query: String) -> OpenTarget? { ApplicationNames.installed(query, directories: [dir.path]) }
+        #expect(path(resolve("Adobe Photoshop 2025")) == real(photoshop))
+        #expect(resolve("Photoshop") == nil)
+        #expect(ApplicationNames.all(directories: [dir.path]) == ["Adobe Photoshop 2025", "Telegram"])
+        #expect(ApplicationNames.all(directories: [dir.path]).allSatisfy { resolve($0) != nil })
+    }
+
+    @Test func aMissingAppNamesTheInstalledOnesUnlessTheSessionHasOneApp() {
+        for (target, apps) in [(nil, "Notes, Safari"), ("Notes", nil)] as [(String?, String?)] {
+            let ex = Executor(mode: .background, targetApp: target, poster: RecordingPoster())
+            ex.resolveOpen = { _ in nil }
+            ex.installedApps = { ["Notes", "Safari"] }
+            let out = ex.open("Photoshop")
+            #expect(out.error == "open_not_found" && out.observed["apps"] == apps)
+        }
+    }
+
     /// An app's translated name never takes another app's filename, bundle
     /// identifier or Info.plist name: the bundle that really has it wins.
     @Test func localizedNameNeverMatchesAnotherAppsBundle() throws {

@@ -43,12 +43,12 @@ private func firstRunState() -> (AppState, () -> [String]) {
     s.runFirstLook()
     #expect(disclosures == 0, "the first look does not ask for consent: it sends nothing")
     #expect(!s.needsDisclosure)
-    #expect(specs() == ["fake:demo"], "the brain runs the scripted Demo model, not OpenAI")
+    #expect(specs() == ["fake:demo"], "the brain runs the scripted Demo model, not Gemini")
     #expect(s.brainAccounts.isEmpty, "no Keychain key is read for it")
     #expect(s.sessionRehearses, "the first look never sends real input")
     #expect(s.pendingText.map(\.text) == ["scroll down"])
     #expect(s.firstLookState == .running)
-    #expect(s.provider == "OpenAI", "the user's choice is untouched")
+    #expect(s.provider == "Gemini", "the user's choice is untouched")
 }
 
 @MainActor @Test func everyOtherConnectBeforeTheDisclosureStillWaitsForIt() {
@@ -67,14 +67,11 @@ private func firstRunState() -> (AppState, () -> [String]) {
     base.inputTap = true
     base.flyToTargets = true
     base.speakLive = true
-    base.speechKey = { "not-a-key" }
     let look = AppState.withoutCapture(base, drawOnScreen: true)
     #expect(!look.captureEnabled)
     #expect(look.blankFrames, "plain gray frames: no screen and no Screen Recording permission")
     #expect(!look.inputTap, "no Input Monitoring")
     #expect(!look.speakLive)
-    #expect(look.speech == nil)
-    #expect(look.speechKey() == nil)
     #expect(look.flyToTargets, "the companion may show where it would scroll")
     #expect(!AppState.withoutCapture(base, drawOnScreen: false).flyToTargets, "the self-test draws nothing")
 }
@@ -95,7 +92,7 @@ private func firstRunState() -> (AppState, () -> [String]) {
     #expect(s.session == nil)
     #expect(!s.rehearsing)
     #expect(s.demo == .idle, "the practice page's own dry run is untouched")
-    #expect(s.brainProviderSpec == "openai:gpt-6-luna", "the next connect restarts the brain with the chosen model")
+    #expect(s.brainProviderSpec == "gemini:gemini-3.5-flash-lite", "the next connect restarts the brain with the chosen model")
     #expect(!s.brainAccounts.isEmpty)
 }
 
@@ -140,8 +137,8 @@ private func firstRunState() -> (AppState, () -> [String]) {
     s.demoProgress(TaskUpdated(taskID: "1", state: "done", title: "scroll down"))
     #expect(stops == 1, "the Demo brain stops when the first look ends before the consent")
     running = true  // even if it were still running
-    s.chooseModel("Anthropic")
-    #expect(s.provider == "Anthropic")
+    s.chooseModel("Alibaba DashScope")
+    #expect(s.provider == "Alibaba DashScope")
     #expect(!s.needsDisclosure)
     #expect(disclosures == 0)
     #expect(specs() == ["fake:demo"], "no brain start for the new model before the consent")

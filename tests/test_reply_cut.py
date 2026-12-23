@@ -65,17 +65,8 @@ def test_a_finished_reply_still_runs_its_unterminated_last_line():
     "spec, env, events",
     [
         (
-            "anthropic:claude-haiku-5-5",
-            {"ANTHROPIC_API_KEY": "k"},
-            [
-                {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "click 1 2\nclick 6"}},
-                {"type": "message_delta", "delta": {"stop_reason": "{stop}"}, "usage": {"output_tokens": 9}},
-                {"type": "message_stop"},
-            ],
-        ),
-        (
-            "openrouter:some/model",
-            {"OPENROUTER_API_KEY": "k"},
+            "dashscope:qwen3.8-omni-flash",
+            {"DASHSCOPE_API_KEY": "k"},
             [
                 {"choices": [{"delta": {"content": "click 1 2\nclick 6"}}]},
                 {"choices": [{"delta": {}, "finish_reason": "{stop}"}]},
@@ -93,8 +84,8 @@ def test_a_finished_reply_still_runs_its_unterminated_last_line():
 )
 @pytest.mark.parametrize("at_limit", [True, False])
 def test_adapters_say_when_the_reply_stopped_at_the_limit(mock, monkeypatch, spec, env, events, at_limit):
-    limit = {"anthropic": "max_tokens", "openrouter": "length", "gemini": "MAX_TOKENS"}[spec.split(":")[0]]
-    normal = {"anthropic": "end_turn", "openrouter": "stop", "gemini": "STOP"}[spec.split(":")[0]]
+    limit = {"dashscope": "length", "gemini": "MAX_TOKENS"}[spec.split(":")[0]]
+    normal = {"dashscope": "stop", "gemini": "STOP"}[spec.split(":")[0]]
     stop = limit if at_limit else normal
     filled = [_fill(e, stop) for e in events]
     mock(lambda r: sse(filled))

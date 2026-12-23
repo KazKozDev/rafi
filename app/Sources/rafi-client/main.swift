@@ -6,7 +6,7 @@ import RafiCore
 //
 //   rafi-client connect [--brain URL] [--mode background] [--target-app NAME] [--capture screen|app]
 //               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--once SECONDS]
-//               [--tts system|openai|off] [--mouse]    --mouse: the real pointer and keyboard
+//               [--mouse]    --mouse: the real pointer and keyboard
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
 //   rafi-client act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
 //   rafi-client ax --app NAME [--depth N]                         print the AX tree

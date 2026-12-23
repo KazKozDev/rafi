@@ -40,8 +40,7 @@ extension ConnectionStatus {
 
 extension AppState {
     func settingsStatus(_ permissions: InputReadiness.Permissions) -> SettingsStatus {
-        let accounts = [BrainLaunch.provider(named: provider).keyAccount, usesQwenLive ? "DASHSCOPE_API_KEY" : nil].compactMap { $0 }
-        return .of(status, keyMissing: accounts.contains { !keyIsSaved($0) }, permissions: permissions,
-                   needsMicrophone: listensForName, model: modelProfile.liveTitle)
+        return .of(status, keyMissing: engine.keyAccount.map { !keyIsSaved($0) } ?? false, permissions: permissions,
+                   needsMicrophone: listensForName, model: engine.title)
     }
 }

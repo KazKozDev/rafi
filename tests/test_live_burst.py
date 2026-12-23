@@ -17,7 +17,6 @@ from rafi.live import Resolver
 from rafi.live.agent import LiveAgent
 from rafi.live.fake import FakeLiveBackend
 from rafi.live.gemini import GeminiLiveBackend
-from rafi.live.openai import OpenAIRealtimeBackend
 from rafi.types import Frame
 
 real_sleep = asyncio.sleep
@@ -125,7 +124,6 @@ def test_feed_audio_drops_the_oldest_chunk_when_the_queue_is_full():
 
 def test_burst_rates_stay_within_each_api():
     assert GeminiLiveBackend.burst_fps <= GeminiLiveBackend.max_fps == 1.0  # Gemini's 1 fps cap
-    assert 2.0 <= OpenAIRealtimeBackend.burst_fps <= 3.0
     assert 2.0 <= FakeLiveBackend.burst_fps <= 3.0
     agent = LiveAgent(Mock(), FakeLiveBackend(), None, None)
     agent.s.clock.now = lambda: 10.0

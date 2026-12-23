@@ -3,18 +3,6 @@ import Testing
 @testable import RafiCore
 
 @Suite struct LiveProtocolTests {
-    @Test func livePreferencesRoundTrip() throws {
-        let start = LiveStart(speak: true, earlyNavigation: true)
-        let data = try JSONEncoder().encode(start)
-        #expect(try JSONDecoder().decode(LiveStart.self, from: data) == start)
-    }
-
-    @Test func localSpeechStillDisclosesLiveScreenRecipient() {
-        let companies = Disclosure.recipients(provider: "Local", liveProvider: "dashscope-live:test",
-                                              openAIKey: false, voiceLocal: true)
-        #expect(companies.contains("Alibaba Cloud"))
-    }
-
     func envelope(_ json: String) throws -> Envelope { try Envelope.decode(json) }
 
     @Test func liveEventsDecodeFromTheBrain() throws {
@@ -43,33 +31,6 @@ import Testing
         #expect(try env.encoded().contains("\"placeholder\":\"Search\""))
         #expect(back.windows == [[900, 500, 420, 340]])
         #expect(try !env.encoded().contains("\"title\""))  // nil fields are omitted
-    }
-
-    @Test func appOffersQwenOmniWithDashScopeKeyAndCloudDisclosure() {
-        let omni = LiveProviders.qwenOmni
-        #expect(LiveProviders.forApp(omni) == "qwen:qwen3.8-omni-flash-realtime")
-        // One model, two names: the chat id and every vendor spelling
-        // normalize to the canonical realtime spec, never to the default.
-        #expect(LiveProviders.forApp("qwen:qwen3.8-omni-flash") == omni)
-        #expect(LiveProviders.forApp("qwen-omni:qwen3.8-omni-flash-realtime") == omni)
-        #expect(LiveProviders.forApp("dashscope:qwen3.8-omni-flash") == omni)
-        #expect(BrainLaunch.brainKeyAccounts(provider: "Local", liveProvider: omni).contains("DASHSCOPE_API_KEY"))
-        #expect(Disclosure.recipients(provider: "Local", liveProvider: omni, openAIKey: false).contains("Alibaba Cloud"))
-        #expect(LiveProviders.forApp("dashscope:x") == LiveProviders.appDefault)
-        #expect(LiveProviders.forApp("fake:fixture") == LiveProviders.appDefault)
-        #expect(LiveProviders.forApp(nil) == LiveProviders.appDefault)
-        #expect(LiveProviders.forApp("openai-realtime:gpt-realtime-2.1") == "openai-realtime:gpt-realtime-2.1")
-        #expect(LiveProviders.forApp("gemini-live:gemini-4-live") == "gemini-live:gemini-4-live")
-    }
-
-    @Test func defaultIsQwenOmniAndTheDuplexStillWorks() {
-        #expect(LiveProviders.appDefault == LiveProviders.qwenOmni)
-        #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
-        // The full-duplex model goes to Google like the other Gemini Live models.
-        #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-duplex:gemini-live-duplex-1", openAIKey: false)
-            == ["Anthropic", "Google"])
-        #expect(BrainLaunch.brainKeyAccounts(provider: "Demo", liveProvider: "gemini-duplex:gemini-live-duplex-1")
-            == ["GEMINI_API_KEY", "OPENAI_API_KEY"])
     }
 
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {

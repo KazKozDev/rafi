@@ -2,9 +2,8 @@
 
 Order, cheapest first:
 1. the accessibility tree from the client (zero model cost, a few ms);
-2. a grounding model on the newest frame (configurable: Gemini computer use,
-   any vision model through a provider spec, or a local MLX/LM Studio server
-   through `openai-compatible:` / `lmstudio:`).
+2. the Live engine's own model looking at the newest frame (GROUNDERS), or
+   the one named in `grounder`.
 
 The live model never sends raw coordinates it is unsure of: it names the
 target and this module finds it.
@@ -257,9 +256,8 @@ class ProviderGrounder:
     """Ask a vision model for one `click X Y` line on the newest frame.
 
     Works with `gemini-computer-use:<model>` (native computer-use actions on
-    a 0-999 grid, mapped back to frame pixels by the adapter), any provider
-    that takes images, and local servers (MLX via `mlx_vlm.server` or LM
-    Studio) through `openai-compatible:` / `lmstudio:` specs.
+    a 0-999 grid, mapped back to frame pixels by the adapter), a provider with
+    its own `locate`, and any other that takes images.
     """
 
     def __init__(self, spec: str, config):
@@ -273,6 +271,10 @@ class ProviderGrounder:
         self.output_tokens = 0
 
     async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
+        own = getattr(self.provider, "locate", None)
+        if own is not None:
+            self.calls += 1
+            return await own(target, frame)
         from ..commands import GRID, NORM1000, coordinate_space, grid_to_frame
 
         grid = coordinate_space(self.provider) == NORM1000  # e.g. Gemini models point on a 0-1000 grid

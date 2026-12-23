@@ -19,8 +19,7 @@ def doctor(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_local_servers", AsyncMock(return_value=[]))
     monkeypatch.setattr(cli, "_port_open", lambda *args: True)
     monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
-    for check in ("pointer_check", "chatgpt_plan_check"):
-        monkeypatch.setattr(cli, check, lambda cfg: ("ok", None))
+    monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("ok", None))
 
     from rafi.capture import displays
 
@@ -78,9 +77,9 @@ def test_shared_key_does_not_turn_a_text_ping_into_a_live_session(monkeypatch):
 
 
 def test_only_selected_adapter_replaces_its_default(monkeypatch):
-    cfg = Config(provider="claude:chosen", key_envs={"anthropic": ["TEST_A"], "gemini": ["TEST_G"]})
+    cfg = Config(provider="dashscope:chosen", key_envs={"dashscope": ["TEST_A"], "gemini": ["TEST_G"]})
     monkeypatch.setenv("TEST_A", "fixture")
     monkeypatch.setenv("TEST_G", "fixture")
-    assert cli._ping_specs(cfg) == ["claude:chosen", cli.DEFAULT_PING_MODELS["gemini"]]
+    assert cli._ping_specs(cfg) == ["dashscope:chosen", cli.DEFAULT_PING_MODELS["gemini"]]
     monkeypatch.delenv("TEST_A")
     assert cli._ping_specs(cfg) == [cli.DEFAULT_PING_MODELS["gemini"]]

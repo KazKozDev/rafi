@@ -189,14 +189,17 @@ private struct StatusFooter: View {
 
     var body: some View {
         Button { open(status) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(colour).frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(status.title).font(T.body).foregroundStyle(P.ink)
-                    Text(status.detail).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle().fill(colour).frame(width: 6, height: 6)
+                    Text(status.title)
                 }
-                Spacer(minLength: 0)
+                Text(status.detail).fixedSize(horizontal: false, vertical: true)
             }
+            .font(T.quiet)
+            .foregroundStyle(P.ink2)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .contentShape(Rectangle())
         }

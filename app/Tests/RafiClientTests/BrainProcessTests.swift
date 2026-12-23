@@ -111,12 +111,12 @@ import Testing
         let fd = foreignListener(port: port)
         defer { close(fd) }
         var asked = false
-        #expect(ensure(b, port: port, spec: "openrouter:x/y", keys: { asked = true; return ["OPENROUTER_API_KEY": Self.syntheticKey] })
+        #expect(ensure(b, port: port, spec: "dashscope:x", keys: { asked = true; return ["DASHSCOPE_API_KEY": Self.syntheticKey] })
             == .alreadyRunning)
         #expect(!asked, "the Keychain must not even be read for a brain we did not start")
         #expect(!b.running && b.process == nil)
         // A remote brain: same.
-        #expect(ensure(b, url: "wss://brain.example.com/v1/session", spec: "openrouter:x/y",
+        #expect(ensure(b, url: "wss://brain.example.com/v1/session", spec: "dashscope:x",
                        keys: { asked = true; return [:] }) == .alreadyRunning)
         #expect(!asked && b.process == nil)
     }
@@ -249,15 +249,15 @@ import Testing
         let b = repoBrain("key")
         let port = freePort()
         // The injected reader stands in for the Keychain.
-        let reader: (String) -> String? = { $0 == "OPENROUTER_API_KEY" ? Self.syntheticKey : nil }
-        let accounts = BrainLaunch.brainKeyAccounts(provider: "OpenRouter", liveProvider: LiveProviders.appDefault)
-        let out = ensure(b, port: port, spec: "openrouter:google/gemini-3.1-flash-lite",
+        let reader: (String) -> String? = { $0 == "DASHSCOPE_API_KEY" ? Self.syntheticKey : nil }
+        let accounts = BrainLaunch.brainKeyAccounts(provider: "Alibaba DashScope")
+        let out = ensure(b, port: port, spec: "dashscope:qwen3.8-omni-flash",
                          keys: { KeychainStore.keys(for: accounts, read: reader) })
         #expect(out == .started, "log: \(b.logTail())")
         let pid = try #require(b.process?.processIdentifier)
         // The brain found the key in its environment and says so by name.
         let log = b.logTail()
-        #expect(log.contains("uses OPENROUTER_API_KEY, from Rafi.app (Keychain)"), "log: \(log)")
+        #expect(log.contains("uses DASHSCOPE_API_KEY, from Rafi.app (Keychain)"), "log: \(log)")
         // Never in the log, never in ps-visible arguments.
         #expect(!log.contains(Self.syntheticKey))
         let argv = arguments(of: pid)
@@ -297,12 +297,12 @@ import Testing
         let b = repoBrain("restart")
         let port = freePort()
         var key = "sk-or-v1-first-\(UUID().uuidString)"
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["DASHSCOPE_API_KEY": key] }) == .started)
         let first = try #require(b.process?.processIdentifier)
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["DASHSCOPE_API_KEY": key] }) == .started)
         #expect(b.process?.processIdentifier == first, "same key, same brain")
         key = "sk-or-v1-second-\(UUID().uuidString)"
-        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["OPENROUTER_API_KEY": key] }) == .started)
+        #expect(ensure(b, port: port, spec: "fake:demo", keys: { ["DASHSCOPE_API_KEY": key] }) == .started)
         #expect(b.process?.processIdentifier != first, "a new key restarts the brain")
         b.stop()
     }
@@ -359,7 +359,7 @@ import Testing
         let saved = KeychainStore.service
         KeychainStore.service = "ai.rafi.test.\(UUID().uuidString)"
         defer { KeychainStore.service = saved }
-        let account = "OPENROUTER_API_KEY"
+        let account = "DASHSCOPE_API_KEY"
         #expect(!KeychainStore.has(account: account))
         #expect(KeychainStore.save("sk-or-v1-synthetic-roundtrip", account: account))
         #expect(KeychainStore.has(account: account))

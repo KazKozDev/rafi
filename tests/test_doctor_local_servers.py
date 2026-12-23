@@ -10,21 +10,17 @@ def test_local_servers_requires_200_openai_json_and_skips_loopback_proxy(monkeyp
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        port = request.url.port
-        if port == 11434:
-            return httpx.Response(200, json={"object": "list", "data": [{"id": "llama3"}]})
-        if port == 1234:
-            return httpx.Response(403, text="proxy denied")
-        if port == 8000:
-            return httpx.Response(200, text="<html>not an openai server</html>")
-        raise AssertionError(f"unexpected port {port}")
-
-    cfg = Config()
-    status = dict(asyncio.run(_local_servers(cfg, transport=httpx.MockTransport(handler))))
-    assert status["ollama"] == f"reachable at {cfg.base_url('ollama')} (1 models)"
-    assert status["lmstudio"] == f"HTTP 403 ({cfg.base_url('lmstudio')})"
-    assert status["vllm"] == f"unexpected response ({cfg.base_url('vllm')})"
+    cfg, url = Config(), Config().base_url("ollama")
+    for reply, status in (
+        (
+            httpx.Response(200, json={"object": "list", "data": [{"id": "gemma4:e4b"}]}),
+            f"reachable at {url} (1 models)",
+        ),
+        (httpx.Response(403, text="proxy denied"), f"HTTP 403 ({url})"),
+        (httpx.Response(200, text="<html>not a model server</html>"), f"unexpected response ({url})"),
+    ):
+        servers = asyncio.run(_local_servers(cfg, transport=httpx.MockTransport(lambda request, r=reply: r)))
+        assert servers == [("ollama", status)]
 
 
 def test_local_servers_loopback_does_not_hit_proxy(monkeypatch):
@@ -72,5 +68,5 @@ def test_local_servers_sends_bearer_auth_when_ollama_api_key_is_set(monkeypatch)
     seen_headers.clear()
     status_with_key = dict(asyncio.run(_local_servers(cfg, transport=httpx.MockTransport(handler))))
     assert seen_headers[11434] == f"Bearer {token}"
-    assert seen_headers[1234] is None and seen_headers[8000] is None
+    assert set(seen_headers) == {11434}
     assert status_with_key["ollama"] == f"reachable at {cfg.base_url('ollama')} (1 models)"

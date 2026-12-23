@@ -431,12 +431,12 @@ def test_confirmation_approval_and_task_events(monkeypatch):
     # so stand one in under a real-looking spec.
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: FakeProvider())
     monkeypatch.setenv(
-        "OPENROUTER_API_KEY", "test-key"
+        "DASHSCOPE_API_KEY", "test-key"
     )  # stand-in planner: no real key, but a task's start checks that one is set (missing_key)
 
     async def run():
         async with client("background") as (ws, s):
-            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.provider = "dashscope:qwen3.8-omni-flash"
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
             q = await until(ws, "confirm.request")
             await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=True)

@@ -7,16 +7,16 @@ import Testing
 /// throwaway Keychain item, the app-owned brain is started with no key in its
 /// inherited environment, so the Keychain is the only way in. A dry-run task
 /// goes through the reference client with a synthetic frame (no screen
-/// capture, nothing posted). Opt in, with OPENROUTER_API_KEY in the environment
+/// capture, nothing posted). Opt in, with DASHSCOPE_API_KEY in the environment
 /// of the test run only (the test copies it into the throwaway Keychain item):
 ///
 ///   RAFI_E2E_KEYS=1 app/scripts/test.sh --filter KeysEndToEndTests
 ///
-/// One small request to openrouter:google/gemini-3.1-flash-lite (well under a cent).
+/// One small request to dashscope:qwen3.8-omni-flash (well under a cent).
 @Suite(.serialized) struct KeysEndToEndTests {
     static let env = ProcessInfo.processInfo.environment
     static var enabled: Bool {
-        env["RAFI_E2E_KEYS"] == "1" && !(env["OPENROUTER_API_KEY"] ?? "").isEmpty && BrainProcessTests.hasVenv
+        env["RAFI_E2E_KEYS"] == "1" && !(env["DASHSCOPE_API_KEY"] ?? "").isEmpty && BrainProcessTests.hasVenv
     }
     static let root = BrainProcessTests.root
     static let python = BrainProcessTests.venvPython
@@ -74,11 +74,11 @@ import Testing
     }
 
     @Test(.enabled(if: KeysEndToEndTests.enabled)) func demoThenRealProviderThroughTheKeychain() throws {
-        let key = try #require(Self.env["OPENROUTER_API_KEY"])
+        let key = try #require(Self.env["DASHSCOPE_API_KEY"])
         let saved = KeychainStore.service
         KeychainStore.service = "ai.rafi.test.\(UUID().uuidString)"
         defer {
-            KeychainStore.delete(account: "OPENROUTER_API_KEY")
+            KeychainStore.delete(account: "DASHSCOPE_API_KEY")
             KeychainStore.service = saved
         }
         let b = BrainProcess()
@@ -88,26 +88,25 @@ import Testing
         defer { b.stop() }
         let port = BrainProcessTests().freePort()
         let jpeg = try fixtureJPEG()
-        let live = LiveProviders.appDefault
 
         // 1. Keyless demo, as a new user's first dry run.
-        let demo = BrainProcessTests().ensure(b, port: port, spec: BrainLaunch.spec(provider: "Demo", model: ""),
-                                              keys: { KeychainStore.keys(for: BrainLaunch.brainKeyAccounts(provider: "Demo", liveProvider: live)) })
+        let demo = BrainProcessTests().ensure(b, port: port, spec: BrainLaunch.spec(provider: "Demo"),
+                                              keys: { KeychainStore.keys(for: BrainLaunch.brainKeyAccounts(provider: "Demo")) })
         #expect(demo == .started, "log: \(b.logTail())")
         let demoOut = try dryRun(port: port, text: "show me a dry run", jpeg: jpeg)
         #expect(demoOut.contains("'state': 'done'"), "demo client: \(demoOut.suffix(1500))")
 
         // 2. The user pastes a key (Onboarding/Settings: KeychainStore.save, then brainSettingsChanged).
-        #expect(KeychainStore.save(key, account: "OPENROUTER_API_KEY"))
-        let spec = BrainLaunch.spec(provider: "OpenRouter", model: "")
+        #expect(KeychainStore.save(key, account: "DASHSCOPE_API_KEY"))
+        let spec = BrainLaunch.spec(provider: "Alibaba DashScope")
         let real = BrainProcessTests().ensure(b, port: port, spec: spec,
-                                              keys: { KeychainStore.keys(for: BrainLaunch.brainKeyAccounts(provider: "OpenRouter", liveProvider: live)) })
+                                              keys: { KeychainStore.keys(for: BrainLaunch.brainKeyAccounts(provider: "Alibaba DashScope")) })
         #expect(real == .started && b.spec == spec, "log: \(b.logTail())")
-        #expect(b.logTail().contains("uses OPENROUTER_API_KEY, from Rafi.app (Keychain)"), "log: \(b.logTail())")
+        #expect(b.logTail().contains("uses DASHSCOPE_API_KEY, from Rafi.app (Keychain)"), "log: \(b.logTail())")
         let realOut = try dryRun(port: port, text: "Find the blue Search button and say what it does. Dry run: change nothing.", jpeg: jpeg)
         #expect(realOut.contains("'state': 'done'"), "real client: \(realOut.suffix(2000))")
         #expect(realOut.contains("say ") || realOut.contains("computer.commands"), "the model answered: \(realOut.suffix(2000))")
-        #expect(!realOut.contains("HTTP 401") && !realOut.contains("needs OPENROUTER_API_KEY"))
+        #expect(!realOut.contains("HTTP 401") && !realOut.contains("needs DASHSCOPE_API_KEY"))
 
         // 3. The key never shows up in what the brain or the client wrote.
         let log = b.logTail(bytes: 200_000)

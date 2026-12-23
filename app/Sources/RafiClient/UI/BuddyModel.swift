@@ -104,6 +104,9 @@ public final class BuddyModel: ObservableObject {
     }
 
     public var followPointer = true
+    /// The real mouse does the work: while it does, the companion stays beside
+    /// it instead of flying to the same place on a way of its own.
+    public var ridesPointer = false
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
     public var onStop: (() -> Void)?
@@ -356,6 +359,10 @@ public final class BuddyModel: ObservableObject {
                 p.scale = 1
                 if flightRipples { clickRipple(at: f.end) }
             }
+        } else if ridesPointer, state == .working, !(holdUntil.map { t < $0 } ?? false) {
+            velocity = .zero
+            p.tip = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
+            p.trail = []
         } else if followPointer && state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) {
             // Critically-damped-ish spring toward pointer + rest offset.
             let target = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)

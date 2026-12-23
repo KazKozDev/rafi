@@ -18,13 +18,13 @@ import Testing
             #expect(headers.values.contains { $0.hasSuffix("sk-test") }, "\(p.name): key not sent")
         }
         #expect(KeyCheck.request(provider: "Local", key: "x") == nil)
-        #expect(KeyCheck.request(provider: "OpenAI", key: "   ") == nil)
+        #expect(KeyCheck.request(provider: "Gemini", key: "   ") == nil)
     }
 
     @Test func verdicts() async {
         func check(_ status: Int?) async -> KeyCheck.Verdict {
-            await KeyCheck.check(provider: "Anthropic", key: "k") { r in
-                #expect(r.value(forHTTPHeaderField: "x-api-key") == "k")
+            await KeyCheck.check(provider: "Gemini", key: "k") { r in
+                #expect(r.value(forHTTPHeaderField: "x-goog-api-key") == "k")
                 return status
             }
         }
@@ -49,7 +49,7 @@ import Testing
 
     @Test func anAllowedCustomBaseURLIsCheckedThere() async {
         var sent: [URLRequest] = []
-        func check(_ base: String?, _ status: Int?, provider: String = "OpenAI") async -> KeyCheck.Verdict {
+        func check(_ base: String?, _ status: Int?, provider: String = "Alibaba DashScope") async -> KeyCheck.Verdict {
             await KeyCheck.check(provider: provider, key: "k", baseURL: base) { r in sent.append(r); return status }
         }
         #expect(await check("https://gateway.example/v1/", 200) == .valid)
@@ -62,24 +62,24 @@ import Testing
         #expect(await check("https://gateway.example/v1", nil) == .notVerified)
         #expect(await check("https://gateway.example/v1", 400) == .notVerified)
         // Loopback over http is what the brain allows too.
-        #expect(await check("http://127.0.0.1:4000", 200, provider: "Anthropic") == .valid)
+        #expect(await check("http://127.0.0.1:4000", 200, provider: "Gemini") == .valid)
         #expect(sent.last?.url?.absoluteString == "http://127.0.0.1:4000/models")
-        #expect(sent.last?.value(forHTTPHeaderField: "x-api-key") == "k")
+        #expect(sent.last?.value(forHTTPHeaderField: "x-goog-api-key") == "k")
         // The default URL written out is not "custom": a 404 stays unreachable.
-        #expect(await check("https://api.openai.com/v1", 404) == .unreachable)
+        #expect(await check("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", 404) == .unreachable)
         #expect(await check("", 404) == .unreachable)
     }
 
     @Test func aBaseURLTheBrainWouldRefuseNeverGetsTheKey() async {
         var sent = 0
         for base in ["http://gateway.example/v1", "https://user:pw" + at + "gateway.example/v1", "ftp://gateway.example", "not a url"] {
-            let v = await KeyCheck.check(provider: "OpenAI", key: "k", baseURL: base) { _ in sent += 1; return 200 }
+            let v = await KeyCheck.check(provider: "Alibaba DashScope", key: "k", baseURL: base) { _ in sent += 1; return 200 }
             #expect(v == .notVerified, "\(base)")
             #expect(v.saves)  // setup can finish
         }
         #expect(sent == 0)
         // Cleartext allowed on purpose (RAFI_ALLOW_CLEARTEXT_BASE_URL=1): checked there.
-        let v = await KeyCheck.check(provider: "OpenAI", key: "k", baseURL: "http://gateway.example/v1",
+        let v = await KeyCheck.check(provider: "Alibaba DashScope", key: "k", baseURL: "http://gateway.example/v1",
                                      allowCleartext: true) { _ in sent += 1; return 200 }
         #expect(v == .valid && sent == 1)
     }
@@ -91,23 +91,23 @@ import Testing
         #expect(!KeyCheck.brainAllows(baseURL: "http://10.0.0.2:4000"))
         #expect(!KeyCheck.brainAllows(baseURL: "https://a:b" + at + "gw.example"))
         #expect(!KeyCheck.brainAllows(baseURL: "https://"))
-        #expect(KeyCheck.vendor(provider: "OpenRouter") == "openrouter")
+        #expect(KeyCheck.vendor(provider: "Alibaba DashScope") == "dashscope")
     }
 
     @Test func theBaseURLIsReadLikeTheBrainReadsIt() {
         let config = """
         [base_urls]
-        openai = "https://gw.example/v1"  # a gateway
-        anthropic = ""
+        dashscope = "https://gw.example/v1"  # a gateway
+        nemotron = ""
         """
-        #expect(Disclosure.baseURL(vendor: "openai", env: [:], configText: config) == "https://gw.example/v1")
-        #expect(Disclosure.baseURL(vendor: "openai", env: ["RAFI_OPENAI_BASE_URL": "https://env.example/v1"],
+        #expect(Disclosure.baseURL(vendor: "dashscope", env: [:], configText: config) == "https://gw.example/v1")
+        #expect(Disclosure.baseURL(vendor: "dashscope", env: ["RAFI_DASHSCOPE_BASE_URL": "https://env.example/v1"],
                                    configText: config) == "https://env.example/v1")
-        #expect(Disclosure.baseURL(vendor: "anthropic", env: [:], configText: config) == nil)
+        #expect(Disclosure.baseURL(vendor: "nemotron", env: [:], configText: config) == nil)
         #expect(Disclosure.baseURL(vendor: "gemini", env: [:], configText: nil) == nil)
-        #expect(Disclosure.baseURL(vendor: "openai-compatible", env: ["RAFI_OPENAI_COMPATIBLE_BASE_URL": "x"],
+        #expect(Disclosure.baseURL(vendor: "some-gateway", env: ["RAFI_SOME_GATEWAY_BASE_URL": "x"],
                                    configText: nil) == "x")
-        #expect(Disclosure.baseURL(vendor: "openai", env: [:], configText: "base_urls.openai = \"https://dot.example\"")
+        #expect(Disclosure.baseURL(vendor: "dashscope", env: [:], configText: "base_urls.dashscope = \"https://dot.example\"")
             == "https://dot.example")
     }
 }

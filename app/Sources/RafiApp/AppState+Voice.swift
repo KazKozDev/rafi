@@ -28,7 +28,7 @@ extension AppState {
         }
         // The Live model's company must be in what the user accepted; if it
         // is new, ask first (accepting turns Live on). No audio or frame before.
-        guard consent.covers(recipients(includeLive: true)) else {
+        guard consent.covers(recipients()) else {
             wantsLive = true
             needsDisclosure = true
             showDisclosure()
@@ -47,12 +47,14 @@ extension AppState {
         overlay.model.set(state: .listening)
     }
 
+    /// Gemma has no voice, and the Mac does not lend it one.
+    var voiceNote: String? { engine.keyAccount == nil ? "\(engine.title) answers in writing only." : nil }
+
     /// Only Qwen Omni knows these names.
     private var chosenVoice: String? { liveVoice && usesQwenLive ? liveVoiceName : nil }
 
     func startLive(over session: ClientSession) {
-        session.startLive(provider: LiveProviders.forApp(liveProvider), earlyNavigation: earlyNavigation,
-                          qwenAudio: qwenAudio, autoClose: true, voice: chosenVoice)
+        session.startLive(provider: engine.live, autoClose: true, voice: chosenVoice)
     }
 
     func liveStateChanged(_ l: LiveState) {
@@ -100,13 +102,12 @@ extension AppState {
     /// after it is answered: the next text or the name starts again.
     func sendTyped(_ text: String, replay: Bool, over session: ClientSession) {
         if !live { followUp.close() }
-        guard !replay, !firstLook, !rehearsing, consent.covers(recipients(includeLive: true)) else {
+        guard !replay, !firstLook, !rehearsing, consent.covers(recipients()) else {
             session.sendText(text, replay: replay)
             return
         }
         typedLiveAsked = !live
-        session.sendText(text, live: LiveStart(provider: LiveProviders.forApp(liveProvider),
-                                               earlyNavigation: earlyNavigation, autoClose: true, voice: chosenVoice))
+        session.sendText(text, live: LiveStart(provider: engine.live, autoClose: true, voice: chosenVoice))
     }
 
     /// Esc twice or Stop: nothing starts again without the name.

@@ -224,23 +224,31 @@ mod tests {
         let path = d.join(".rafi").join(FILE);
         let mut out = Vec::new();
         let (mut g, asked) = gate(&path, false, &[Some("\n"), Some("")]);
-        g.check(&names(&["Anthropic"]), &mut |l| out.push(l)).unwrap();
+        g.check(&names(&["Google"]), &mut |l| out.push(l)).unwrap();
         assert_eq!(asked.borrow().len(), 1);
-        assert!(asked.borrow()[0].contains("to Anthropic"), "{:?}", asked.borrow());
+        assert!(asked.borrow()[0].contains("to Google"), "{:?}", asked.borrow());
         // The same set on a later run: no question.
-        g.check(&names(&["Anthropic"]), &mut |l| out.push(l)).unwrap();
+        g.check(&names(&["Google"]), &mut |l| out.push(l)).unwrap();
         assert_eq!(asked.borrow().len(), 1);
-        // A hosted safety check adds OpenAI: ask again, naming what is new.
-        g.check(&names(&["Anthropic", "OpenAI"]), &mut |l| out.push(l)).unwrap();
+        // A hosted safety check adds Alibaba Cloud: ask again, naming what is new.
+        g.check(&names(&["Google", "Alibaba Cloud"]), &mut |l| out.push(l))
+            .unwrap();
         assert_eq!(asked.borrow().len(), 2);
-        assert!(asked.borrow()[1].contains("OpenAI is new"), "{:?}", asked.borrow());
+        assert!(
+            asked.borrow()[1].contains("Alibaba Cloud is new"),
+            "{:?}",
+            asked.borrow()
+        );
         // A subset of what was accepted is covered.
-        g.check(&names(&["OpenAI"]), &mut |l| out.push(l)).unwrap();
+        g.check(&names(&["Alibaba Cloud"]), &mut |l| out.push(l)).unwrap();
         assert_eq!(asked.borrow().len(), 2);
-        assert!(out[0].starts_with("consent: accepted for Anthropic"), "{out:?}");
+        assert!(out[0].starts_with("consent: accepted for Google"), "{out:?}");
         assert!(out[1].contains("earlier run"), "{out:?}");
         let stored = std::fs::read_to_string(&path).unwrap();
-        assert!(stored.contains("Anthropic") && stored.contains("OpenAI"), "{stored}");
+        assert!(
+            stored.contains("Google") && stored.contains("Alibaba Cloud"),
+            "{stored}"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -255,9 +263,9 @@ mod tests {
         let d = dir("refuse");
         let path = d.join(FILE);
         let (mut g, _) = gate(&path, false, &[None, Some("n\n")]);
-        let err = g.check(&names(&["OpenAI"]), &mut |_| {}).unwrap_err();
+        let err = g.check(&names(&["Alibaba Cloud"]), &mut |_| {}).unwrap_err();
         assert!(err.starts_with("no screen sent") && err.contains("--yes"), "{err}");
-        let err = g.check(&names(&["OpenAI"]), &mut |_| {}).unwrap_err();
+        let err = g.check(&names(&["Alibaba Cloud"]), &mut |_| {}).unwrap_err();
         assert_eq!(err, "no screen sent: you did not accept");
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&d);
@@ -300,12 +308,12 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(&path, b"{not json").unwrap();
         let (mut g, asked) = gate(&path, false, &[None]);
-        assert!(g.check(&names(&["OpenAI"]), &mut |_| {}).is_err());
+        assert!(g.check(&names(&["Alibaba Cloud"]), &mut |_| {}).is_err());
         assert_eq!(asked.borrow().len(), 1, "an unreadable file is no yes");
         let (mut g, _) = gate(&path, false, &[Some("")]);
-        g.check(&names(&["OpenAI"]), &mut |_| {}).unwrap();
+        g.check(&names(&["Alibaba Cloud"]), &mut |_| {}).unwrap();
         let (mut g, asked) = gate(&path, false, &[]);
-        g.check(&names(&["OpenAI"]), &mut |_| {}).unwrap();
+        g.check(&names(&["Alibaba Cloud"]), &mut |_| {}).unwrap();
         assert!(asked.borrow().is_empty(), "the new yes replaced it");
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -317,13 +325,16 @@ mod tests {
         let mut out = Vec::new();
         let (g, asked) = gate(&path, false, &[None, Some("")]);
         let mut g = g.sharing("Rafi is sharing your full screen".into());
-        assert!(g.check(&names(&["OpenAI"]), &mut |l| out.push(l)).is_err());
+        assert!(g.check(&names(&["Alibaba Cloud"]), &mut |l| out.push(l)).is_err());
         assert!(out.is_empty(), "{out:?}");
         assert!(asked.borrow()[0].contains("No screen is sent before you accept"));
-        g.check(&names(&["OpenAI"]), &mut |l| out.push(l)).unwrap();
+        g.check(&names(&["Alibaba Cloud"]), &mut |l| out.push(l)).unwrap();
         assert_eq!(
             out,
-            ["consent: accepted for OpenAI", "Rafi is sharing your full screen"]
+            [
+                "consent: accepted for Alibaba Cloud",
+                "Rafi is sharing your full screen"
+            ]
         );
         let _ = std::fs::remove_dir_all(&d);
     }

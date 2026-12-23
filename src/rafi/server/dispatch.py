@@ -244,12 +244,8 @@ class DryRunOnly(ValueError):
 
 # How the apps name each keyed vendor (Settings > Intelligence).
 VENDOR_NAMES = {
-    "openrouter": "OpenRouter",
-    "openai": "OpenAI",
-    "anthropic": "Anthropic",
+    "dashscope": "Alibaba DashScope",
     "gemini": "Gemini",
-    "deepseek": "DeepSeek",
-    "vercel": "Vercel AI Gateway",
     "typesafe": "Typesafe",
 }
 
@@ -354,6 +350,7 @@ class WireSink(Executor):
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
+            s.installed_apps = _app_names((reply or {}).get("observed"))
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
             acked = s.clock.now()
@@ -429,6 +426,8 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and tell the user to bring that app to the front.",
 }
+NAME_NOT_FOUND = frozenset({"open_not_found", "quit_not_found"})
+MAX_APP_NAMES = 8_000  # characters
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -440,11 +439,21 @@ def _cmd_serial(cmd_id) -> int:
     return 0
 
 
-def recoverable(error, mode):
+def _app_names(observed) -> str:
+    """The installed apps a client names when `open` or `quit` found none, or ""."""
+    names = observed.get("apps") if isinstance(observed, dict) else None
+    return names if isinstance(names, str) and names.isprintable() and len(names) <= MAX_APP_NAMES else ""
+
+
+def recoverable(error, mode, apps=""):
     """The planner hint for a client refusal it may recover from, else None."""
     if not isinstance(error, str) or mode != "background":
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    code = error.split(":")[0].strip()
+    hint = RECOVERY_HINTS.get(code)
+    if hint and apps and code in NAME_NOT_FOUND:
+        return f"{hint} Installed apps: {apps}."
+    return hint
 
 
 def client_to_session(at, frame):
@@ -608,7 +617,7 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (hint := recoverable(error, s.mode, s.installed_apps)) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1

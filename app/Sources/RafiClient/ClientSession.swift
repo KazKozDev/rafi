@@ -59,10 +59,6 @@ public struct SessionConfig {
     /// streams none, so its overlay never shows Listening: Live sees the
     /// screen there but hears nothing.
     public var sendsMicrophone = true
-    /// Spoken `say` lines (Settings > Voice). nil = silent (rafi-client default).
-    public var speech: SpeechSettings?
-    /// The OpenAI key for the optional cloud voice, read only when it is picked.
-    public var speechKey: () -> String? = { nil }
     /// Install the listen-only takeover tap. Only
     /// the app's `--self-test` and first look (rehearsals) turn it off, so the test never
     /// asks for Input Monitoring.
@@ -127,7 +123,7 @@ public final class ClientSession {
     public var confirmCountdown: Double
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
-    public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush(); stopSpeaking() } } }
+    public var speakLive: Bool { didSet { if oldValue, !speakLive { stopAllSpeech() } } }
     public var events = SessionEvents()
     public let clock = SessionClock()
     public let executor: Executor
@@ -199,9 +195,6 @@ public final class ClientSession {
     /// session.created.
     var mayTalk: Bool { brainVerified || config.ownerToken == nil }
 
-    /// Speaks `say` lines; nil = silent. Replaceable (tests use a fake).
-    public var speaker: SpeechEngine?
-
     /// For a drawing at a point: the window under it (the drawing follows it)
     /// and the password fields of the app to check (frames only). Tests
     /// replace it so they never read the real screen.
@@ -245,31 +238,12 @@ public final class ClientSession {
             return self.capturer?.bound
         }
         simulation.targetBrowser = browser
-        if let s = config.speech { setSpeech(s, key: config.speechKey) }
-    }
-
-    /// Swap the voice (Settings > Voice changed): stops the old one first.
-    public func setSpeech(_ settings: SpeechSettings?, key: () -> String?) {
-        speaker?.stop()
-        speaker = settings.flatMap { Speech.make($0, openAIKey: key) }
-        if let cloud = speaker as? OpenAISpeech {
-            cloud.onError = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
-        }
-    }
-
-    /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
-    public func stopSpeaking() { speaker?.stop() }
-    /// Rafi's voice can be heard, from Live or from this Mac.
-    public var isSpeaking: Bool { voice.isPlaying || speaker?.isSpeaking == true }
-    public func stopAllSpeech() {
-        voice.flush()
-        stopSpeaking()
     }
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
     func escapePressed() {
-        stopSpeaking()
+        stopAllSpeech()
         overlay?.model.clearInk()
         overlay?.drawing.store.clear(byUser: true)
     }
@@ -285,6 +259,11 @@ public final class ClientSession {
     }
 
     // MARK: - Lifecycle
+
+    /// Rafi's voice can be heard.
+    public var isSpeaking: Bool { voice.isPlaying }
+    /// Silence now (talk shortcut, Esc). Queued audio is dropped too.
+    public func stopAllSpeech() { voice.flush() }
 
     public func start() {
         KeyboardLayout.shared.warmUp()
@@ -330,7 +309,7 @@ public final class ClientSession {
     }
 
     public func close() {
-        stopSpeaking()
+        stopAllSpeech()
         stopped = true
         connection.onEvent = nil
         connection.onOpen = nil
@@ -580,16 +559,15 @@ public final class ClientSession {
 
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
-    public func startLive(provider: String? = nil, earlyNavigation: Bool = false, qwenAudio: Bool = false, autoClose: Bool = false,
+    public func startLive(provider: String? = nil, autoClose: Bool = false,
                           voice: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
-        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio ? true : nil,
+        send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive,
                                             autoClose: autoClose ? true : nil, voice: voice))
     }
 
     public func stopLive() {
-        stopSpeaking()
         send(EventType.liveStop, [String: String]())
         voice.flush()
     }
@@ -886,7 +864,7 @@ public final class ClientSession {
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
-            if let s = try? env.payload(SayEvent.self) { say(s.text) }
+            if let s = try? env.payload(SayEvent.self) { events.say(s.text) }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
                 if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
@@ -928,6 +906,16 @@ public final class ClientSession {
         }
     }
 
+    /// The real mouse travels to the target; a rehearsal and a background session leave it alone.
+    private var mouseMoves: Bool { config.usesMouse && !config.rehearsal }
+
+    /// One movement on screen: beside the real mouse when it moves, else a flight.
+    private func goWithAction(to place: CGPoint) {
+        guard config.flyToTargets, let model = overlay?.model else { return }
+        model.ridesPointer = mouseMoves
+        if !mouseMoves { model.fly(to: place) }
+    }
+
     /// The gate is deciding a line that acts at a point: fly the Drop there
     /// now, so the user sees where it will act before the decision lands.
     /// Feedback only: nothing is posted until the line itself arrives, and
@@ -935,7 +923,7 @@ public final class ClientSession {
     /// out confirmation, a withdrawn line or Stop takes it back
     /// (`BuddyModel.cancelPreview`).
     func preview(_ s: SafetyEvent) {
-        guard !takeoverPending, !stopped, config.flyToTargets, let o = overlay,
+        guard !takeoverPending, !stopped, config.flyToTargets, !mouseMoves, let o = overlay,
               let p = Self.previewPoint(s, mapping: s.frame_seq.flatMap { frames[$0] } ?? latest) else { return }
         o.model.preview(to: p)
     }
@@ -976,14 +964,6 @@ public final class ClientSession {
         o.model.draw(.init(shape: i.shape, rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), color: color,
                            until: BuddyModel.now + Double(i.ttl_ms ?? 1200) / 1000, text: i.params["text"]?.string,
                            clip: inkClip(m)))
-    }
-
-    /// A `say` line: the app shows it, and the voice says it unless Live is talking itself.
-    func say(_ text: String) {
-        if !stopped, live == nil {
-            speaker?.speak(text)
-        }
-        events.say(text)
     }
 
     /// Where ink may land: the target app's windows (the process the capture
@@ -1208,11 +1188,10 @@ public final class ClientSession {
             finish(cmd, out)
             return
         }
-        // The action runs now; the Drop flies to the target alongside it.
-        if let pt = command.point, let m = mapping, let o = overlay, config.flyToTargets {
-            let g = m.toGlobal(Double(pt.x), Double(pt.y))
-            o.model.fly(to: CGPoint(x: g.x, y: g.y))
-        }
+        // The action runs now; the Drop goes to the target with it.
+        let place = command.point.flatMap { pt in mapping.map { $0.toGlobal(Double(pt.x), Double(pt.y)) } }
+            .map { CGPoint(x: $0.x, y: $0.y) }
+        if let place { goWithAction(to: place) }
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
@@ -1222,6 +1201,7 @@ public final class ClientSession {
             }
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
+                if out.ok, let place, self.mouseMoves, self.config.flyToTargets { self.overlay?.model.clickRipple(at: place) }
                 self.finish(cmd, out)
             }
         }
@@ -1238,9 +1218,7 @@ public final class ClientSession {
             return
         }
         let mapping = latest
-        if let o = overlay, let c = entry.snapshot.center, config.flyToTargets, !command.isShow {
-            o.model.fly(to: CGPoint(x: c.x, y: c.y))
-        }
+        if let c = entry.snapshot.center, !command.isShow { goWithAction(to: CGPoint(x: c.x, y: c.y)) }
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }

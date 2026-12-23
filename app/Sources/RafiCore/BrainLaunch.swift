@@ -5,13 +5,18 @@ import Foundation
 /// which keys, which command, and what to tell the user when it fails.
 /// The process itself lives in RafiClient/BrainProcess.swift.
 public enum BrainLaunch {
-    /// A provider the app offers, with the brain's vendor prefix and key name.
+    /// An engine the app offers: one model that hears, sees and acts, with
+    /// the brain's vendor prefix and key name.
     public struct Provider: Equatable, Sendable {
-        public let name: String  // shown in the UI and stored in UserDefaults
+        public let name: String  // who runs it; stored in UserDefaults
+        public let title: String  // the model, as people know it
+        public let fullName: String  // with its version, where a model is picked
         public let vendor: String  // brain spec prefix
+        public let live: String  // brain spec of the same engine in Live
+        public let about: String  // what to expect, one line
         public let keyAccount: String?  // Keychain account = env var name
         public let defaultModel: String
-        public let keyHint: String  // where to get a key, plain words
+        public let keyHint: String  // where to get a key, or what to install
         /// Replays a fixed script without looking at the screen (`script`).
         public var scripted: Bool { vendor == "fake" }
     }
@@ -31,66 +36,33 @@ public enum BrainLaunch {
         return sessionOpen ? .reconnect : .nothing
     }
 
+    /// Qwen comes first: it is the default.
     public static let providers: [Provider] = [
-        Provider(name: "OpenRouter", vendor: "openrouter", keyAccount: "OPENROUTER_API_KEY",
-                 defaultModel: "anthropic/claude-haiku-5.5", keyHint: "One key for many models: openrouter.ai/keys"),
-        Provider(name: "OpenAI", vendor: "openai", keyAccount: "OPENAI_API_KEY",
-                 defaultModel: "gpt-6-luna", keyHint: "platform.openai.com/api-keys"),
-        Provider(name: "Anthropic", vendor: "anthropic", keyAccount: "ANTHROPIC_API_KEY",
-                 defaultModel: "claude-haiku-5-5", keyHint: "console.anthropic.com/settings/keys"),
-        Provider(name: "Gemini", vendor: "gemini", keyAccount: "GEMINI_API_KEY",
-                 defaultModel: "gemini-3.1-flash-lite", keyHint: "aistudio.google.com/apikey"),
-        Provider(name: "DeepSeek", vendor: "deepseek", keyAccount: "DEEPSEEK_API_KEY",
-                 defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
-        Provider(name: "Alibaba DashScope", vendor: "dashscope", keyAccount: "DASHSCOPE_API_KEY",
-                 defaultModel: "deepseek-v4.1-flash-1017", keyHint: "modelstudio.console.alibabacloud.com"),
-        Provider(name: "DeepInfra", vendor: "deepinfra", keyAccount: "DEEPINFRA_API_KEY",
-                 defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash", keyHint: "deepinfra.com/dash/api_keys"),
-        Provider(name: "Fireworks", vendor: "fireworks", keyAccount: "FIREWORKS_API_KEY",
-                 defaultModel: "accounts/fireworks/models/deepseek-v4.1-flash", keyHint: "fireworks.ai/account/api-keys"),
-        Provider(name: "Baseten", vendor: "baseten", keyAccount: "BASETEN_API_KEY",
-                 defaultModel: "deepseek-v4.1-flash", keyHint: "app.baseten.co/settings/api_keys"),
-        Provider(name: "Local", vendor: "ollama", keyAccount: nil,
-                 defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
-        Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
-                 defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+        Provider(name: "Alibaba DashScope", title: "Qwen Omni", fullName: "Qwen 3.8 Omni Flash", vendor: "dashscope",
+                 live: "qwen:qwen3.8-omni-flash-realtime", about: "Recommended.",
+                 keyAccount: "DASHSCOPE_API_KEY", defaultModel: "qwen3.8-omni-flash",
+                 keyHint: "modelstudio.console.alibabacloud.com"),
+        Provider(name: "Gemini", title: "Gemini Live", fullName: "Gemini Live 1", vendor: "gemini",
+                 live: "gemini-live:gemini-live-1", about: "Google's model.",
+                 keyAccount: "GEMINI_API_KEY", defaultModel: "gemini-3.5-flash-lite", keyHint: "aistudio.google.com/apikey"),
+        Provider(name: "Local", title: "Gemma 4", fullName: "Gemma 4 E4B", vendor: "ollama",
+                 live: "ollama:gemma4", about: "Free and private: runs on this Mac. Slower, and makes more mistakes.",
+                 keyAccount: nil, defaultModel: "gemma4",
+                 keyHint: "Install Ollama, then run ollama pull gemma4:e4b once in Terminal (a 10 GB download)."),
     ]
-
-    /// The providers the app shows: Qwen's key, and Ollama for commands on
-    /// this Mac. The rest of `providers` only keeps older installs and the
-    /// command line working.
-    public static let offered: [Provider] = providers.filter { ["Alibaba DashScope", "Local"].contains($0.name) }
 
     /// The fixed script behind onboarding's first look and `--self-test`: no
     /// key, no network, never offered as a model and only ever rehearsed.
-    public static let script = Provider(name: "Demo", vendor: "fake", keyAccount: nil,
-                                        defaultModel: "demo", keyHint: "")
+    public static let script = Provider(name: "Demo", title: "Demo", fullName: "Demo", vendor: "fake", live: "fake:fixture", about: "",
+                                        keyAccount: nil, defaultModel: "demo", keyHint: "")
 
     /// Every Keychain account the app can store (Settings > Intelligence).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
 
-    /// The accounts handed to the brain the app starts: the selected
-    /// provider's key, the Live model's key, and the OpenAI key, which the
-    /// brain uses for the safety checker (it
-    /// falls back to an offline checker without one). Other saved keys stay
-    /// in the Keychain.
-    public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
-        let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
-        let liveKey = [
-            "gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY",
-            "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY", "openai": "OPENAI_API_KEY",
-            "qwen": "DASHSCOPE_API_KEY", "dashscope-live": "DASHSCOPE_API_KEY", "alibaba-live": "DASHSCOPE_API_KEY",
-            "deepseek-live": "DEEPSEEK_API_KEY",
-            "deepinfra-live": "DEEPINFRA_API_KEY",
-            "fireworks-live": "FIREWORKS_API_KEY",
-            "baseten-live": "BASETEN_API_KEY",
-            "openrouter-live": "OPENROUTER_API_KEY",
-        ][liveVendor]
-        var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY"].compactMap({ $0 }) where !out.contains(a) {
-            out.append(a)
-        }
-        return out
+    /// The account handed to the brain the app starts: the selected engine's.
+    /// Other saved keys stay in the Keychain.
+    public static func brainKeyAccounts(provider name: String) -> [String] {
+        [provider(named: name).keyAccount].compactMap { $0 }
     }
 
     /// A model API key the app's own environment may carry (exported in a
@@ -274,38 +246,22 @@ public enum BrainLaunch {
         return t
     }
 
-    /// Every Keychain account a key may be saved under: each provider's, the
-    /// Live models' and any other the app stored (`stored`, read from the
-    /// Keychain). A report scrubs them all: an older brain log may come from
-    /// another provider than the one selected now.
+    /// Every Keychain account a key may be saved under: each engine's and any
+    /// other the app stored (`stored`, read from the Keychain). A report
+    /// scrubs them all: an older brain log may come from another provider
+    /// than the one selected now.
     public static func everyKeyAccount(stored: [String]) -> [String] {
-        var out: [String] = []
-        let known = providers.compactMap(\.keyAccount) + ["GEMINI_API_KEY", "OPENAI_API_KEY"]
-        for a in known + stored where !a.isEmpty && !out.contains(a) { out.append(a) }
-        return out
+        keyAccounts + stored.filter { !$0.isEmpty && !keyAccounts.contains($0) }
     }
 
     public static func provider(named name: String) -> Provider {
         (providers + [script]).first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
     }
 
-    /// What to run once before the Local model works: the exact `ollama pull`
-    /// for the model that will be used (the default when the field is empty).
-    /// Rafi never downloads it, so the onboarding names the command.
-    public static func localPullHint(model: String) -> String {
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let local = provider(named: "Local")
-        let name = m.isEmpty ? local.defaultModel : m
-        let size = name == local.defaultModel ? " (a 3.3 GB download)" : ""
-        return "Ollama on this Mac. No key, no cloud. Install Ollama, then run ollama pull \(name) once in "
-            + "Terminal\(size). Rafi never downloads it for you."
-    }
-
-    /// "OpenRouter" + "google/gemini-3.1-flash-lite" -> "openrouter:google/gemini-3.1-flash-lite".
-    public static func spec(provider name: String, model: String) -> String {
+    /// "Gemini" -> "gemini:gemini-3.5-flash-lite".
+    public static func spec(provider name: String) -> String {
         let p = provider(named: name)
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(p.vendor):\(m.isEmpty ? p.defaultModel : m)"
+        return "\(p.vendor):\(p.defaultModel)"
     }
 
     /// An absolute WebSocket endpoint from the app's Brain settings.

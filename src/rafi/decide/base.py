@@ -1,6 +1,6 @@
 """Decider contract: bounded, typed judgments answered by a fast backend.
 
-Backends: OpenAI Decisions API (`openai:<model>`), Google's Gemini Decisions
+Backends: Google's Gemini Decisions
 API (`gemini-decision[:<model>]`), structured output on any
 provider (`structured:<provider spec>`), TypeSafe Jev (`jev:...`), Nemotron
 Decision on your own server (`nemotron[:<model>]`), and the
@@ -8,8 +8,8 @@ offline `local` heuristic decider in `decide/local.py`.
 
 Adapter convention: each backend module exposes
 `create(spec_rest: str, config) -> Decider`, where `spec_rest` is the decider
-string after the first colon (for "structured:openrouter:x/y" it is
-"openrouter:x/y").
+string after the first colon (for "structured:dashscope:x" it is
+"dashscope:x").
 """
 
 from __future__ import annotations

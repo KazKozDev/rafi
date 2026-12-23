@@ -19,11 +19,8 @@ from . import __version__, app_status
 from .config import Config, ConfigError, load_config, split_spec
 
 DEFAULT_PING_MODELS = {
-    "openai": "openai:gpt-6-luna",
-    "anthropic": "anthropic:claude-haiku-5-5",
-    "gemini": "gemini:gemini-3.1-flash-lite",
-    "openrouter": "openrouter:google/gemini-3.1-flash-lite",
-    "deepseek": "deepseek:deepseek-flash",
+    "dashscope": "dashscope:qwen3.8-omni-flash",
+    "gemini": "gemini:gemini-3.5-flash-lite",
 }
 
 
@@ -121,30 +118,16 @@ def _key_vendor(spec: str) -> str | None:
         "off",  # no key needed
         "nemotron",
         "ollama",
-        "lmstudio",
-        "vllm",
-        "openai-compatible",
-        "chatgpt",
-        "codex",
     }:
         return None
     if vendor == "structured":
         return _key_vendor(rest)
-    if vendor in {"jev", "typesafe"} and rest.startswith("openrouter:"):
-        return "openrouter"
     return {
-        "openai-decisions": "openai",
-        "decisions": "openai",
         "jev": "typesafe",
         "gemini-decision": "gemini",
-        "claude": "anthropic",
         "google": "gemini",
         "gemini-live": "gemini",
-        "gemini-duplex": "gemini",
         "gemini-computer-use": "gemini",
-        "openai-responses": "openai",
-        "openai-realtime": "openai",
-        "realtime": "openai",
         "qwen": "dashscope",
         "qwen-omni": "dashscope",
     }.get(vendor, vendor)
@@ -340,7 +323,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
         httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
     ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
+        for vendor in ("ollama",):
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
@@ -359,25 +342,14 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     return out
 
 
-LOCAL_SERVERS = {
-    "ollama": ("Ollama", "ollama serve"),
-    "lmstudio": ("LM Studio", "start the server in LM Studio"),
-    "vllm": ("vLLM", "vllm serve <model>"),
-}
-
-
 def _local_up(local: list[tuple[str, str]]) -> set[str]:
     """Local servers that answered with at least one model: a server with none cannot run a turn."""
     return {v for v, s in local if s.startswith("reachable") and not s.endswith("(0 models)")}
 
 
 KEY_ENV_FOR = {
-    "openai": "OPENAI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
+    "dashscope": "DASHSCOPE_API_KEY",
     "gemini": "GEMINI_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "vercel": "AI_GATEWAY_API_KEY",
 }
 
 # Rafi.app: provider names in Settings -> brain vendor. Keys live in the
@@ -385,13 +357,8 @@ KEY_ENV_FOR = {
 # only the brain the app starts, as that process's environment.
 APP_ID = "ai.rafi.app"
 APP_PROVIDERS = {
-    "openrouter": "openrouter",
-    "openai": "openai",
-    "anthropic": "anthropic",
+    "alibaba dashscope": "dashscope",
     "gemini": "gemini",
-    "deepseek": "deepseek",
-    "vercel": "vercel",
-    "vercel ai gateway": "vercel",
     "local": "ollama",
     "demo": "fake",
 }
@@ -565,21 +532,20 @@ def _model_fixes(
     usable = bool(key_vendors) or bool(local_up)
     if not usable and sys.platform == "win32":
         fixes.append(
-            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
+            "No model is reachable. Set $env:DASHSCOPE_API_KEY in PowerShell or start Ollama. "
             "For an offline demo run rafi run --provider fake:demo --text hi"
         )
     elif not usable:
         fixes.append(
             "No model is reachable: no API key in the environment and no local server running. Pick one: "
-            "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
-            "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
+            "export DASHSCOPE_API_KEY=... (Qwen), export GEMINI_API_KEY=... (Gemini), or start Ollama with "
+            "Gemma 4 (ollama pull gemma4:e4b). "
             "Using the app instead? Paste the key in Rafi.app > Settings > Intelligence; the app hands it "
             "only to the brain it starts, not to this terminal. To try it with no model at all: "
             "rafi run --provider fake:demo --text hi"
         )
     elif not _vendor_has_key(cfg, cfg.provider):
-        # The key's vendor, not the spec's: claude:... and openai-responses:...
-        # need the Anthropic and OpenAI keys the app's providers use.
+        # The key's vendor, not the spec's: gemini-live:... needs the Gemini key.
         key_vendor = _key_vendor(cfg.provider) or vendor
         env = KEY_ENV_FOR.get(key_vendor, f"the {key_vendor} key")
         alt = next((DEFAULT_PING_MODELS[v] for v in DEFAULT_PING_MODELS if v in key_vendors), None)
@@ -589,20 +555,16 @@ def _model_fixes(
         if app_name and APP_PROVIDERS.get(app_name.lower()) != key_vendor:
             fix += f" This is only for a brain you start in this terminal: Rafi.app uses {app_name}."
         fixes.append(fix)
-    elif vendor in LOCAL_SERVERS and vendor not in local_up:
-        name, start = LOCAL_SERVERS[vendor]
+    elif vendor == "ollama" and vendor not in local_up:
         try:
             where = f" at {cfg.base_url(vendor)}"
         except ValueError:
             where = ""
-        alt = next((f"--provider {v}:<model>" for v in LOCAL_SERVERS if v in local_up), None)
-        alt = alt or next(
-            (f"--provider {DEFAULT_PING_MODELS[v]}" for v in DEFAULT_PING_MODELS if v in key_vendors), None
-        )
+        alt = next((f"--provider {DEFAULT_PING_MODELS[v]}" for v in DEFAULT_PING_MODELS if v in key_vendors), None)
         hint = f", or use a model that is ready: {alt}" if alt else ""
         fixes.append(
-            f"The configured model {cfg.provider} runs on {name}, which is not serving any model{where}. "
-            f"Start it ({start}) and load a model{hint}."
+            f"The configured model {cfg.provider} runs on Ollama, which is not serving any model{where}. "
+            f"Start it (ollama serve) and get Gemma 4 (ollama pull gemma4:e4b){hint}."
         )
     app_name, app_key_saved = app
     app_account = KEY_ENV_FOR.get(APP_PROVIDERS.get((app_name or "").lower(), ""))
@@ -619,8 +581,8 @@ def doctor_notes(cfg: Config) -> list[str]:
     notes = []
     if not _vendor_has_key(cfg, cfg.decider):
         # The variable this checker reads (GEMINI_API_KEY for gemini-decision).
-        vendor = _key_vendor(cfg.decider) or "openai"
-        env = (cfg.key_envs.get(vendor) or [KEY_ENV_FOR.get(vendor, "OPENAI_API_KEY")])[0]
+        vendor = _key_vendor(cfg.decider) or ""
+        env = (cfg.key_envs.get(vendor) or [f"the {vendor} key"])[0]
         notes.append(
             f"The safety checker {cfg.decider} has no key, so Rafi uses the offline 'local' checker. "
             f"That works; set {env} for a smarter one."
@@ -652,45 +614,6 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     if cleartext_remote(url):
         line += " (WARNING: ws:// to another host sends app frames unencrypted; use wss:// or an SSH tunnel)"
     return line + ". Frames flow only from a client with a target app.", None
-
-
-def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | None]:
-    """(status line, fix or None) for "Use my ChatGPT plan". Runs only
-    `codex login status` and reports its category: never a token, never the
-    CLI's own output, and Codex's credential files are never opened."""
-    from .providers import chatgpt
-
-    codex = (find or chatgpt.find_codex)(cfg)
-    selected = split_spec(cfg.provider)[0] in ("chatgpt", "codex")
-    if not codex:
-        if chatgpt.ownership_issue():
-            line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "Rafi cannot verify Codex CLI file ownership. Choose another provider."
-            return line, fix if selected else None
-        return (
-            "Codex CLI not found (optional: lets Rafi use your ChatGPT plan, provider chatgpt:)",
-            chatgpt.INSTALL_HINT if selected else None,
-        )
-    state = (status or chatgpt.login_status)(codex)
-    words = {
-        "chatgpt": "signed in with ChatGPT",
-        "api-key": "signed in with an API key (not a ChatGPT plan)",
-        "signed-out": "not signed in",
-        "unknown": "sign-in state unknown",
-    }[state]
-    line = f"Codex CLI at {codex}, {words}" + ("; selected" if selected else "; use it with --provider chatgpt:")
-    fix = None
-    if selected and state in ("signed-out", "unknown"):
-        fix = f"The ChatGPT plan is selected but the Codex CLI is {words}. {chatgpt.SIGN_IN_HINT}"
-    return line, fix
-
-
-def agent_accounts_check(detect=None) -> list[str]:
-    """`codex login status`, `claude auth status` and `agy login --status`, at
-    once, each with a deadline; categories only, no credential file opened."""
-    from . import accounts
-
-    return accounts.summary((detect or accounts.detect)())
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -731,20 +654,15 @@ def cmd_doctor(args) -> int:
     print()
     print_report("Provider keys (env var names only, values never printed):")
     for vendor in (
-        "openai",
-        "anthropic",
+        "dashscope",
         "gemini",
-        "openrouter",
-        "deepseek",
-        "vercel",
-        "openai-compatible",
         "typesafe",
         "deepgram",
     ):
         src = cfg.api_key_source(vendor)
         status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
         print_report(status, first=f"  {vendor:<18} ", rest=" " * 20)
-    print("\nLocal OpenAI-compatible servers:")
+    print("\nLocal model server:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
         print_report(status, first=f"  {vendor:<18} ", rest=" " * 20)
@@ -780,15 +698,8 @@ def cmd_doctor(args) -> int:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
     print_report(f"Pointer lane: {point_line}", rest="  ")
-    plan_line, plan_fix = chatgpt_plan_check(cfg)
-    print_report(f"ChatGPT plan: {plan_line}", rest="  ")
-    print_report("Agent CLIs signed in on this Mac (their own status command only):")
-    for line in agent_accounts_check():
-        print_report(line, first="  ", rest="    ")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
     up = _local_up(local)
-    if "signed in with ChatGPT" in plan_line:
-        up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
     fixes = app_fixes + doctor_fixes(perms, keys, up, cfg, _host_app(), selection, app_installed=has_app)
     if has_app:
         # Not fixes: turning these on helps only `rafi run` in this terminal, never Rafi.app.
@@ -798,8 +709,6 @@ def cmd_doctor(args) -> int:
         fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
     if point_fix:
         fixes.append(point_fix)
-    if plan_fix:
-        fixes.append(plan_fix)
     for note in doctor_notes(cfg):
         print()
         print_report(f"Note: {note}", rest="  ")
@@ -1194,35 +1103,6 @@ def cmd_bench(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------- models
-def cmd_models(args) -> int:
-    """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
-    from . import catalog
-
-    cfg = _config_from_args(args)
-    try:
-        cat = catalog.load(args.catalog_vendor, cfg, refresh=args.refresh)
-    except (catalog.CatalogError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    models = cat.filtered(vision=args.vision, tools=args.tools)
-    if args.json:
-        print(json.dumps(catalog.to_json(cat, models), indent=1))
-        return 0
-    wants = " and ".join(w for w, on in (("take images", args.vision), ("call tools", args.tools)) if on)
-    print(
-        f"{cat.vendor} models{' that ' + wants if wants else ''}: {len(models)} of {len(cat.models)} "
-        f"(catalog from {cat.date}, {cat.source})"
-    )
-    for m in models:
-        mark = "  tested with Rafi" if m.tested else ""
-        caps = ",".join(c for c, on in (("images", m.vision), ("tools", m.tools)) if on) or "-"
-        print(f"  {cat.vendor}:{m.id:<48} {caps:<13}{mark}")
-    if not args.vision or not args.tools:
-        print(f"Rafi needs both: rafi models --provider {cat.vendor} --vision --tools")
-    return 0
-
-
 # ------------------------------------------------------------------------ main
 STT_LANGUAGE_HELP = (
     "spoken language as an ISO 639-1 code (es, fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) "
@@ -1255,7 +1135,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--key-env",
             action="append",
             metavar="VENDOR=ENV",
-            help="read VENDOR's key from env var ENV (e.g. anthropic=MY_CLAUDE_KEY)",
+            help="read VENDOR's key from env var ENV (e.g. dashscope=MY_QWEN_KEY)",
         )
         sp.add_argument("--display", type=int, help="0 = display under cursor (default), N = Nth display")
         sp.add_argument(
@@ -1265,10 +1145,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
+    r.add_argument("--provider", help="vendor:model, e.g. dashscope:qwen3.8-omni-flash")
     r.add_argument(
         "--decider",
-        help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
+        help="local | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
     )
     r.add_argument("--text", help="task text")
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
@@ -1293,15 +1173,6 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
-    m.add_argument("--config", help="TOML config path")
-    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel"])
-    m.add_argument("--vision", action="store_true", help="only models that take images")
-    m.add_argument("--tools", action="store_true", help="only models that call tools")
-    m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")
-    m.add_argument("--refresh", action="store_true", help="fetch now instead of using the cache (24 h)")
-    m.set_defaults(func=cmd_models)
-
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
     rp.set_defaults(func=cmd_replay)
@@ -1320,7 +1191,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="headless",
         help="comma list: headless, overlay (the client with the companion overlay the app shows)",
     )
-    lb.add_argument("--live-provider", default="gemini-duplex:gemini-live-duplex-1")
+    lb.add_argument("--live-provider", default="qwen:qwen3.8-omni-flash-realtime")
     lb.add_argument(
         "--planner", default="gemini-computer-use:gemini-3.5-flash-lite", help="provider for the planner loop"
     )

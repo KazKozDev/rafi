@@ -8,52 +8,11 @@ public enum Disclosure {
     /// nothing leaves the Mac (a local model).
     public static func company(vendor: String) -> String? {
         switch vendor.lowercased() {
-        case "openrouter", "openrouter-live": return "OpenRouter"
-        case "openai", "openai-responses", "openai-realtime", "realtime": return "OpenAI"
-        case "openai-decisions", "decisions": return "OpenAI"  // the safety check's Decisions API
-        case "chatgpt", "codex": return "OpenAI"  // ChatGPT plan: screenshots go to OpenAI through the Codex CLI
-        case "anthropic", "claude": return "Anthropic"
-        case "gemini", "google", "gemini-live", "gemini-duplex", "gemini-computer-use": return "Google"
-        case "deepseek", "deepseek-live": return "DeepSeek"
-        case "dashscope", "alibaba", "dashscope-live", "alibaba-live", "qwen", "qwen-omni": return "Alibaba Cloud"
-        case "deepinfra", "deepinfra-live": return "DeepInfra"
-        case "fireworks", "fireworks-live": return "Fireworks AI"
-        case "baseten", "baseten-live": return "Baseten"
-        case "vercel": return "Vercel"
-        case "groq": return "Groq"  // speech-to-text
+        case "gemini", "google", "gemini-live", "gemini-computer-use", "gemini-decision": return "Google"
+        case "dashscope", "qwen", "qwen-omni": return "Alibaba Cloud"
         case "jev", "typesafe": return "TypeSafe"  // the Jev safety check
         default: return nil
         }
-    }
-
-    /// The company behind a routed model id (`google/gemini-3.1-flash-lite`
-    /// on OpenRouter -> Google); nil when the prefix is unknown.
-    public static func modelCompany(_ model: String) -> String? {
-        guard let prefix = model.split(separator: "/").first, model.contains("/") else { return nil }
-        switch prefix.lowercased() {
-        case "google": return "Google"
-        case "openai": return "OpenAI"
-        case "anthropic": return "Anthropic"
-        case "meta-llama", "meta": return "Meta"
-        case "mistralai", "mistral": return "Mistral"
-        case "qwen": return "Alibaba Cloud"
-        case "x-ai", "xai": return "xAI"
-        case "deepseek": return "DeepSeek"
-        case "moonshotai": return "Moonshot AI"
-        case "z-ai": return "Zhipu AI"
-        case "amazon": return "Amazon"
-        case "microsoft": return "Microsoft"
-        case "cohere": return "Cohere"
-        default: return nil
-        }
-    }
-
-    /// The planner's recipient as people read it: "OpenAI", or for a router
-    /// that passes the request on, "OpenRouter (Google model)".
-    public static func plannerName(provider: String, model: String?) -> String? {
-        guard let company = company(vendor: BrainLaunch.provider(named: provider).vendor) else { return nil }
-        guard let model, let routed = modelCompany(model), routed != company else { return company }
-        return "\(company) (\(routed) model)"
     }
 
     /// Brain specs that send nothing anywhere: the offline safety checks, the
@@ -63,12 +22,11 @@ public enum Disclosure {
     ]
     /// Servers the user runs: named only when their address is not loopback.
     private static let selfHosted: [String: String] = [
-        "ollama": "Ollama", "lmstudio": "LM Studio", "vllm": "vLLM", "nemotron": "Nemotron", "openai-compatible": "model",
+        "ollama": "Ollama", "nemotron": "Nemotron",
     ]
 
     /// Who a brain spec sends data to (`session.created.provider` or
-    /// `decider`): "OpenAI", "OpenRouter (Google model)", "the vLLM server at
-    /// gpu-box.lan". nil when it runs on this Mac (an offline check, a
+    /// `decider`): "Google", "the Ollama server at gpu-box.lan". nil when it runs on this Mac (an offline check, a
     /// server at a loopback address). A vendor this
     /// list does not know is named by its own id, never left out.
     /// `baseURL`: a self-hosted vendor's address as the brain reads it.
@@ -79,47 +37,27 @@ public enum Disclosure {
         let rest = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
         if offlineSpecs.contains(vendor) { return nil }
         if vendor == "structured" { return recipient(spec: rest, baseURL: baseURL) }  // structured:<provider spec>
-        if vendor == "jev" || vendor == "typesafe", rest.lowercased().hasPrefix("openrouter:") { return "OpenRouter" }
         if let label = selfHosted[vendor] { return remoteServer(baseURL: baseURL(vendor), label: label) }
-        guard let company = company(vendor: vendor) else { return vendor }
-        if let routed = modelCompany(rest), routed != company { return "\(company) (\(routed) model)" }
-        return company
+        return company(vendor: vendor) ?? vendor
     }
 
-    /// Who receives data while Rafi runs: the planner's company (with the
-    /// model's company when a router forwards it), the Live model's (pass it
-    /// only while Live is on), and OpenAI when its key is saved
-    /// (the safety check).
-    /// `localBaseURL`: where the Local (Ollama) model runs. Only a loopback
-    /// address keeps frames on this Mac; any other host is named.
-    /// `voiceLocal`: the connected brain reported that speech-to-text runs on
-    /// this Mac (`session.created.voice_local`). It refuses Live, so no voice
-    /// goes to the Live model's company and it is not named. OpenAI stays
-    /// named with its key saved: the safety check still uses it.
+    /// Who receives data while Rafi runs: the engine's company.
+    /// `localBaseURL`: where Ollama runs. Only a loopback address keeps
+    /// frames on this Mac; any other host is named.
     /// `decider`: the brain's safety checker spec (`gemini-decision:...`),
     /// named by its company (`deciderCompany`).
     /// `brainSpecs`: the planner and safety check the
     /// connected brain reported (`session.created`), named with `recipient`.
     /// A brain the app did not start can use other companies than the app's
     /// settings say (a key in the shell it was started from).
-    public static func recipients(provider: String, model: String? = nil, liveProvider: String?, openAIKey: Bool,
-                                  localBaseURL: String? = nil, voiceLocal: Bool = false,
-                                  decider: String? = nil,
+    public static func recipients(provider: String, localBaseURL: String? = nil, decider: String? = nil,
                                   brainSpecs: [String] = [], baseURL: (String) -> String? = { _ in nil }) -> [String] {
-        var out: [String] = []
-        func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
-        add(plannerName(provider: provider, model: model))
-        if BrainLaunch.provider(named: provider).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
-        if let live = liveProvider, let vendor = live.split(separator: ":").first {
-            add(company(vendor: String(vendor)))
-        }
-        add(deciderCompany(decider))
-        if openAIKey { add("OpenAI") }
-        brainSpecs.forEach { add(recipient(spec: $0, baseURL: baseURL)) }
-        return out
+        let engine = notesRecipient(provider: provider, localBaseURL: localBaseURL)
+        let named = [engine, deciderCompany(decider)] + brainSpecs.map { recipient(spec: $0, baseURL: baseURL) }
+        return named.compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
-    /// A self-hosted server off this Mac ("the vLLM server at gpu-box.lan");
+    /// A self-hosted server off this Mac ("the Ollama server at gpu-box.lan");
     /// nil for no address (the brain's default, on this Mac) or a loopback one.
     static func remoteServer(baseURL: String?, label: String) -> String? {
         guard let raw = baseURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
@@ -129,27 +67,17 @@ public enum Disclosure {
 
     /// The company a decider (the safety check, `decider` in the brain's
     /// config) sends the proposed action, the task and the newest frame to.
-    /// nil for the offline and self-hosted checkers, and for OpenAI Decisions
-    /// (the default): it runs only with the OpenAI key, which already names
-    /// OpenAI. `structured:<provider>` is named by that provider's company.
+    /// nil for the offline and self-hosted checkers.
+    /// `structured:<provider>` is named by that provider's company.
     public static func deciderCompany(_ spec: String?) -> String? {
         guard let spec = spec?.trimmingCharacters(in: .whitespacesAndNewlines), !spec.isEmpty else { return nil }
-        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
-        let vendor = parts[0].lowercased()
-        let rest = parts.count > 1 ? parts[1] : ""
-        switch vendor {
-        case "gemini-decision", "gemini": return "Google"  // gemini:gemini-decision-2 too
-        case "jev", "typesafe": return rest.hasPrefix("openrouter:") ? "OpenRouter" : "TypeSafe"
-        case "structured":
-            guard let inner = rest.split(separator: ":").first else { return nil }
-            return inner.lowercased() == "openai" ? nil : company(vendor: String(inner))
-        default: return nil  // local, heuristic, none, fake, nemotron, openai and its aliases
-        }
+        let parts = spec.split(separator: ":").map(String.init)
+        return company(vendor: parts[0].lowercased() == "structured" && parts.count > 1 ? parts[1] : parts[0])
     }
 
     /// The decider the brain the app starts will use: RAFI_DECIDER,
     /// else the top-level `decider` in the brain's config file. nil when
-    /// neither is set (the brain's default, OpenAI Decisions).
+    /// neither is set (the brain's default, the offline check).
     public static func deciderSpec(env: [String: String], configText: String?) -> String? {
         if let v = env["RAFI_DECIDER"], !v.isEmpty { return v }
         return configValue(section: "", key: "decider", configText: configText)
@@ -208,7 +136,7 @@ public enum Disclosure {
         return configValue(section: "base_urls", key: vendor, configText: configText)
     }
 
-    /// "OpenAI", "OpenAI and Google", "OpenRouter, Google and OpenAI".
+    /// "Google", "Google and TypeSafe", "Alibaba Cloud, Google and TypeSafe".
     public static func list(_ names: [String]) -> String {
         switch names.count {
         case 0: return ""
@@ -236,9 +164,9 @@ public enum Disclosure {
     /// Who receives per-app notes: the planner only (they go into its prompt),
     /// named as in `recipients`; for the Local model, its server when that is
     /// not on this Mac. nil: they stay on this Mac.
-    public static func notesRecipient(provider: String, model: String?, localBaseURL: String?) -> String? {
-        if BrainLaunch.provider(named: provider).vendor == "ollama" { return localServer(baseURL: localBaseURL) }
-        return plannerName(provider: provider, model: model)
+    public static func notesRecipient(provider: String, localBaseURL: String?) -> String? {
+        let vendor = BrainLaunch.provider(named: provider).vendor
+        return vendor == "ollama" ? localServer(baseURL: localBaseURL) : company(vendor: vendor)
     }
 
     /// Per-app notes (Settings > Privacy), in "What leaves your Mac" and the notes section.
@@ -253,19 +181,6 @@ public enum Disclosure {
     public static let memorySent = "Memory is on: your requests also carry a short list of your recent tasks and stated preferences, kept only on this Mac in ~/.rafi."
     /// Memory with a model on this Mac: nothing leaves it.
     public static let memoryLocal = "Memory is on: your recent tasks and stated preferences stay on this Mac in ~/.rafi."
-
-    /// The first-run screen for the current setup. The Live model's company
-    /// is named only while Live is on: with Live off nothing goes to it, so
-    /// a local model with Live off and no OpenAI key stays on this Mac.
-    /// Turning Live on later asks again with it named (`Consent`).
-    public static func firstRun(provider: String, model: String?, liveProvider: String, liveOn: Bool,
-                                openAIKey: Bool, localBaseURL: String? = nil, voiceLocal: Bool = false,
-                                memoryOn: Bool = false, decider: String? = nil) -> String {
-        firstRun(recipients: recipients(provider: provider, model: model, liveProvider: liveOn ? liveProvider : nil,
-                                        openAIKey: openAIKey, localBaseURL: localBaseURL, voiceLocal: voiceLocal,
-                                        decider: decider),
-                 voiceLocal: voiceLocal, memoryOn: memoryOn)
-    }
 
     /// What the user agreed to: the set of companies named in the disclosure
     /// they accepted (nil before the first acceptance). Turning Live on or
@@ -312,8 +227,8 @@ public enum Disclosure {
     }
 
     /// The menu-bar line. While Rafi works on something (a task, push to
-    /// talk, Live): "Screen → OpenAI, Google". While idle frames stay with
-    /// the brain on this Mac until you ask: "Shared with OpenAI when you ask".
+    /// talk, Live): "Screen → Google". While idle frames stay with
+    /// the brain on this Mac until you ask: "Shared with Google when you ask".
     public static func menuBarTitle(recipients: [String], active: Bool = true) -> String {
         if recipients.isEmpty { return "Stays on this Mac" }
         guard active else { return "Shared with \(list(recipients)) when you ask" }

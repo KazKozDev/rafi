@@ -45,12 +45,9 @@ func onboardingState() -> AppState {
     HistoryStore.enabled = false  // never the user's own history
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
-    s.chatgptSignIn = .chatgpt  // no `codex` process in tests
-    s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]  // no CLI runs in tests
-    s.provider = "OpenAI"
-    s.model = "gpt-6-luna"
+    s.provider = "Gemini"
     s.voiceOn = true
-    s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
+    s.consent = Disclosure.Consent(accepted: Set(s.recipients()))
     return s
 }
 
@@ -73,13 +70,12 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
-    .agent: ["Step 1 of 3: Agent", "Pick your agent", "See it work first: try scroll down", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Skip", "Continue"],
+    .agent: ["Step 1 of 3: Agent", "Pick your model", "See it work first: try scroll down", "Gemini Live: selected",
+             "Use Qwen Omni", "Use Gemma 4", "Gemini API key", "Check and save key", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "Data access", "Rafi sends your screen", "Back", "Allow sharing"],
     .permissions: ["Step 2 of 3: Permissions", "Let Rafi see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
-    .voice: ["Step 3 of 3: Voice", "Talk to it", "Also speak replies",
-             "Play a test reply", "Skip", "Continue"],
+    .voice: ["Step 3 of 3: Voice", "Talk to it", "Also speak replies", "Skip", "Continue"],
     .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen",
                 "Press Escape twice to stop everything", "asks first", "to open Rafi from any app",
                 "Open Rafi at login", "Remember my recent tasks", "Back", "Done"],
@@ -120,24 +116,12 @@ let expectedLabels: [OnboardingStep: [String]] = [
 }
 
 @MainActor
-@Test func theAgentPageOffersSignedInAccountsBeforeManualSetup() async {
+@Test func theAgentPageAsksForAKeyOrSaysWhatToInstall() async {
     let state = onboardingState()
-    state.provider = "Alibaba DashScope"
-    var labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Use ChatGPT") && labels.contains("Configure manually"))
-    // Folded while an account is signed in and no key is saved: no key field yet.
-    #expect(!labels.contains("Alibaba DashScope API key"))
-    // Nothing signed in: the manual setup is open, with the checked key field.
-    state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut]
-    labels = await spoken(.agent, state).map(\.label)
-    #expect(!labels.contains("Use ChatGPT"))
-    #expect(labels.contains("No connected accounts."))
-    #expect(labels.contains("Alibaba DashScope API key") && labels.contains("Check and save key"))
-    // A Claude sign-in would need an Anthropic key, which is not offered.
-    state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
-    labels = await spoken(.agent, state).map(\.label)
-    #expect(!labels.contains("Add Anthropic key") && labels.contains("No connected accounts."))
-    #expect(!labels.contains { $0.hasPrefix("Use Claude") })
+    state.provider = "Local"
+    let labels = await spoken(.agent, state).map(\.label)
+    #expect(labels.contains("Gemma 4: selected") && labels.contains("Use Qwen Omni"))
+    #expect(!labels.contains { $0.contains("API key") }, "Gemma needs none")
 }
 
 @MainActor

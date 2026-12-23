@@ -109,20 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `rafi-client doctor` reports for this app, not for a terminal
-        // Look for a signed-in Codex CLI up front, so a user with no key
-        // or without a key is offered the ChatGPT plan without opening Settings.
-        // A provider the user never chose is the first model that works here
-        // (ModelChoice.firstWorking); the slow checks finish before connecting.
         if !state.onboarded {
-            state.pickFirstModel {}
             show("onboarding")
         } else {
-            state.pickFirstModel { [weak self] in
-                guard let self else { return }
-                if self.state.modelOffer != nil, self.state.chatgptSignIn == .unchecked { self.state.checkChatGPTPlan() }
-                self.state.connect()
-                self.state.startStandby()
-            }
+            state.connect()
+            state.startStandby()
         }
     }
 
@@ -326,7 +317,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationWillTerminate(_ n: Notification) {
         state.session?.close()
-        state.cancelChatGPTSignIn?()  // a `codex login` still waiting stops with the app
         state.brain.stop()  // only stops a brain this app started
         SecureFieldMask.restoreManualAccessibility()  // Electron apps and browsers go back as they were
     }
@@ -381,19 +371,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         live.toolTip = state.liveActionTitle
         live.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
         m.addItem(live)
-        let profiles = NSMenu()
-        profiles.autoenablesItems = false
-        for (i, option) in ModelProfile.options.enumerated() {
-            let item = NSMenuItem(title: option.title, action: #selector(applyProfileFromMenu(_:)), keyEquivalent: "")
+        let models = NSMenu()
+        models.autoenablesItems = false
+        for engine in BrainLaunch.providers {
+            let item = NSMenuItem(title: engine.title, action: #selector(chooseModelFromMenu(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = NSNumber(value: i)
-            item.state = state.modelProfile == option.profile ? .on : .off
-            profiles.addItem(item)
+            item.representedObject = engine.name
+            item.state = state.provider == engine.name ? .on : .off
+            models.addItem(item)
         }
-        let profileItem = NSMenuItem(title: "Profile: \(state.modelProfile.liveTitle)", action: nil, keyEquivalent: "")
-        profileItem.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
-        profileItem.submenu = profiles
-        m.addItem(profileItem)
+        let modelItem = NSMenuItem(title: "Model: \(state.engine.title)", action: nil, keyEquivalent: "")
+        modelItem.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
+        modelItem.submenu = models
+        m.addItem(modelItem)
         m.addItem(.separator())
         let history = m.addItem(withTitle: "History", action: #selector(openHistoryWindow), keyEquivalent: "")
         history.target = self
@@ -414,11 +404,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc func toggleLiveFromMenu() { state.setLive(!state.live) }
 
-    @objc func applyProfileFromMenu(_ sender: NSMenuItem) {
-        guard let n = sender.representedObject as? NSNumber,
-              ModelProfile.options.indices.contains(n.intValue)
-        else { return }
-        state.applyProfile(ModelProfile.options[n.intValue].profile)
+    @objc func chooseModelFromMenu(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String { state.chooseModel(name) }
     }
 
     @objc func openHistoryWindow() { show("history") }

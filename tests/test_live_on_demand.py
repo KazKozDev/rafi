@@ -9,7 +9,7 @@ import pytest
 from test_live import jpeg, local_session
 
 from rafi.config import load_config
-from rafi.live import IdleRules, LiveLog, make_backend, make_grounder, takes_text
+from rafi.live import IdleRules, LiveLog, make_backend, make_grounder
 from rafi.live.agent import ALL_DONE
 from rafi.live.base import LiveEvent
 from rafi.live.conversation import is_idle, on_topic
@@ -137,7 +137,6 @@ def test_typed_text_opens_live_and_is_listed_as_a_finished_task(monkeypatch):
         typed("scroll down"),  # instant: free and faster than any model
         typed("find the invoice", live=None),  # Live is off and was not asked for
         typed("find the invoice", replay=True),  # History's replay may be model text
-        typed("find the invoice", live={"provider": "gemini-duplex:gemini-live-duplex-1"}),
     ],
 )
 def test_other_typed_requests_keep_going_to_start(monkeypatch, message):
@@ -238,13 +237,6 @@ def test_a_request_done_without_live_is_known_to_the_next_session(monkeypatch):
             await s.close()
 
     asyncio.run(run())
-
-
-def test_only_the_duplex_model_takes_no_text():
-    assert not takes_text("gemini-duplex:gemini-live-duplex-1")
-    assert takes_text("qwen:qwen3.8-omni-flash-realtime")
-    assert takes_text("gemini-live:gemini-live-1")
-    assert not takes_text("nobody:model")
 
 
 # ---------------------------------------------------------------- Qwen's screen
@@ -428,7 +420,7 @@ def test_a_model_that_stops_is_shown_the_request_and_what_really_ran(monkeypatch
             await reply(agent, ALL_DONE)
             await asyncio.sleep(0.05)
             assert sent.await_count == 3 and not agent.reply_due
-            assert said(s) == ["Now I will write to her.", "Written."]  # the mark is not for the user
+            assert said(s) == ["Written."]  # once, after the review; the mark is not for the user
         finally:
             await s.close()
 
@@ -860,6 +852,10 @@ def test_the_same_reply_is_not_spoken_twice(monkeypatch, again, acts, heard):
                 await act(agent, "1", "press enter")
             await agent._on_event(LiveEvent("audio_out", audio=b"cd"))
             await reply(agent, again)
+            if acts:  # what an action changed is told once it is reviewed
+                await until(lambda: sent.await_count == 3)
+                assert said(s) == [first]
+                await reply(agent, ALL_DONE)
             spoken = [c.args[1] for c in s.emit_media.await_args_list]
             assert spoken == ([b"ab", b"cd"] if heard else [b"ab"])
             assert said(s) == ([first, again] if heard else [first])
@@ -902,3 +898,158 @@ def test_a_strange_voice_name_is_refused(bad):
     with pytest.raises(ValueError):
         voice_name(bad)
     assert voice_name(None) is None and voice_name("Andre") == "Andre"
+
+
+@pytest.mark.parametrize(
+    ("review", "heard"),
+    [
+        (ALL_DONE, ["The news is open."]),
+        ("I am a bit nervous, but the news is open now.", ["I am a bit nervous, but the news is open now."]),
+    ],
+)
+def test_work_is_reported_once_even_when_the_review_says_it_in_other_words(monkeypatch, review, heard):
+    async def run():
+        s, agent, sent = await working_agent(monkeypatch)
+        agent.speak, s.emit_media = True, AsyncMock()
+        try:
+            await agent.typed("find the news")
+            await act(agent, "1", "press enter")
+            await agent._on_event(LiveEvent("audio_out", audio=b"first"))
+            await reply(agent, "The news is open.")
+            await until(lambda: sent.await_count == 2)  # the review
+            s.emit_media.assert_not_awaited()
+            await agent._on_event(LiveEvent("audio_out", audio=b"second"))
+            await reply(agent, review)
+            assert said(s) == heard
+            assert [c.args[1] for c in s.emit_media.await_args_list] == [b"first" if review == ALL_DONE else b"second"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_the_answer_is_told_when_the_review_cannot_be_sent(monkeypatch):
+    async def run():
+        s, agent, sent = await working_agent(monkeypatch)
+        try:
+            await agent.typed("find the news")
+            await act(agent, "1", "press enter")
+            sent.side_effect = OSError("gone")
+            await reply(agent, "The news is open.")
+            await until(lambda: said(s) == ["The news is open."])
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------- the helper that thinks longer
+HELPER = "dashscope:deepseek-v4.1-flash-1214"
+
+
+async def helped_agent(monkeypatch, *, line="open " + '"Photoshop"'):
+    """An agent with a helper; `act` fails like an app that is not there."""
+    s, agent, sent = await working_agent(monkeypatch)
+    monkeypatch.setattr(FakeLiveBackend, "planner", HELPER, raising=False)
+    s.live_act = AsyncMock(return_value=[f"{line} (error: open_not_found)"])
+    s.act_feedback = "no app has that name. Installed apps: Adobe Photoshop 2025, Safari."
+    task = s.tasks.add("open Photoshop")
+    s.tasks.note("The new file is open.", task.id)
+    ended = asyncio.Event()
+
+    async def start(text, **options):
+        s.job = asyncio.create_task(ended.wait())
+        return {"task_id": task.id, "state": "active"}
+
+    s.start = AsyncMock(side_effect=start)
+    return s, agent, sent, ended
+
+
+def test_a_failed_action_tells_the_model_why_and_what_is_there(monkeypatch):
+    async def run():
+        s, agent, _, _ = await helped_agent(monkeypatch)
+        try:
+            result = await agent.tool_act(['open "Photoshop"', "press enter"])
+            assert result["error"].endswith("(error: open_not_found)")
+            assert "Adobe Photoshop 2025" in result["hint"] and result["not_run"] == ["press enter"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_a_model_that_stops_on_a_failure_hands_over_once_and_reports_once(monkeypatch):
+    async def run():
+        s, agent, sent, ended = await helped_agent(monkeypatch)
+        agent.speak, s.emit_media = True, AsyncMock()
+        try:
+            await agent.typed("open photoshop and make a new file")
+            await act(agent, "1", 'open "Photoshop"')
+            await agent._on_event(LiveEvent("audio_out", audio=b"gave up"))
+            await reply(agent, "Photoshop is not installed.")
+            await until(lambda: s.start.await_count == 1)
+            options = s.start.await_args.kwargs
+            assert s.start.await_args.args == ("open photoshop and make a new file",)
+            assert options["key"] == s.typed_task is not None  # the same task goes on
+            assert options["provider"] == HELPER and "open_not_found" in options["hints"][0]
+            await reply(agent, "Still working on it.")
+            assert said(s) == [] and agent.reply_due is False and agent.tasks  # Live waits for the helper
+            ended.set()
+            await until(lambda: "The new file is open." in sent.await_args.args[0])
+            assert agent.reply_due and not agent.failures
+            await agent._on_event(LiveEvent("audio_out", audio=b"done"))
+            await reply(agent, "The new file is open.")
+            assert said(s) == ["The new file is open."]
+            assert [c.args[1] for c in s.emit_media.await_args_list] == [b"done"]
+            await act(agent, "2", 'open "Photoshop"')
+            await reply(agent, "It failed again.")
+            await until(lambda: "NOTHING_LEFT" in sent.await_args.args[0])
+            assert s.start.await_count == 1  # once per request
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("outcome", ["denied: risk 1.00 (not confirmed)", "error: click_unverified"])
+def test_what_was_refused_or_may_have_worked_is_not_handed_over(monkeypatch, outcome):
+    async def run():
+        s, agent, sent, _ = await helped_agent(monkeypatch)
+        s.live_act = AsyncMock(return_value=[f"click 1 2 ({outcome})"])
+        try:
+            await agent.typed("press Send")
+            await act(agent, "1", "press enter")
+            await reply(agent, "Pressed it.")
+            await until(lambda: "NOTHING_LEFT" in sent.await_args.args[0])
+            s.start.assert_not_awaited()
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_a_helper_that_cannot_start_leaves_the_answer_to_the_model(monkeypatch):
+    async def run():
+        s, agent, sent, _ = await helped_agent(monkeypatch)
+        s.start = AsyncMock(side_effect=ValueError("no key"))
+        try:
+            await agent.typed("open photoshop")
+            await act(agent, "1", 'open "Photoshop"')
+            await reply(agent, "It is not there.")
+            await until(lambda: "NOTHING_LEFT" in sent.await_args.args[0])
+            assert not agent.helping
+            await reply(agent, "Photoshop did not open.")
+            assert said(s) == ["Photoshop did not open."]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_only_qwen_has_a_helper_and_it_stays_with_the_same_company():
+    from rafi.live.gemini import GeminiLiveBackend
+    from rafi.live.ollama import OllamaLiveBackend
+    from rafi.live.qwen import QwenOmniBackend
+
+    assert QwenOmniBackend.planner == HELPER
+    assert not hasattr(OllamaLiveBackend, "planner") and not hasattr(GeminiLiveBackend, "planner")

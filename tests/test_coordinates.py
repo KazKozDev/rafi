@@ -173,14 +173,12 @@ def test_pixels_without_frame_size_still_parse():
 def test_provider_conventions():
     cfg = Config()
     assert coordinate_space(get_provider("gemini:gemini-3.1-flash-lite", cfg)) == NORM1000
-    assert coordinate_space(get_provider("openrouter:google/gemini-3.1-flash-lite", cfg)) == NORM1000
-    assert coordinate_space(get_provider("openrouter:anthropic/claude-haiku-5-5", cfg)) == PIXELS
+    assert coordinate_space(get_provider("dashscope:qwen3.8-omni-flash", cfg)) == NORM1000
     assert coordinate_space(get_provider("ollama:qwen2.5vl", cfg)) == PIXELS
-    assert coordinate_space(get_provider("deepseek:deepseek-flash", cfg)) == NORM1000
     assert coordinate_space(get_provider("gemini-computer-use:gemini-3-computer-use", cfg)) == PIXELS
     assert coordinate_space(FakeProvider()) == PIXELS
     # Config override wins; "auto" defers to the provider.
-    gem = get_provider("openrouter:google/gemini-3.1-flash-lite", cfg)
+    gem = get_provider("dashscope:qwen3.8-omni-flash", cfg)
     assert coordinate_space(gem, "pixels") == PIXELS
     assert coordinate_space(gem, "auto") == NORM1000
     with pytest.raises(ValueError):
@@ -191,11 +189,11 @@ def test_provider_conventions():
     "spec,space",
     [
         ("ollama:qwen3-vl:4b-instruct", NORM1000),
-        ("lmstudio:Qwen/Qwen3-VL-8B-Instruct-GGUF", NORM1000),
-        ("openrouter:qwen/qwen3-vl-32b-instruct", NORM1000),
+        ("ollama:Qwen/Qwen3-VL-8B-Instruct-GGUF", NORM1000),
+        ("dashscope:qwen3.8-omni-flash", NORM1000),
         ("ollama:qwen2.5vl:7b", PIXELS),
         ("ollama:qwen3:4b", PIXELS),
-        ("vllm:Qwen3-VL/custom-pixel-model", PIXELS),
+        ("ollama:Qwen3-VL/custom-pixel-model", PIXELS),
     ],
 )
 def test_qwen_coordinate_space_follows_the_model(spec, space):
