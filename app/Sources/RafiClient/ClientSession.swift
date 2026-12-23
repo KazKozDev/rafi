@@ -182,6 +182,10 @@ public final class ClientSession {
     var lastRanCmd: String?  // cmd_id of the last command this client finished
     var seenCmds = SeenCommands()  // each cmd_id runs once per session
     var readingFocus = false
+    private let nativeObservation = NativeObservation()
+    private var menuHints = [String]()
+    private var nextMenuRead = 0.0
+    private var readingMenus = false
     var stateTimer: Timer?
     /// The brain answered session.created and, for the brain the app
     /// started, proved it holds the owner token. Until then nothing leaves
@@ -266,6 +270,11 @@ public final class ClientSession {
     public func stopAllSpeech() { voice.flush() }
 
     public func start() {
+        nativeObservation.changed = { [weak self] in
+            guard let self, !self.stopped, self.mayTalk else { return }
+            self.publishState(force: true)
+            if self.planning { self.capturer?.requestObservation() }
+        }
         KeyboardLayout.shared.warmUp()
         connection.onOpen = { [weak self] in self?.opened() }
         connection.onEvent = { [weak self] in self?.handle($0) }
@@ -311,6 +320,7 @@ public final class ClientSession {
     public func close() {
         stopAllSpeech()
         stopped = true
+        nativeObservation.bind(nil)
         connection.onEvent = nil
         connection.onOpen = nil
         connection.onClose = nil
@@ -760,7 +770,7 @@ public final class ClientSession {
         publishState(force: true)
     }
 
-    func publishState(force: Bool = false) {
+    func publishState(force: Bool = false, refresh: Bool = true) {
         guard mayTalk else { return }
         let front = Apps.frontmost
         let p = Displays.pointer
@@ -775,16 +785,40 @@ public final class ClientSession {
         // Each read carries the last command that had run when it started
         // (`after_cmd`): the brain discards a read that a later focus-moving
         // command may have made stale, however late the read arrives.
-        if AXPermission.trusted, !readingFocus {
+        let app = AXPermission.trusted ? AXSearch.app(target: config.targetApp, bound: capturer?.bound) : nil
+        let pid = app?.processIdentifier
+        if nativeObservation.pid != pid {
+            nativeObservation.bind(pid)
+            lastFocus = nil
+            menuHints = []
+            nextMenuRead = 0
+        }
+        if refresh, planning, let pid, !readingMenus, clock.now() >= nextMenuRead {
+            readingMenus = true
+            nextMenuRead = clock.now() + 2
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let hints = MenuHints.read(pid: pid)
+                DispatchQueue.main.async {
+                    guard let self, !self.stopped else { return }
+                    self.readingMenus = false
+                    guard self.nativeObservation.pid == pid else { return }
+                    self.menuHints = hints
+                    self.publishState(force: true, refresh: false)
+                }
+            }
+        }
+        if refresh, pid != nil, !readingFocus {
             readingFocus = true
-            let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound)
             let after = lastRanCmd
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let f = AXSearch.focus(of: app)
                 DispatchQueue.main.async {
-                    self?.lastFocus = f
-                    self?.lastFocusAfter = after
-                    self?.readingFocus = false
+                    guard let self, !self.stopped else { return }
+                    self.readingFocus = false
+                    guard self.nativeObservation.pid == pid, self.lastRanCmd == after else { return }
+                    self.lastFocus = f
+                    self.lastFocusAfter = after
+                    self.publishState(force: true, refresh: false)
                 }
             }
         }
@@ -799,6 +833,9 @@ public final class ClientSession {
             Self.reportedFrontmost(name: front?.bundleIdentifier, pid: front?.processIdentifier,
                                    hasTarget: config.isPrivate, targetPID: targetPID),
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil))
+        if planning, s.frontmost_bundle != nil, pid == front?.processIdentifier, !menuHints.isEmpty {
+            s.menu_shortcuts = menuHints
+        }
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
         // Only on change, and the pointer only coarsely, to keep traffic low.
@@ -828,7 +865,13 @@ public final class ClientSession {
             if let l = try? env.payload(LabelUpdated.self) {
                 // The first response can take seconds. A confirmation
                 // is waiting for the user to click or type.
+                let wasPlanning = planning
                 planning = l.label == "Thinking" || l.label == "Working"
+                if planning != wasPlanning {
+                    menuHints = []
+                    nextMenuRead = 0
+                    publishState(force: true)
+                }
                 if l.label == "Paused" || l.label == "Listening" {
                     takeoverPending = false
                     halt(nack: nil)
@@ -1253,6 +1296,7 @@ public final class ClientSession {
         inFlight = nil
         busy = !queue.isEmpty
         lastRanCmd = cmd.cmd_id
+        if planning { nativeObservation.invalidate() }
         send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
         // The local note may name another app: log and show it, never send it.
         // While the model may see Rafi the pill can land in a frame, so

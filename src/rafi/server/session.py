@@ -624,6 +624,7 @@ class Session:
                 # never half of it.
                 self.note_frames_held(d.get("frames_held"))
                 self.state.pop("ax_focus", None)
+                self.state.pop("menu_shortcuts", None)
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
@@ -844,7 +845,7 @@ class Session:
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus",)}
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "menu_shortcuts")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
         if planning and self.memory:

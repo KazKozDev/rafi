@@ -38,6 +38,20 @@ import Testing
     /// Wait until what the capture queue was given has run.
     func drain(_ c: ScreenCapturer) { c.queue.sync {} }
 
+    @Test func actionRequestsFreshPixelsEvenDuringIdleCallbacks() throws {
+        let (c, box) = try capturer(quiet: 0, answer: false)
+        c.quietTick(requested: true)
+        c.lastCallback = c.clock.now()
+        box.pending?(try SecureFieldMaskTests.white())
+        drain(c)
+        #expect(box.frames.count == 1)
+        c.secureFields = { _ in .hold(.focusedUnknown) }
+        c.quietTick(requested: true)
+        box.pending?(try SecureFieldMaskTests.white())
+        drain(c)
+        #expect(box.asked == 2 && box.frames.count == 1)
+    }
+
     @Test func aSilentStreamGetsAFreshPictureAsAHeartbeat() throws {
         let (c, box) = try capturer(quiet: 1.5)
         let before = c.clock.now()

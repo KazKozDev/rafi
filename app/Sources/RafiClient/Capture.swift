@@ -528,7 +528,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         // posted even when the frame beats that input's acknowledgement.
         let captured = displayTime.flatMap { clock.at(hostTicks: $0) }
         let status = (info?[.status] as? Int).flatMap { SCFrameStatus(rawValue: $0) }
-        process(pb, status: status, displayTime: displayTime, captured: captured)
+        if status != .idle { lastNonIdle = lastCallback }
+        process(pb, status: status, displayTime: displayTime, captured: captured,
+                requested: observationPending && status == .complete)
     }
 
     // MARK: Quiet streams
@@ -536,6 +538,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// When the stream last called back (session clock).
     var lastCallback: Double = -1
     var snapshotPending = false
+    private var observationPending = false
+    private var lastNonIdle: Double = -1
     var watchdog: DispatchSourceTimer?
     /// The stream's current content filter, for `snapshot`.
     var snapshotFilter: SCContentFilter?
@@ -553,21 +557,30 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// with the same filter and configuration and handle it like a stream
     /// frame: same geometry check, Private-mode binding and password mask.
     /// New pixels, never an old frame with a new time. Runs on the capture queue.
-    func quietTick() {
+    func requestObservation() {
+        queue.async { [weak self] in self?.quietTick(requested: true) }
+    }
+
+    func quietTick(requested: Bool = false) {
         guard !stopped, !snapshotPending, !regionPending else { return }
         let asked = clock.now()
-        guard asked - lastCallback >= options.heartbeat, asked - lastSent >= options.heartbeat else { return }
+        guard requested || (asked - lastCallback >= options.heartbeat && asked - lastSent >= options.heartbeat) else { return }
         snapshotPending = true
+        observationPending = requested
         let generation = filterGeneration
         snapshot(configuration(for: display)) { [weak self] pb in
             guard let self else { return }
             self.queue.async {
                 self.snapshotPending = false
+                self.observationPending = false
                 // A stream callback since speaks for the screen itself; a
                 // filter change since (display move) makes the picture stale.
-                guard let pb, !self.stopped, self.lastCallback < asked, self.filterGeneration == generation else { return }
+                // Idle callbacks carry no new pixels. They must not cancel an
+                // explicit request for evidence after a command.
+                let superseded = requested ? max(self.lastNonIdle, self.lastSent) : self.lastCallback
+                guard let pb, !self.stopped, superseded < asked, self.filterGeneration == generation else { return }
                 // The pixels were taken after `asked`: that is the earliest they can date from.
-                self.process(pb, status: nil, displayTime: nil, captured: asked)
+                self.process(pb, status: nil, displayTime: nil, captured: asked, requested: requested)
             }
         }
     }
@@ -582,7 +595,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// One picture from the stream or a quiet-stream snapshot. `status` nil:
     /// a complete frame.
-    func process(_ pb: CVPixelBuffer, status: SCFrameStatus?, displayTime: UInt64?, captured: Double?) {
+    func process(_ pb: CVPixelBuffer, status: SCFrameStatus?, displayTime: UInt64?, captured: Double?, requested: Bool = false) {
         refreshRegionIfDue()
         // This frame's own geometry: masking and mapping never use another config's.
         guard let area = geometry(of: pb, displayTime: displayTime) else { return }
@@ -601,7 +614,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         CVPixelBufferUnlockBaseAddress(pb, .readOnly)
         guard let grid else { return }
         let changed = gate.feed(grid, width: w, height: h)
-        if changed != nil || clock.now() - lastSent >= options.heartbeat {
+        if requested || changed != nil || clock.now() - lastSent >= options.heartbeat {
             // An empty rect marks a heartbeat: same picture, nothing to re-check.
             emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: captured)
         }

@@ -394,6 +394,7 @@ public struct ClientState: Codable, Equatable, Sendable {
     /// The bundle id of the app `frontmost_app` names, under the same rule.
     public var frontmost_bundle: String? = nil
     public var pointer: Point
+    public var menu_shortcuts: [String]?
     public var ax_focus: Focus?
     /// While the app holds every frame (a password field it cannot hide,
     /// or no Accessibility access): the reason, and since when (session clock).

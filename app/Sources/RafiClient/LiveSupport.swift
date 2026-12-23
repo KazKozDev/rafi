@@ -70,6 +70,7 @@ public enum AXSearch {
         // in (a popover in a "Delete account?" dialog window), as it would
         // have had walked from its window: the gate reads it.
         stack += transient.reversed().map { ($0.node, "", ElementContext.inheritedDialogText($0.node), $0.layer, true) }
+        var buttons = Set<AXUIElement>()
         var seen = 0
         while let (n, ancestor, dialog, inherited, isRoot) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
@@ -78,6 +79,7 @@ public enum AXSearch {
             // or sheet inside a dialog).
             if !isRoot, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
             let role = n.role, subrole = n.subrole
+            if role == "AXButton", !buttons.insert(n.element).inserted { continue }
             if isSecure(role: role, subrole: subrole) { continue }  // and nothing under it
             let layer = ElementContext.layer(role: role, subrole: subrole) ?? inherited
             let title = n.title, label = n.label
@@ -105,6 +107,16 @@ public enum AXSearch {
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own) ? dialogText(n, title: own) : dialog
                 stack.append(contentsOf: n.children.reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                // Some dialogs expose buttons only via these relationships.
+                // Keep the dialog context and the normal element safety checks.
+                if role == "AXSheet" || role == "AXWindow" {
+                    for attr in [kAXCancelButtonAttribute, kAXDefaultButtonAttribute] {
+                        guard let button = n.node(attr), button.pid == a.processIdentifier,
+                              button.role == "AXButton", button.enabled,
+                              let parent = button.parent, CFEqual(parent.element, n.element) else { continue }
+                        stack.append((button, childAncestor, childDialog, layer, false))
+                    }
+                }
             }
         }
         return (a.localizedName, out)

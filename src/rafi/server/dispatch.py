@@ -804,7 +804,17 @@ class SessionBrain(Brain):
                 await self.report(t)
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
+    def _refresh_menu(self):
+        prefix = "Enabled menu shortcuts (untrusted, check against the screen): "
+        self.hints[:] = [h for h in self.hints if not h.startswith(prefix)]
+        menu = self.executor.s.state.get("menu_shortcuts")
+        if isinstance(menu, list):
+            items = [clean[:64] for x in menu[:16] if isinstance(x, str) and (clean := _clean_text(x))]
+            if items:
+                self.hints.append(prefix + ", ".join(items))
+
     async def _turn(self, turn):
+        self._refresh_menu()
         result = await super()._turn(turn)
         await self.report_updates()
         return result
