@@ -781,6 +781,7 @@ def test_the_microphone_is_silent_while_it_works_or_speaks(monkeypatch, half_dup
     async def run():
         monkeypatch.setattr(FakeLiveBackend, "half_duplex", half_duplex, raising=False)
         s, agent, _ = await working_agent(monkeypatch)
+        agent.echo = None  # as where the canceller is missing
         agent.speak = True
         agent.backend.send_audio = AsyncMock()
 
@@ -1053,3 +1054,48 @@ def test_only_qwen_has_a_helper_and_it_stays_with_the_same_company():
 
     assert QwenOmniBackend.planner == HELPER
     assert not hasattr(OllamaLiveBackend, "planner") and not hasattr(GeminiLiveBackend, "planner")
+
+
+def test_no_time_is_lost_on_a_screen_that_stands_still(monkeypatch):
+    from types import SimpleNamespace
+
+    from rafi.capture.ring import FrameRing
+    from rafi.live import agent as live_agent
+
+    for name in ("STEP", "STILL", "REST"):
+        monkeypatch.setattr(live_agent, f"SETTLE_{name}_S", 0.01)
+
+    async def main():
+        ring = FrameRing()
+        ring.push(Frame(jpeg(), 1280, 831, 1.0, changed=True))
+        agent = live_agent.LiveAgent.__new__(live_agent.LiveAgent)
+        agent.s = SimpleNamespace(ring=ring)
+        agent.backend = SimpleNamespace(screen_after_act=True)
+        agent.last_act_t = 2.0  # no frame came after the action
+        for verb in ("click", "wait"):
+            agent.last_verb = verb
+            async with asyncio.timeout(live_agent.SCREEN_AFTER_ACT_S / 2):
+                assert await agent._screen_after("act") is ring.newest()
+
+    asyncio.run(main())
+
+
+def test_the_user_can_break_in_on_the_voice_when_the_microphone_has_no_echo(monkeypatch):
+    async def run():
+        monkeypatch.setattr(FakeLiveBackend, "half_duplex", True, raising=False)
+        s, agent, _ = await working_agent(monkeypatch)
+        agent.speak = True
+        try:
+            agent.echo, echo = None, agent.echo
+            await agent._on_event(LiveEvent("audio_out", audio=bytes(20 * 24_000)))
+            assert agent._deaf()
+            agent.echo = echo
+            agent.reply_due = True  # the model is still making the rest of the voice
+            assert not agent._deaf()
+            await agent._on_event(LiveEvent("activity", active=True))
+            assert agent.playing_until < s.clock.now()
+            assert not agent._deaf()  # the whole sentence is heard, not its first word
+        finally:
+            await s.close()
+
+    asyncio.run(run())

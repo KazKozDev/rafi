@@ -63,6 +63,13 @@ dependencies = [
   "msgpack==1.2.4",
   "pillow==13.0.0",
   "mss==10.2.0",
+  # The microphone without Rafi's own voice (live/echo.py): WebRTC's echo
+  # canceller, and what its package needs.
+  "livekit==1.4.0; sys_platform == 'darwin'",
+  "aiofiles==25.1.0; sys_platform == 'darwin'",
+  "numpy==2.5.5; sys_platform == 'darwin'",
+  "protobuf==7.37.1; sys_platform == 'darwin'",
+  "types-protobuf==7.35.1.20261122; sys_platform == 'darwin'",
   "pyobjc-core==13.1; sys_platform == 'darwin'",
   "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
   "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",

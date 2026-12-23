@@ -31,6 +31,7 @@ from ..decide.base import Question
 from ..redact import redact
 from ..types import Frame, ToolSpec
 from ..providers.base import ProviderError
+from . import echo
 from .conversation import IdleRules, LiveLog, is_idle
 from .base import LiveBackend, LiveEvent, Usage, voiced
 from .resolve import Found, Resolver
@@ -363,6 +364,7 @@ class LiveAgent:
         # word until the request is done (`_deaf`): it would hear itself, or the
         # room, and break off its own work.
         self.half_duplex = getattr(backend, "half_duplex", False) is True
+        self.echo = echo.create()
         self.review_voice = b""  # of the reply to a review: heard only if it corrects something
         self.at_work = False
         # Close by itself once the request is done (live.start auto_close).
@@ -615,8 +617,12 @@ class LiveAgent:
         return cancelled
 
     def _deaf(self) -> bool:
-        """Working or speaking, on a model that must not listen meanwhile."""
-        going_on = self.reply_due or self.tasks or self.s.turn_busy()
+        """Working or speaking, on a model that must not listen meanwhile.
+        Without its own voice in the microphone it listens while it speaks."""
+        working = self.tasks or self.s.turn_busy()
+        if self.echo is not None and not working and self.s.clock.now() < self.playing_until:
+            return False
+        going_on = self.reply_due or working
         if self.at_work and not going_on and self.s.clock.now() >= self.playing_until + ECHO_TAIL_S:
             self.at_work = False
         return self.half_duplex and self.at_work
@@ -644,6 +650,8 @@ class LiveAgent:
             if pcm is None:
                 return
             self.metrics.audio_s += len(pcm) / 2 / 24000
+            if self.echo is not None:
+                pcm = self.echo.clean(pcm, self.s.clock.now())
             if self._deaf():
                 pcm = bytes(len(pcm))  # not nothing: the server ends a sentence on silence
             if voiced(pcm):
@@ -787,6 +795,8 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
                 self.user_text = ""
+                self._hush()  # the client drops the rest of the voice
+                self.at_work = False  # or the rest of the sentence would not be heard
                 # Speech while it still works on the last words goes on with
                 # the same request: a pause cut the sentence.
                 self._new_request(self.request if self.reply_due or self.tasks else "")
@@ -799,7 +809,7 @@ class LiveAgent:
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text, self.review_voice = "", b""
-            self.playing_until = NOT_PLAYING
+            self._hush()
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
@@ -848,12 +858,21 @@ class LiveAgent:
         await self._keep(text)
         await self.s.emit("live.transcript", role="agent", text=text[-400:], final=True)
 
+    def _hush(self) -> None:
+        """Nothing of the voice is heard any more, and none waits to be."""
+        self.playing_until, self.held = NOT_PLAYING, None
+        if self.echo is not None:
+            self.echo.flush()
+
     async def _play(self, audio: bytes) -> None:
         """The model's voice, to the client."""
         if not self.speak:
             return
         self.at_work = True
-        self.playing_until = max(self.s.clock.now(), self.playing_until) + len(audio) / 2 / OUT_RATE
+        now = self.s.clock.now()
+        self.playing_until = max(now, self.playing_until) + len(audio) / 2 / OUT_RATE
+        if self.echo is not None:
+            self.echo.play(audio, now)
         await self.s.emit_media(3, audio)
 
     # ------------------------------------------------------------------- tools
@@ -919,9 +938,12 @@ class LiveAgent:
             return None
         if self.last_verb in LOADING_VERBS:
             await self._settled()
-        after = self.last_act_t + 0.15
         ring = self.s.ring
-        frame = await ring.wait_for(lambda f: f.t > after, timeout=SCREEN_AFTER_ACT_S) or ring.newest()
+        if self.last_verb in LOADING_VERBS or self.last_verb == "wait":
+            frame = ring.newest()  # a change is sent at once: with none, this is the screen
+        else:
+            after = self.last_act_t + 0.15
+            frame = await ring.wait_for(lambda f: f.t > after, timeout=SCREEN_AFTER_ACT_S) or ring.newest()
         return None if frame is None or self.frame_held(frame) else frame
 
     async def _settled(self) -> None:
