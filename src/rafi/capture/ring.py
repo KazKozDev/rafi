@@ -126,6 +126,10 @@ class FrameRing:
         arrival time at once: it waits up to META_GRACE_S for `captured`, so a
         late frame captured before the input is not taken in that gap. A client
         that sends no metadata at all only costs that wait."""
+        return await self.wait_after(t, timeout, client_t, accept=lambda f: f.changed)
+
+    async def wait_after(self, t: float, timeout: float, client_t: float | None, *, accept) -> Frame | None:
+        """A post-input frame, respecting capture metadata even if the JPEG arrived first."""
         loop = asyncio.get_running_loop()
         seen: dict[int, float] = {}
         timers: dict[int, asyncio.TimerHandle] = {}
@@ -135,7 +139,7 @@ class FrameRing:
             self.notify()
 
         def shows(f: Frame) -> bool:
-            if not (f.changed and shows_after(f, t, client_t)):
+            if not (accept(f) and shows_after(f, t, client_t)):
                 return False
             if client_t is None or "captured" in f.meta or f.meta.get("meta_received"):
                 return True

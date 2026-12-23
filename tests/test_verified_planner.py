@@ -154,11 +154,11 @@ def test_search_snippet_replans(monkeypatch):
             monkeypatch,
             "посмотри на сайте грамота ру как пишется ютуб",
             [['done "ютуб"'], ['open "https://gramota.ru"'], ['done "ютуб"']],
-            [0.1, 0.95, 0.98],
+            [0.1, 0.98],
         )
     )
     assert lines == ['open "https://gramota.ru"'], d
-    assert d["state"] == "done" and checks == [("complete", 1), ("effect", 2), ("complete", 1)], d
+    assert d["state"] == "done" and checks == [("complete", 1), ("complete", 1)], d
     assert "Final evidence missing" in seen[1][1]
 
 
@@ -189,11 +189,11 @@ def test_only_first_change_on_each_screenshot(monkeypatch):
             monkeypatch,
             "нарисуй красный круг",
             [["click 43 25", 'type "#FF0000"', 'done "готово"'], ["drag 50 50 150 150"], ['done "готово"']],
-            [0.98, 0.98, 0.98],
+            [0.98],
         )
     )
     assert [line.split()[0] for line in lines] == ["click", "drag"], d
-    assert d["state"] == "done" and checks == [("effect", 2), ("effect", 2), ("complete", 1)]
+    assert d["state"] == "done" and checks == [("complete", 1)]
 
 
 def test_no_repeated_input_after_visual_recovery(monkeypatch):
@@ -215,7 +215,7 @@ def test_repeated_click_switches_strategy(monkeypatch):
             monkeypatch,
             "открой фотошоп создай новый файл",
             [["click 43 25"]] * 3 + [["press cmd+n"], ['done "создан"']],
-            [0.1, 0.1, 0.98, 0.98],
+            [0.98],
         )
     )
     assert len(lines) == 3 and lines[-1] == "press cmd+n", (d, lines)
@@ -239,13 +239,13 @@ def test_no_unverified_fallback_when_qwen_is_unavailable():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("scores, expected", [([0.96, 0.96], "done"), ([0.96, None], "stopped")])
+@pytest.mark.parametrize("scores, expected", [([0.96], "done"), ([None], "stopped")])
 def test_one_live_task_through_final_verdict(monkeypatch, scores, expected):
     d, lines, checks, _ = asyncio.run(
         replay(monkeypatch, "нарисуй красный круг", [["drag 50 50 150 150"], ['done "нарисован"']], scores, live=True)
     )
     assert d["state"] == expected, d
-    assert len(lines) == 1 and checks == [("effect", 2), ("complete", 1)]
+    assert len(lines) == 1 and checks == [("complete", 1)]
 
 
 def test_user_refusal_cannot_be_overridden_by_vision(monkeypatch):
@@ -319,6 +319,75 @@ def test_goal_correction_during_verification_invalidates_old_answer():
         try:
             assert await progress.finish(b, "красный круг нарисован") == 0
             assert not progress.verified
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_photoshop_escape_continues_to_next_decision(monkeypatch):
+    d, lines, checks, seen = asyncio.run(
+        replay(
+            monkeypatch,
+            "открой фотошоп создай новый документ нарисуй красный круг",
+            [
+                ['open "Adobe Photoshop 2025"'],
+                ["press cmd+n"],
+                ["click 831 497"],
+                ["press escape"],
+                ["drag 50 50 150 150"],
+                ['done "нарисован"'],
+            ],
+            [0.98],
+            live=True,
+        )
+    )
+    assert d["state"] == "done" and len(lines) == 5
+    assert "after press" in seen[4][1] and "press escape" in seen[4][1]
+    assert checks == [("complete", 1)]
+
+
+@pytest.mark.parametrize("receive", ["early", "retry", "missing"])
+def test_observation_never_reissues_action(monkeypatch, receive):
+    from rafi.clock import ActionTiming
+    from rafi.commands import parse_line
+
+    async def run():
+        s, _ = local_session()
+        try:
+            before = s.ring.newest()
+            b = s.brain()
+            b._last_dispatch_client_t = 10.0
+            b.progress = Progress("close menu", AsyncMock())
+            timing = ActionTiming(1, 1, "press escape", dispatched_t=1.0)
+            monkeypatch.setattr("rafi.server.progress.FRAME_TIMEOUT", 0.05)
+            # Stale pixels delivered after the acknowledgement never qualify.
+            s.ring.push(Frame(before.jpeg, 1280, 831, 1.1, meta={"captured": 9.9}))
+
+            def push():
+                s.ring.push(
+                    Frame(
+                        before.jpeg,
+                        1280,
+                        831,
+                        0.95 if receive == "early" else 1.2,
+                        changed=False,
+                        meta={"captured": 10.01},
+                    )
+                )
+
+            if receive == "early":
+                push()
+            elif receive == "retry":
+                asyncio.get_running_loop().call_later(0.07, push)
+            await b.progress.observe(b, parse_line("press escape"), before, timing, None)
+            b.progress.verifier.decide.assert_not_awaited()
+            assert b.killswitch.stopped == (receive == "missing")
+            if receive != "missing":
+                assert b.progress.last_frame == 3
+                assert "No visible change" in b.feedback[-1]
+            else:
+                assert "screen capture unavailable" in b.killswitch.reason
         finally:
             await s.close()
 

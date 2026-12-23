@@ -474,6 +474,13 @@ class SessionBrain(Brain):
     executor: WireSink
     progress: Progress | None = None
 
+    async def _settle(self):
+        if self.progress and self.progress.settled_at is not None and self.progress.settled_at == self._last_dispatch_t:
+            # Progress already observed the action, including unchanged frames.
+            self._last_mutating_cmd = None
+            return False
+        return await super()._settle()
+
     async def _verify_done(self, summary):
         if self.progress is None:
             return await super()._verify_done(summary)
