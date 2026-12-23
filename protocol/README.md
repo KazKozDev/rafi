@@ -29,7 +29,7 @@ on one side and not here fails the tests.
 | Python brain | `tests/test_protocol_spec.py`: the events the brain receives and emits match the spec, emitted keyword fields are known, every frame of a fake session validates, the media header and modes match |
 | Swift client | `tests/test_protocol_spec.py` reads `Protocol.swift` (events, fields, JSON types, what may be null); `ProtocolSpecTests.swift` decodes every example into the Swift types |
 | Rust clients | `clients/core/tests/spec.rs`: events, media header, modes, client payload keys, brain examples parse |
-| Rust brain | `clients/protocol/tests/spec.rs`: every client example decodes for each of its events, every payload accepts all of its schema's properties and rejects unknown ones |
+| Rust wire types | `clients/protocol/tests/spec.rs`: every client example decodes for each of its events, every payload accepts all of its schema's properties and rejects unknown ones |
 
 `make test-protocol` runs all four.
 

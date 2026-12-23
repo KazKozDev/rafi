@@ -1,6 +1,6 @@
 //! The brain's side of the wire: every client-to-brain payload with every
 //! field of its schema, and the brain-to-client payloads the client crates
-//! do not decode yet. Rust brain phase 1.
+//! do not decode.
 //!
 //! Received payloads reject unknown fields, as the schema does
 //! (`additionalProperties: false`). `clients/protocol/tests/spec.rs` decodes

@@ -519,18 +519,14 @@ final class RafiPanel: NSPanel {
 
 enum StatusIcon {
     static func image(running: Bool) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
+        let size = NSSize(width: RafiMark.side, height: RafiMark.side)
         let img = NSImage(size: size, flipped: true) { _ in
-            // Rafi's face, as on the About page of Settings.
-            let p = NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 14, height: 14))
-            for x in [6.6, 9.8] {
-                p.move(to: NSPoint(x: x, y: 6.6))
-                p.line(to: NSPoint(x: x, y: 8.6))
-            }
-            p.lineWidth = 1.5
-            p.lineCapStyle = .round
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             (running ? NSColor.labelColor : NSColor.black).setStroke()
-            p.stroke()
+            ctx.setLineWidth(RafiMark.line)
+            ctx.setLineCap(.round)
+            ctx.addPath(RafiMark.path())
+            ctx.strokePath()
             if running {
                 NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()

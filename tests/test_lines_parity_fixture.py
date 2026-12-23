@@ -1,13 +1,11 @@
-"""The Rust line parser's parity fixture still says what this Python parser does.
+"""The line parser still gives every recorded result.
 
-clients/brain/lines/tests/fixtures/lines_cases.json holds the Python
-parser's results for every line and streamed session of the test suite and
-more; the Rust parser (clients/brain/lines/tests/parity.rs) must give the
-same ones. This test runs each case through Python again, so a change to the
-grammar fails here until the fixture is regenerated (dev repo: `make
-parity-fixtures`) and the Rust parser follows. The code point sweeps depend
-on the Unicode tables, so each code point is checked when this Python gives
-it the category the fixture's Python (3.13, the brain the DMG ships) did.
+tests/fixtures/lines/lines_cases.json holds the parser's results for every
+line and streamed session of the test suite and more. A case that fails here
+is a changed grammar: update it in the fixture only when the change is meant.
+The code point sweeps depend on the Unicode tables, so each code point is
+checked when this Python gives it the category the fixture's Python (3.13,
+the brain the DMG ships) did.
 """
 
 from __future__ import annotations
@@ -26,8 +24,7 @@ from rafi import draw
 from rafi.act import keys
 from rafi.elements import ElementTable
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "clients/brain/lines/tests/fixtures/lines_cases.json"
+FIXTURE = Path(__file__).resolve().parent / "fixtures/lines/lines_cases.json"
 SENTINEL = "⟦c⟧"
 REPR_SENTINEL = "⟦r⟧"
 ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"

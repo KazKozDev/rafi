@@ -1,5 +1,4 @@
-//! Client <-> brain wire contract, v1, shared by the Rust clients and the
-//! Rust brain. The source of truth is `protocol/rafi-protocol.v1.json`;
+//! Client <-> brain wire contract, v1, for the Rust clients. The source of truth is `protocol/rafi-protocol.v1.json`;
 //! `clients/core/tests/spec.rs` checks the client side of this file against
 //! it and `clients/protocol/tests/spec.rs` the brain side ([`brain`]).
 //!

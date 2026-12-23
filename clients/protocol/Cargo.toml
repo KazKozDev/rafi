@@ -1,6 +1,6 @@
 [package]
 name = "rafi-protocol"
-description = "Rafi client <-> brain wire contract, v1: event names, envelope and payload types for the Rust clients and the Rust brain"
+description = "Rafi client <-> brain wire contract, v1: event names, envelope and payload types for the Rust clients"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

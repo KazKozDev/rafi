@@ -1,14 +1,9 @@
-"""The Rust gate's parity fixture still says what this Python gate does.
+"""The safety gate still gives every recorded verdict.
 
-clients/brain/gate/tests/fixtures/gate_cases.json holds the Python gate's
-verdicts for every rule-layer input of the test suite and more; the Rust gate
-(clients/brain/gate/tests/parity.rs) must give the same ones. This test runs
-each case through the Python gate again, so a change to the Python rules
-fails here until the fixture is regenerated (dev repo: `make
-parity-fixtures`). A Python gate fix need not wait for the Rust port: after
-regenerating, `make test-gate-parity` prints each case where Python is now
-stricter; list them in clients/brain/gate/tests/pending_rust.json with the
-PR number, and they leave the list when the Rust gate follows. The code point sweeps depend on
+tests/fixtures/gate/gate_cases.json holds the gate's verdicts for every
+rule-layer input of the test suite and more. A case that fails here is a
+changed safety verdict: update it in the fixture only when the change is
+meant. The code point sweeps depend on
 the Unicode tables, so each code point is checked when this Python reads it
 the way the fixture's Python (3.13, the brain the DMG ships) did.
 """
@@ -25,13 +20,8 @@ from brain_host import as_brain_host
 from rafi.commands import Command
 from rafi.safety import gate as g
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "clients/brain/gate/tests/fixtures/gate_cases.json"
-PATTERNS = ROOT / "clients/brain/gate/src/pypatterns.rs"
-REGENERATE = (
-    "regenerate the fixture (dev repo: make parity-fixtures), then make test-gate-parity and list"
-    " the cases where Python is now stricter in clients/brain/gate/tests/pending_rust.json"
-)
+FIXTURE = Path(__file__).resolve().parent / "fixtures/gate/gate_cases.json"
+CHANGED = "update the fixture only if the new verdicts are meant"
 
 
 @lru_cache(maxsize=1)
@@ -58,7 +48,7 @@ def test_every_text_gets_the_same_deny_verdicts():
         got = int(bool(g.DENY_TEXT.search(n))) | int(g.windows_deny(text)) << 1 | int(g.windows_asks(text)) << 2
         if n != want_n or got != flags:
             bad.append((text, flags, got))
-    assert not bad, f"{len(bad)} texts changed verdict; {REGENERATE}: {bad[:5]}"
+    assert not bad, f"{len(bad)} texts changed verdict; {CHANGED}: {bad[:5]}"
     assert len(fixture()["texts"]) > 5_000
 
 
@@ -93,7 +83,7 @@ def test_every_rule_case_gets_the_same_verdict(monkeypatch):
         x = _close_reason(p, gh, cmd, h)
         if [got, r, o, x] != [c["v"], c["r"], c["o"], c.get("x")]:
             bad.append((c, got, r, o, x))
-    assert not bad, f"{len(bad)} cases changed; {REGENERATE}: {bad[:5]}"
+    assert not bad, f"{len(bad)} cases changed; {CHANGED}: {bad[:5]}"
     assert sum("x" in c for c in fixture()["cases"]) > 300, "the quit and close cases are missing"
 
 
@@ -131,7 +121,6 @@ def test_reported_held_names_are_unchanged(monkeypatch):
     changed = {cp: s for cp, s in rep["chars"]}
     same_unicode = unicodedata.unidata_version == f["unidata"]
     if same_unicode:
-        # The Rust gate leaves the letters this Python does not lower (pyclass.rs LOWERED).
         lowered = _members(f["classes"]["lowered"])
         assert lowered == {cp for cp in range(0x110000) if chr(cp).lower() != chr(cp)}
     cps = [cp for a, b in f["domain"] for cp in range(a, b + 1)]
@@ -142,49 +131,6 @@ def test_reported_held_names_are_unchanged(monkeypatch):
         assert name(ch, False) == changed.get(cp, ch), hex(cp)
         pad = bool(int(rep["pad"][i // 4], 16) >> (i % 4) & 1)
         assert (name(f"{ch}ctrl{ch}", False) == "control") == pad, hex(cp)
-
-
-def _rust_raw(name: str) -> str:
-    src = PATTERNS.read_text(encoding="utf-8")
-    m = re.search(rf'pub const {name}: &str = r(#+)"(.*?)"\1;', src, re.S)
-    assert m, name
-    return m.group(2)
-
-
-def _rust_str(s: str) -> str:
-    """A Rust string literal: printable ASCII as is, anything else escaped.
-    Same encoding as the fixture generator, kept here so the test runs in a
-    tree without scripts/parity/."""
-    out = []
-    for ch in s:
-        if ch in '\\"':
-            out.append("\\" + ch)
-        elif " " <= ch <= "~":
-            out.append(ch)
-        else:
-            out.append(f"\\u{{{ord(ch):x}}}")
-    return '"' + "".join(out) + '"'
-
-
-def test_the_rust_gate_compiles_the_python_patterns():
-    assert _rust_raw("DENY_TEXT") == g.DENY_TEXT.pattern
-    assert _rust_raw("WINDOWS_DENY_TEXT") == g.WINDOWS_DENY_TEXT.pattern
-    assert _rust_raw("WINDOWS_ASK_TEXT") == g.WINDOWS_ASK_TEXT.pattern
-    assert _rust_raw("WINDOWS_DENY_TEXT_V1") == g.WINDOWS_DENY_TEXT_V1.pattern
-    assert _rust_raw("WINDOWS_DENY_TEXT_ANYWHERE") == g.WINDOWS_DENY_TEXT_ANYWHERE.pattern
-    assert _rust_raw("INVISIBLE_MARKS") == g._INVISIBLE_MARKS
-    assert _rust_raw("WINDOWS_DENY_COMMAND") == g.WINDOWS_DENY_COMMAND.pattern
-    assert _rust_raw("WINDOWS_DENY_LAUNCH") == g.WINDOWS_DENY_LAUNCH.pattern
-    assert _rust_raw("WIN_SPLIT_VAR") == g._WIN_SPLIT_VAR.pattern
-    assert _rust_raw("PS_BUILT_CALL") == g._PS_BUILT_CALL.pattern
-    assert _rust_raw("PS_STRING") == g._PS_STRING
-    assert _rust_raw("WIN_COMMAND_WORD") == g.WIN_COMMAND_WORD.pattern
-    assert _rust_raw("WIN_SHELL_WORD") == g.WIN_SHELL_WORD.pattern
-    # The agent patterns (agent.rs) are exported as escaped string literals.
-    src = PATTERNS.read_text(encoding="utf-8")
-    for name in ("_RAFI_AGENT", "_CHECKS_OFF", "_QUOTED", "_COMMAND_END", "_CONTINUATION"):
-        literal = _rust_str(getattr(g, name).pattern)
-        assert f"pub const {name.lstrip('_')}: &str = {literal};" in src, name
 
 
 def _members(ranges) -> set[int]:

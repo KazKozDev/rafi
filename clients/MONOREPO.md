@@ -12,11 +12,8 @@ src/rafi/          Python brain
 tests/                     brain tests
 app/                       macOS client (Swift app, headless client, FixtureApp)
 clients/
-  protocol/                Rust: the wire contract (events, envelope, payloads) for clients and the Rust brain
+  protocol/                Rust: the wire contract (events, envelope, payloads)
   core/                    Rust: session, safety, privacy, fakes (Windows and Linux); re-exports protocol
-  brain/pycompat/          Rust brain: how Python's str and re read text (generated tables, pattern translator)
-  brain/gate/              Rust brain, phase 1: the safety gate's deny and key-combination rules
-  brain/lines/             Rust brain, phase 2a: the command line grammar, key names and draw lines
   windows/                 Rust: Windows backends and the rafi-windows binary
   linux/                   Rust: Linux backends and the rafi-linux binary
   scripts/fake_brain.py    the real brain with the scripted fake model, for client tests

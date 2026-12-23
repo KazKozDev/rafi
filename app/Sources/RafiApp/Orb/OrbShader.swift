@@ -45,6 +45,17 @@ float3 paint(float2 q, float t, float energy) {
     col = mix(col, float3(.97, .93, .88), min(.55, wet.x * (.26 + .20 * energy)));
     return col * (1. - .055 * pool(a, .50) - .06 * pool(b, .56) - .06 * min(1., wet.y));
 }
+// Now and then the waves gather into two soft strokes, up and to the left,
+// where the logo has its eyes, and run apart again. 0 to 1.
+float eyes(float2 q, float t) {
+    float age = fract(t / 4.4 + .45), k = smoothstep(.42, .62, age) * (1. - smoothstep(.80, .98, age));
+    if (k <= 0.) return 0.;
+    float2 drift = float2(noise(float3(q * 2.1, t * 1.3)), noise(float3(q * 2.1 + 5.7, t * 1.3))) - .5;
+    q += drift * mix(1.1, .16, k);
+    float d = min(length(float2(q.x + .34, max(abs(q.y + .20) - .13, 0.))),
+                  length(float2(q.x - .11, max(abs(q.y + .20) - .13, 0.))));
+    return k * smoothstep(.21, .01, d);
+}
 float box(float2 p, float2 h, float r) { float2 q = abs(p) - h + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
 
 fragment float4 fmain(V in [[stage_in]], constant U& u [[buffer(0)]]) {
@@ -62,6 +73,8 @@ fragment float4 fmain(V in [[stage_in]], constant U& u [[buffer(0)]]) {
     float2 q = p / R;
     float2 qs = mix(float2(c*q.x - s*q.y, s*q.x + c*q.y) , q * float2(.22, .34), u.open);
     float3 col = paint(qs, u.phase, u.energy);
+    // Not turned with the paint: a face stays upright.
+    col = mix(col, col * float3(.50, .48, .62), eyes(q, u.phase) * .62 * (1. - u.open));
     float grain = noise(float3(in.pos.xy * .55, 1.)) - .5 + .6 * (noise(float3(in.pos.xy * .17, 5.)) - .5);
     float rim = exp(-max(-d, 0.) / 2.4);
 

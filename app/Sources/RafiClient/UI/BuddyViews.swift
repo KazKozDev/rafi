@@ -1,19 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// A common mark for the app and the floating pointer.
+/// Rafi's face, a ring with two eyes: the floating pointer and the menu-bar icon.
 public struct RafiMark: View {
-    public init() {}
+    /// The side of the square that `path` is drawn in, and its line.
+    public static let side: CGFloat = 18, line: CGFloat = 1.5
+    var eyes = true, line = Self.line
+
+    public static func path(eyes: Bool = true) -> CGPath {
+        let p = CGMutablePath()
+        p.addEllipse(in: CGRect(x: 2, y: 2, width: 14, height: 14))
+        for x in eyes ? [6.6, 9.8] : [] {
+            p.move(to: CGPoint(x: x, y: 6.6))
+            p.addLine(to: CGPoint(x: x, y: 8.6))
+        }
+        return p
+    }
+
     public var body: some View {
         GeometryReader { g in
-            let s = min(g.size.width, g.size.height)
-            ZStack {
-                ForEach([-45, 45], id: \.self) { angle in
-                    Capsule().fill(.white)
-                        .frame(width: s * 0.78, height: s * 0.124)
-                        .rotationEffect(.degrees(Double(angle)))
-                }
-            }.frame(width: s, height: s)
+            let k = min(g.size.width, g.size.height) / Self.side
+            Path(Self.path(eyes: eyes)).applying(CGAffineTransform(scaleX: k, y: k))
+                .stroke(.white, style: StrokeStyle(lineWidth: line * k, lineCap: .round))
         }.accessibilityHidden(true)
     }
 }
@@ -46,17 +54,17 @@ public struct BuddyView: View {
                 Circle().stroke(Theme.Palette.landed, lineWidth: 2)
                     .scaleEffect(1 + b * 2).opacity(0.6 - b)
             }
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color(white: 0.04))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(.white.opacity(0.55)))
+            // The dark disc keeps the face readable on any window.
+            Circle().fill(Color(white: 0.04))
+            RafiMark(eyes: !state.hasSymbol, line: 0.9).frame(width: 32, height: 32)
             switch state {
             case .waiting, .paused: Image(systemName: "pause.fill").foregroundStyle(state.dot)
             case .done: Image(systemName: "checkmark").foregroundStyle(state.dot)
             case .error: Image(systemName: "exclamationmark").foregroundStyle(state.dot)
-            default: RafiMark()
+            default: EmptyView()
             }
         }
-        .font(.system(size: 14, weight: .heavy))
+        .font(.system(size: 12, weight: .heavy))
         .frame(width: 28, height: 28)
         .shadow(color: .black.opacity(0.38), radius: 4, y: 2)
         .scaleEffect(reduce ? 1 : 1 + 0.035 * breath)

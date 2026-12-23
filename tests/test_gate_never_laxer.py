@@ -2,8 +2,7 @@
 (review). normalize_for_deny keeps that reading (ansi_c_strings_v1)
 first among its readings; this checks the joined result still denies every
 text the old pipeline (normalize_for_deny_v1) denies, over the parity
-fixture's texts, probes and fuzz. clients/brain/gate/tests/parity.rs runs the
-same check on the Rust gate.
+fixture's texts, probes and fuzz.
 """
 
 import json
@@ -19,7 +18,7 @@ from rafi.safety.gate import (
     windows_deny_v1,
 )
 
-FIXTURE = Path(__file__).resolve().parents[1] / "clients/brain/gate/tests/fixtures/gate_cases.json"
+FIXTURE = Path(__file__).resolve().parent / "fixtures/gate/gate_cases.json"
 
 
 def test_the_deny_check_is_never_laxer_than_mains_reading():

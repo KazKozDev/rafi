@@ -86,7 +86,7 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -114,23 +114,6 @@ test-protocol: venv
 	app/scripts/test.sh --filter ProtocolSpecTests
 	cargo test --locked --manifest-path $(CLIENTS) -p rafi-client-core --test spec
 	cargo test --locked --manifest-path $(CLIENTS) -p rafi-protocol --test spec
-
-# The Rust brain's safety gate against the Python gate's verdicts
-# (the Rust brain plan, phase 1): the fixture still matches the Python gate,
-# and the Rust gate gives the same verdict on every case.
-# Changing the Python gate: regenerate the fixture, run this, and add each
-# case it prints where Python is now stricter to
-# clients/brain/gate/tests/pending_rust.json with your PR number. Safety
-# fixes land in Python first; the entries go when Rust is ported.
-test-gate-parity: venv
-	$(PY) -m pytest -p no:cacheprovider tests/test_gate_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p rafi-gate
-	cargo test --locked --release --manifest-path $(CLIENTS) -p rafi-gate --test backtracking
-
-# The Rust brain's line parser against the Python parser, the same way.
-test-lines-parity: venv
-	$(PY) -m pytest -p no:cacheprovider tests/test_lines_parity_fixture.py
-	cargo test --locked --manifest-path $(CLIENTS) -p rafi-pycompat -p rafi-lines
 
 test-clients: venv
 	RAFI_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
@@ -246,8 +229,6 @@ ci-rust: venv
 		echo "missing: rustup target add $(WINDOWS_TARGET) --toolchain $(RUST_TOOLCHAIN)"; exit 1; fi
 	$(CARGO) clippy --locked --manifest-path $(CLIENTS) --workspace --all-targets --target $(WINDOWS_TARGET) -- -D warnings
 	RAFI_PYTHON=$(abspath $(PY)) $(CARGO) test --locked --manifest-path $(CLIENTS)
-	# The deny patterns' timing guard (debug builds skip it).
-	$(CARGO) test --locked --release --manifest-path $(CLIENTS) -p rafi-gate --test backtracking
 
 # A bare @State attribute fails to build with the macOS 27 SDK under Command
 # Line Tools (it is a macro there whose plugin ships only with Xcode).

@@ -152,6 +152,9 @@ public enum BuddyState: String, CaseIterable, Sendable {
         }
     }
 
+    /// A sign takes the place of the eyes.
+    var hasSymbol: Bool { [.waiting, .paused, .done, .error].contains(self) }
+
     public var dot: Color {
         switch self {
         case .waiting, .paused: return Theme.Palette.hold
