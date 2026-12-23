@@ -16,6 +16,7 @@ help:
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
 	@echo "make dmg         dist/Rafi.dmg with the brain inside (scripts/build_dmg.sh)"
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (scripts/check_dmg.sh)"
+	@echo "make bench-planner  replay planner and verification failures offline"
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (scripts/bench_speed.py)"
 	@echo "make bench-report  BENCHMARKS.md from the raw runs in benchmarks/ (scripts/bench_report.py)"
 	@echo "make test        Python tests and Swift tests"
@@ -279,6 +280,10 @@ ci-conflicts:
 # End of speech to feedback, first action and first written answer, offline:
 # fake model, fixture audio, a simulated FixtureApp, fixed seed.
 # ARGS="--runs 5 --scenario search" for a quick look, ARGS="--replay" for the endpoint only.
+.PHONY: bench-planner
+bench-planner: $(PY)
+	$(PY) -m pytest -o addopts="" -q tests/test_verified_planner.py
+
 .PHONY: bench-speed
 bench-speed: venv
 	$(PY) scripts/bench_speed.py $(ARGS)

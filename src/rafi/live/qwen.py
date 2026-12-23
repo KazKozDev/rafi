@@ -55,10 +55,11 @@ def fitted(frame: Frame, limit: int = MAX_IMAGE_CHARS) -> str:
             encoded = base64.b64encode(out.getvalue()).decode()
             if len(encoded) <= limit or max(image.size) == 1:
                 return encoded
-        image = image.resize(tuple(max(1, round(side * SHRINK)) for side in image.size))
+        image = image.resize((max(1, round(image.width * SHRINK)), max(1, round(image.height * SHRINK))))
 
 
 class QwenOmniBackend(RealtimeBackend):
+    planner_first = True
     frame_on_speech = True
     _speaking = False
     _last_frame = -1e9
@@ -105,7 +106,7 @@ class QwenOmniBackend(RealtimeBackend):
             elif event.kind == "tool_call":
                 self._open_calls = self._open_calls | {event.call_id}
             yield event
-            if event.kind == "transcript_in" and event.final and event.text.strip():
+            if event.kind == "transcript_in" and event.final and event.text.strip() and not event.args.get("planned"):
                 await self.send_text(HEARD.format(text=event.text.strip()))
             if event.kind == "error" and event.text.startswith(BROKEN_SESSION):
                 yield LiveEvent("closed")  # it answers nothing more and hangs up ten seconds later

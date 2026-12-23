@@ -25,6 +25,7 @@ from typing import Any, Sequence
 
 from PIL import Image, ImageChops
 
+from .routing import ANNOTATE, VOICE_PROMPT, needs_plan
 from .. import draw
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
@@ -322,6 +323,7 @@ class LiveAgent:
     ):
         self.s = session
         self.backend = backend
+        self.planner_first = getattr(backend, "planner_first", False) is True
         self.resolver = resolver
         self.decider = decider
         self.keepalive_s = keepalive_s
@@ -387,6 +389,9 @@ class LiveAgent:
         sees = getattr(self.decider, "name", "") != "local"
         tools = TOOLS if sees else [t for t in TOOLS if t.name != "check"]
         own = getattr(self.backend, "prompt", "")  # a small model has its own tools
+        if self.planner_first:
+            own = VOICE_PROMPT
+            tools = [t for t in tools if t.name in {"draw", "task"}]
         await self.backend.connect(
             (own or LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT)) + extra, tools
         )
@@ -433,6 +438,8 @@ class LiveAgent:
         if goes_on:
             return
         self.reply_due = self.reviewing = False
+        if self.planner_first:
+            return
         if self.stuck and self._may_hand_over():
             self.reviewing = self.reply_due = True
             self._spawn(self._hand_over())
@@ -521,7 +528,7 @@ class LiveAgent:
         if begin is None:
             return
         if s.typed_task is None and self.request:
-            await begin(self.request[-300:])
+            await begin(self.request if self.planner_first else self.request[-300:])
         if note and s.typed_task is not None:
             s.tasks.note_for(s.typed_task, note[:300])
 
@@ -552,7 +559,20 @@ class LiveAgent:
         self._new_request(text)
         self.log.add("user", text)
         await self.s.emit("live.transcript", role="user", text=text[-400:], final=True)
-        await self._send_with_screen(text)
+        if not await self._route():
+            await self._send_with_screen(text)
+
+    async def _route(self) -> bool:
+        if not self.planner_first or not needs_plan(self.request):
+            return False
+        self.at_work = True
+        self.acted = self.reply_due = False
+        result = await self.tool_task("delegate", self.request)
+        if not result["ok"]:
+            if self.s.typed_task is not None:
+                self.s.stopped.add(self.s.typed_task)
+            await self.s.emit("error", code="task", message=result["error"][:300])
+        return True
 
     async def _send_with_screen(self, text: str) -> None:
         frame = self.s.ring.newest() or await self.s.ring.wait_for(lambda f: True, timeout=2)
@@ -776,13 +796,19 @@ class LiveAgent:
                 self.used = True
                 self.request = f"{self.request} {self.user_text}".strip()
                 self.log.add("user", self.user_text)
+                if self.planner_first and needs_plan(self.request):
+                    # Suppress the automatic voice-model response even on startup failure.
+                    ev.args["planned"] = True
+                    await self._route()
         elif ev.kind == "transcript_out":
             if self.agent_text and ev.args.get("line"):
                 self.agent_text += " "
             self.agent_text += ev.text
-            if not self.reviewing and not self._unshown(self.agent_text):
+            if not (self.planner_first and self.helping) and not self.reviewing and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
+            if self.planner_first and self.helping:
+                return
             if self.reviewing or self.said or self.record:  # heard once it is known to be the answer
                 self.review_voice += ev.audio
             else:
@@ -888,6 +914,10 @@ class LiveAgent:
             "draw": self.tool_draw,
         }.get(ev.name)
         try:
+            if self.planner_first:
+                annotation = ev.name == "draw" and ANNOTATE.search(self.request)
+                if self.handed_over or not (annotation or ev.name == "task"):
+                    handler = None
             if ev.name == "act":
                 await self._keep()
             result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
@@ -1002,7 +1032,7 @@ class LiveAgent:
         if verb in POINTER and not REF.search(line):
             line = BARE_TARGET.sub(r"\1@\2", line)  # click "Search": the @ was forgotten
         resolved = line
-        if verb in REF_VERBS and REF.search(resolved):
+        if m_verb and verb in REF_VERBS and REF.search(resolved):
             parts: list[str] = []
             pos = 0
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
@@ -1050,7 +1080,7 @@ class LiveAgent:
         if isinstance(cmd, Command) and cmd.verb in {"click", "double"} and "x" in cmd.args:
             self.resolver.note_click(cmd.args["x"], cmd.args["y"], "click_unverified" not in status)
 
-    async def tool_act(self, lines: list[str] | str = ()) -> dict:
+    async def tool_act(self, lines: Sequence[str] = ()) -> dict:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
@@ -1078,8 +1108,8 @@ class LiveAgent:
                     }
                 for n, line in enumerate(batch, 1):
                     resolved, err = await self._resolve_line(line.strip())
-                    if err:
-                        return self._cut_short(done, err, batch[n:])
+                    if err or resolved is None:
+                        return self._cut_short(done, err or "unresolved line", batch[n:])
                     out = await self.s.live_act([resolved])
                     status = out[-1] if out else "no result"
                     self.log.add("Rafi did", status)
@@ -1105,7 +1135,7 @@ class LiveAgent:
         skipped = {"not_run": list(rest)} if rest else {}
         return {"ok": False, "done": done, "error": error, **({"hint": hint} if hint else {}), **skipped}
 
-    async def tool_draw(self, lines: list[str] | str = ()) -> dict:
+    async def tool_draw(self, lines: Sequence[str] = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
         draw limits, the client's checks. @"target" becomes its centre."""
         if isinstance(lines, str):
@@ -1162,13 +1192,20 @@ class LiveAgent:
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
         s = self.s
         if op == "delegate":
+            if self.planner_first:
+                if self.handed_over:
+                    return {"ok": False, "error": "already delegated"}
+                await self._keep()
+                text = self.request
             if not text.strip():
                 return {"ok": False, "error": "delegate needs text"}
             helped = self.helping
             try:
-                # The live model wrote this text: never a user task for memory.
+                # Only a pre-existing user task may keep user origin. A new task from the model cannot.
                 t = await s.start(text, user=False, **self._helper_options())
             except (ValueError, ProviderError) as exc:
+                if self.planner_first and s.typed_task is not None:
+                    s.stopped.add(s.typed_task)
                 self.helping = helped
                 return {"ok": False, "error": str(exc)}
             self._spawn(self._watch_delegate(t["task_id"], self.request or text))
@@ -1198,6 +1235,7 @@ class LiveAgent:
         )
         # It goes on with the task in the list: as a second one, the planner did the first as well.
         return {
+            **({"verified": True} if self.planner_first else {}),
             "provider": planner,
             "key": self.s.typed_task,
             "hints": [f'The user\'s own words: "{self.request[-400:]}".{tried}'],
@@ -1215,6 +1253,8 @@ class LiveAgent:
         note = (d.get("notes") or [""])[-1]
         self.log.add("Rafi", f"finished {d.get('title', '')}: {d['state']} {note}")
         if not self.helping:
+            if self.planner_first:
+                return
             await self.backend.send_text(f"[Rafi note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
             return
         waited = 0.0
@@ -1224,6 +1264,14 @@ class LiveAgent:
         self.record = (*self.record, f"helper: {d['state']} {note[:200]}")[-RECORD_LINES:]
         self.helping = self.stuck = self.acted = self.reviewing = False  # it checked its own work
         self.failures, self.said, self.held, self.reply_due = 0, "", None, True
+        if self.planner_first:
+            if d["state"] != "done" or not self.speak:
+                self.reply_due = False
+                if d["state"] == "done":
+                    await self.s.emit("live.transcript", role="agent", text=note, final=True)
+                return
+            await self.backend.send_text("[Verified result. Read exactly once, no tools] " + note)
+            return
         await self._send_with_screen(HELPER_DONE.format(request=request[-400:], state=d["state"], note=note[:300]))
 
     # ----------------------------------------------------------------- report

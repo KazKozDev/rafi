@@ -28,6 +28,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..live.conversation import LiveLog
+from ..live.routing import needs_plan
 from ..open_links import instant_link
 from ..providers import get_provider
 from ..redact import error_text, redact
@@ -38,6 +39,7 @@ from ..tasks import TaskStore
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
+from .progress import PLAN, THRESHOLD, Progress
 from .dispatch import NAME_NOT_FOUND, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from . import routines
 
@@ -269,6 +271,8 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        # The planner alone closes these requests, even if Live disconnects.
+        self.pending_visual: set[int] = set()
         # Tasks whose last run ended on a question to the user:
         # MCP reports them as needing input, not completed.
         self.asked = set()
@@ -890,7 +894,7 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, hints=()):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, hints=(), verified=False):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -939,11 +943,21 @@ class Session:
         self.mode = mode or self.mode
         try:
             b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None)
+            if verified:
+                b.progress = Progress(text, get_decider("structured:dashscope:qwen3.8-omni-flash", self.cfg))
         except Exception:
             self.mode = previous
             raise
+        if verified:
+            b.executor.defer_done = True
+            b.cfg.early_done_threshold = None
+            b.cfg.done_threshold = THRESHOLD
+            b.cfg.draw = False
+            b.hints.append(PLAN)
         b.hints.extend(hints)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        if verified and key is not None:
+            self.pending_visual.add(t.id)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
@@ -1061,6 +1075,13 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+            if getattr(b, "progress", None):
+                progress = b.progress
+                if result.status == "done" and not progress.verified:
+                    result.status = "unverified"
+                self.tasks.log("visual_result", json.dumps(progress.snapshot()), t.id)
+                if result.status == "asked":
+                    self.stopped.add(t.id)
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -1074,6 +1095,8 @@ class Session:
                         if outcome != result.status
                         else f"not finished ({result.status})"
                     )
+                if getattr(b, "progress", None) and result.status != "done":
+                    outcome = f"Unfinished. {b.progress.retry_hint()} {outcome}"
                 self.remember(t, outcome)
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
@@ -1323,6 +1346,12 @@ class Session:
                     auto_close=options.get("autoClose") is True,
                 )
             except LiveStartError:
+                from ..live import speaks
+                from ..live.qwen import QwenOmniBackend
+
+                if self.owner and speaks(provider or self.cfg.live_provider) and needs_plan(text):
+                    await self.start(text, provider=QwenOmniBackend.planner, verified=True, user=True)
+                    return True
                 return False
             if self.live is not None:
                 self.live.typed_only = True
@@ -1344,6 +1373,10 @@ class Session:
             return
         except Exception as exc:
             log(f"Live did not take the typed request: {type(exc).__name__}")
+            if self.typed_task in self.pending_visual:
+                await self.end_typed()
+                await self.emit("error", code="task", message="Planner unavailable. Task not verified.")
+                return
         try:
             await self.end_typed()
             await self.live_stop()
@@ -1360,6 +1393,8 @@ class Session:
         t = self.tasks.add(text, activate=True)
         self.user_tasks.add(t.id)
         self.current = self.typed_task = t.id
+        if getattr(self.live, "planner_first", False) is True and needs_plan(text):
+            self.pending_visual.add(t.id)
         await self.publish_tasks()
 
     def log_task(self, t):
@@ -1375,7 +1410,12 @@ class Session:
         task, self.typed_task = self.typed_task, None
         if task is None or self.tasks.get(task) is None:
             return
-        if task not in self.stopped:
+        if task in self.pending_visual:
+            self.pending_visual.discard(task)
+            if self.tasks.get(task).status != "done":
+                self.stopped.add(task)
+                self.tasks.done(task)
+        elif task not in self.stopped:
             self.tasks.done(task)
         if self.current == task:
             self.current = None
@@ -1752,6 +1792,7 @@ class Session:
                 return dict(stopped=True)
             case "run_task":
                 args.pop("user", None)
+                args.pop("verified", None)
                 # The caller names where frames go only within what the user
                 # configured: anything else is refused, never
                 # swapped for another backend.

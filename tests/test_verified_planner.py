@@ -1,0 +1,325 @@
+"""Offline replay of the December 23 requests. No model, desktop or network."""
+
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+
+from rafi.decide import Answer
+from rafi.live.base import LiveEvent
+from rafi.live.routing import needs_plan
+from rafi.server.progress import Progress, Step
+from rafi.types import Frame
+from test_live import jpeg, local_session
+from test_background_recovery import planner
+from test_live_on_demand import helped_agent, HELPER
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("нарисуй красный круг", True),
+        ("выбери интрумент и нарисуй красный круг", True),
+        ("открой фотошоп создай новый файл напиши привет мир", True),
+        ("посмотри на сайте грамота ру как пишется ютуб", True),
+        ("Поищи в Google, кто участник выборов во Франции.", True),
+        ("как пишется слово YouTube.", False),
+        ("Покажи где инструмент Эллипс", False),
+        ("draw a circle in Photoshop", True),
+        ("How do I delete a layer?", False),
+        ("покажи, где нажать", False),
+        ("не отправь случайно", False),
+    ],
+)
+def test_route(text, expected):
+    assert needs_plan(text) is expected
+
+
+@pytest.mark.parametrize("spoken", [True, False])
+def test_plan_before_live_action(monkeypatch, spoken):
+    async def run():
+        s, agent, sent, ended = await helped_agent(monkeypatch)
+        agent.planner_first = True
+        text = "нарисуй красный круг"
+        try:
+            if spoken:
+                event = LiveEvent("transcript_in", text=text, final=True)
+                await agent._on_event(event)
+                assert event.args["planned"]
+            else:
+                await agent.typed(text)
+            assert s.start.await_args.args == (text,)
+            assert s.start.await_args.kwargs["verified"]
+            assert s.start.await_args.kwargs["provider"] == HELPER
+            sent.assert_not_awaited()
+            s.live_act.assert_not_awaited()
+        finally:
+            ended.set()
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_animated_screen_cannot_mask_failed_cycle():
+    progress = Progress("open file", None)
+    for i, line in enumerate(["click 10 5", "press t"] * 2):
+        progress.steps.append(Step(line, i, 0.1))
+    assert progress.loops("click 10 5")
+    assert not progress.loops("press cmd+n")
+
+
+async def replay(monkeypatch, goal, turns, scores, error=None, *, live=False, approve=True):
+    seen, lines, checks = [], [], []
+    planner(monkeypatch, turns, seen)
+    s, _ = local_session()
+    s.cfg.app_response_timeout_s = 0.1
+
+    async def decide(questions, *, text, images):
+        checks.append((questions[0].name, len(images)))
+        return [Answer(questions[0].name, "predicate", probability=scores.pop(0))]
+
+    from rafi.server.session import get_decider
+
+    verifier = AsyncMock()
+    verifier.decide.side_effect = decide
+    monkeypatch.setattr(
+        "rafi.server.session.get_decider",
+        lambda spec, cfg: verifier if spec.startswith("structured:") else get_decider(spec, cfg),
+    )
+
+    async def request(key, event, timeout, *, cmds=None, **kw):
+        if event == "confirm.request":
+            return approve
+        line = cmds[0]["line"]
+        lines.append(line)
+        s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now() + 0.3, changed=True))
+        if error and line.startswith("type"):
+            return dict(ok=False, error=error)
+        return dict(ok=True)
+
+    s.request = request
+    try:
+        if live:
+            from rafi.live.fake import FakeLiveBackend
+
+            monkeypatch.setattr(FakeLiveBackend, "planner_first", True, raising=False)
+            monkeypatch.setattr(FakeLiveBackend, "planner", HELPER, raising=False)
+            assert await s.type_to_live(goal, {"autoClose": True})
+            assert s.live.backend.tools == ["draw", "task"]
+            key = s.typed_task
+            await s.typed_send
+        else:
+            task = await s.start(goal, provider=HELPER, verified=True)
+            key = task["task_id"]
+        await s.job
+        if live:
+            await asyncio.gather(*s.live.tasks)
+            await s.end_typed()
+            assert len(s.tasks.list()) == 1
+        d = s.describe(s.tasks.get(key))
+        return d, lines, checks, seen
+    finally:
+        await s.close()
+
+
+@pytest.mark.parametrize("score, state", [(0.96, "done"), (0.5, "stopped"), (None, "stopped")])
+def test_photoshop_text_recovery(monkeypatch, score, state):
+    d, lines, checks, seen = asyncio.run(
+        replay(
+            monkeypatch,
+            "напиши привет мир",
+            [['type "привет мир"', "press enter"], ['done "текст введён"']],
+            [score, 0.98],
+            "type_unverified",
+        )
+    )
+    assert lines == ['type "привет мир"'], d
+    assert d["state"] == state, d
+    assert checks == ([("effect", 2), ("complete", 1)] if state == "done" else [("effect", 2)]), d
+    if state == "done":
+        assert "exact text is visible" in seen[1][1]
+
+
+def test_overlay_never_counts_as_artwork(monkeypatch):
+    d, lines, checks, _ = asyncio.run(
+        replay(monkeypatch, "нарисуй красный круг", [["circle 64 42 30"], ['done "готово"']], [0.1] * 3)
+    )
+    assert not lines
+    assert d["state"] == "stopped" and checks == [("complete", 1)] * 3, d
+
+
+def test_search_snippet_replans(monkeypatch):
+    d, lines, checks, seen = asyncio.run(
+        replay(
+            monkeypatch,
+            "посмотри на сайте грамота ру как пишется ютуб",
+            [['done "ютуб"'], ['open "https://gramota.ru"'], ['done "ютуб"']],
+            [0.1, 0.95, 0.98],
+        )
+    )
+    assert lines == ['open "https://gramota.ru"'], d
+    assert d["state"] == "done" and checks == [("complete", 1), ("effect", 2), ("complete", 1)], d
+    assert "Final evidence missing" in seen[1][1]
+
+
+def test_closing_live_never_confirms_pending_request():
+    async def run():
+        s, _ = local_session()
+        try:
+            await s.live_start()
+            s.live.planner_first = True
+            await s.begin_typed("нарисуй круг")
+            key = s.typed_task
+            await s.live_stop()
+            assert s.describe(s.tasks.get(key))["state"] == "stopped"
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_no_visual_answer_never_uses_local_neutral_score(monkeypatch):
+    d, lines, checks, _ = asyncio.run(replay(monkeypatch, "нарисуй красный круг", [['done "круг готов"']], []))
+    assert d["state"] == "stopped" and not lines and checks == [("complete", 1)]
+
+
+def test_only_first_change_on_each_screenshot(monkeypatch):
+    d, lines, checks, _ = asyncio.run(
+        replay(
+            monkeypatch,
+            "нарисуй красный круг",
+            [["click 43 25", 'type "#FF0000"', 'done "готово"'], ["drag 50 50 150 150"], ['done "готово"']],
+            [0.98, 0.98, 0.98],
+        )
+    )
+    assert [line.split()[0] for line in lines] == ["click", "drag"], d
+    assert d["state"] == "done" and checks == [("effect", 2), ("effect", 2), ("complete", 1)]
+
+
+def test_no_repeated_input_after_visual_recovery(monkeypatch):
+    d, lines, _, _ = asyncio.run(
+        replay(
+            monkeypatch,
+            "напиши привет мир",
+            [['type "привет мир"'], ['type "привет мир"'], ['done "текст введён"']],
+            [0.98, 0.97],
+            "type_unverified",
+        )
+    )
+    assert lines == ['type "привет мир"'] and d["state"] == "done"
+
+
+def test_repeated_click_switches_strategy(monkeypatch):
+    d, lines, _, seen = asyncio.run(
+        replay(
+            monkeypatch,
+            "открой фотошоп создай новый файл",
+            [["click 43 25"]] * 3 + [["press cmd+n"], ['done "создан"']],
+            [0.1, 0.1, 0.98, 0.98],
+        )
+    )
+    assert len(lines) == 3 and lines[-1] == "press cmd+n", (d, lines)
+    assert "Repeated action blocked" in seen[3][1] and d["state"] == "done"
+
+
+def test_no_unverified_fallback_when_qwen_is_unavailable():
+    from rafi.server.session import LiveStartError
+
+    async def run():
+        s, _ = local_session()
+        s.owner = True
+        s.live_start = AsyncMock(side_effect=LiveStartError("offline"))
+        s.start = AsyncMock()
+        try:
+            assert await s.type_to_live("нарисуй круг", {"provider": "qwen:test"})
+            s.start.assert_awaited_once_with("нарисуй круг", provider=HELPER, verified=True, user=True)
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("scores, expected", [([0.96, 0.96], "done"), ([0.96, None], "stopped")])
+def test_one_live_task_through_final_verdict(monkeypatch, scores, expected):
+    d, lines, checks, _ = asyncio.run(
+        replay(monkeypatch, "нарисуй красный круг", [["drag 50 50 150 150"], ['done "нарисован"']], scores, live=True)
+    )
+    assert d["state"] == expected, d
+    assert len(lines) == 1 and checks == [("effect", 2), ("complete", 1)]
+
+
+def test_user_refusal_cannot_be_overridden_by_vision(monkeypatch):
+    d, lines, checks, _ = asyncio.run(
+        replay(monkeypatch, "напиши привет мир", [['type "привет мир"']], [1.0], approve=False)
+    )
+    assert d["state"] == "stopped" and not lines and not checks
+
+
+def test_qwen_transcript_does_not_trigger_a_second_response(monkeypatch):
+    from rafi.live.qwen import QwenOmniBackend, RealtimeBackend
+
+    async def stream(self):
+        yield LiveEvent("transcript_in", text="нарисуй круг", final=True)
+        yield LiveEvent("turn_complete")
+
+    async def run():
+        s, agent, _, ended = await helped_agent(monkeypatch)
+        try:
+            qwen = QwenOmniBackend("test", api_key="fixture")
+            qwen.send_text = AsyncMock()
+            monkeypatch.setattr(RealtimeBackend, "events", stream)
+            agent.planner_first = True
+            events = qwen.events()
+            await agent._on_event(await anext(events))
+            await anext(events)
+            s.start.assert_awaited_once()
+            qwen.send_text.assert_not_awaited()
+        finally:
+            ended.set()
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_held_frame_is_never_sent_and_a_hold_invalidates_an_inflight_verdict():
+    async def run():
+        s, _ = local_session()
+        verifier = AsyncMock()
+
+        async def hold(*a, **kw):
+            s.note_frames_held("private")
+            return [Answer("complete", "predicate", probability=1)]
+
+        verifier.decide.side_effect = hold
+        progress = Progress("нарисуй круг", verifier)
+        try:
+            from rafi.server.progress import COMPLETE
+
+            for _ in range(2):
+                assert await progress.judge(s, COMPLETE, "test", [s.ring.newest()]) is None
+            verifier.decide.assert_awaited_once()
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_goal_correction_during_verification_invalidates_old_answer():
+    async def run():
+        s, _ = local_session()
+        b = s.brain()
+        verifier = AsyncMock()
+
+        async def steer(*a, **kw):
+            b.steer("синий, не красный")
+            return [Answer("complete", "predicate", probability=1)]
+
+        verifier.decide.side_effect = steer
+        progress = Progress("нарисуй красный круг", verifier)
+        try:
+            assert await progress.finish(b, "красный круг нарисован") == 0
+            assert not progress.verified
+        finally:
+            await s.close()
+
+    asyncio.run(run())

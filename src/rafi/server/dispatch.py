@@ -9,6 +9,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
+from .progress import EDIT_ERRORS, Progress
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
@@ -288,6 +289,7 @@ class WireSink(Executor):
         self.s = session
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
+        self.defer_done = False
         self.clipboard_said = False
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
@@ -298,6 +300,8 @@ class WireSink(Executor):
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
             return ExecResult(cmd, error="dry_run_only")
+        if cmd.verb == "done" and self.defer_done:
+            return ExecResult(cmd, posted_t=s.clock.now())
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":
@@ -467,6 +471,19 @@ def client_to_session(at, frame):
 
 
 class SessionBrain(Brain):
+    executor: WireSink
+    progress: Progress | None = None
+
+    async def _verify_done(self, summary):
+        if self.progress is None:
+            return await super()._verify_done(summary)
+        return await self.progress.finish(self, summary)
+
+    def _asked(self):
+        if self.progress and (self._refused_turn or not self.said):
+            return False
+        return super()._asked()
+
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
@@ -556,6 +573,18 @@ class SessionBrain(Brain):
         return el
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
+        if (
+            self.progress
+            and self.progress.observed_turn == timing.turn
+            and not self._releasing
+            and not self._lets_go(cmd)
+        ):
+            if assessment is not None:
+                assessment.cancel()
+            self._not_run(cmd)
+            timing.extra["skipped"] = "replan from fresh screen"
+            self.feedback.append(f"Skipped {cmd.verb} from the old screen. Plan the next step from the new picture.")
+            return
         if cmd.verb == "point" or self.refuses(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
@@ -567,6 +596,23 @@ class SessionBrain(Brain):
             if assessment:
                 assessment.cancel()
             return
+        if self.progress and not self._releasing:
+            reason = None
+            if cmd.verb in draw.ALL_DRAW_VERBS or cmd.verb == "task":
+                reason = "Use app controls. Overlay drawings and task status edits cannot complete the goal."
+            elif cmd.verb == "say" and not cmd.args["text"].rstrip().endswith("?"):
+                reason = "Use done for a result. Only ask a question with say."
+            elif cmd.verb in MUTATING and (cmd.raw in self.progress.blocked or self.progress.loops(cmd.raw)):
+                reason = "Repeated action blocked. Inspect the result, switch tools or use a different shortcut."
+            if reason:
+                if assessment is not None:
+                    assessment.cancel()
+                self._not_run(cmd)
+                timing.extra["skipped"] = "planner guard"
+                self._refused_turn = True
+                self._done_summary = None
+                self.feedback.append(reason)
+                return
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
@@ -603,6 +649,18 @@ class SessionBrain(Brain):
             # decides what happens next.
             return
         error = timing.extra.get("error")
+        # A held drag or chord is one indivisible gesture. Never wait for a model while holding input.
+        if (
+            self.progress
+            and (cmd.verb in MUTATING - {"hold"} or cmd.verb == "release")
+            and not self._releasing
+            and not self.gate.held
+            and timing.extra.get("verdict") in ("allow", "confirm")
+            and (not error or (error in EDIT_ERRORS and cmd.verb in {"type", "el_type"}))
+        ):
+            self._recoveries = 0
+            await self.progress.observe(self, cmd, frame, timing, error)
+            return
         if error and (cmd.verb in draw.ALL_DRAW_VERBS or cmd.verb in READS_ITS_FRAME):
             # A drawing the client could not show (over a password field, too
             # many on screen, drawing paused), or an inspect the client failed:
