@@ -84,13 +84,13 @@ def crop_png(frame, a):
 READS_ITS_FRAME = frozenset({"inspect"})
 
 
-def stale(cmd, frame, latest, now):
+def stale(cmd, frame, latest, now, *, check_immediately=False):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
     if cmd.verb in READS_ITS_FRAME:
         return False  # posts no input; its zoom comes from the turn's own frame
     point = target(cmd, frame)
-    if not point or latest is frame or now - frame.t <= 1.5:
+    if not point or latest is frame or (not check_immediately and now - frame.t <= 1.5):
         return False
     if (frame.width, frame.height, frame.meta.get("display")) != (
         latest.width,
@@ -290,6 +290,7 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.defer_done = False
+        self.label_click = None
         self.clipboard_said = False
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
@@ -313,7 +314,7 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
-        if stale(cmd, frame, s.ring.newest(), s.clock.now()):
+        if stale(cmd, frame, s.ring.newest(), s.clock.now(), check_immediately=cmd is self.label_click):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
@@ -473,6 +474,44 @@ def client_to_session(at, frame):
 class SessionBrain(Brain):
     executor: WireSink
     progress: Progress | None = None
+    locate_label = None
+
+    async def _point(self, cmd, timing, frame):
+        if self.locate_label is None:
+            return await super()._point(cmd, timing, frame)
+        session = self.executor.s
+        label = cmd.args["text"]
+        pos = None
+        if session.frame_hold(frame) is None:
+            pos = await asyncio.to_thread(self.locate_label, frame, label)
+        if self._stopping():
+            return
+        if pos is None or session.frame_hold(frame) is not None:
+            self._refused_turn = True
+            self.feedback.append("No unique stable label match. Check the exact text, inspect or use a shortcut.")
+            return
+        x, y = pos
+        click = parse_line(f"click {x} {y}", width=frame.width, height=frame.height)
+        latest = session.ring.newest()
+        if (
+            not isinstance(click, Command)
+            or latest is None
+            or frame.meta.get("region") != latest.meta.get("region")
+            or stale(click, frame, latest, self.clock.now(), check_immediately=True)
+        ):
+            self.feedback.append("The target moved. Check the latest screen before clicking.")
+            self._refused_turn = True
+            return
+        # The resolved click receives a fresh safety assessment, including the actual label.
+        plan = self._plan(click)
+        plan["targets"].append({"role": "AXButton", "title": label})
+        assessment = asyncio.create_task(self.gate.assess(click, frame, f"Task: {self.task}", **plan))
+        timing.command = click.raw
+        self.executor.label_click = click
+        try:
+            await self._dispatch(click, timing, frame, assessment, plan)
+        finally:
+            self.executor.label_click = None
 
     async def _settle(self):
         if self.progress and self.progress.settled_at is not None and self.progress.settled_at == self._last_dispatch_t:
@@ -611,6 +650,8 @@ class SessionBrain(Brain):
                 reason = "Use done for a result. Only ask a question with say."
             elif cmd.verb in MUTATING and (cmd.raw in self.progress.blocked or self.progress.loops(cmd.raw)):
                 reason = "Repeated action blocked. Inspect the result, switch tools or use a different shortcut."
+                if self.locate_label and cmd.verb in {"click", "double"}:
+                    reason += ' Use point "exact label" to locate the button by text.'
             if reason:
                 if assessment is not None:
                     assessment.cancel()

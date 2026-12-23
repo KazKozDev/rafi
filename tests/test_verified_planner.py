@@ -392,3 +392,64 @@ def test_observation_never_reissues_action(monkeypatch, receive):
             await s.close()
 
     asyncio.run(run())
+
+
+def test_photoshop_misses_count_across_escape_and_jitter():
+    progress = Progress("create file", None)
+    for i, line in enumerate(["click 831 498", "press escape", "click 831 499", "press escape"]):
+        progress.steps.append(Step(line, i, None, changed=True))
+    assert progress.loops("double 840 498")
+    assert not progress.loops("click 981 646")
+
+
+@pytest.mark.parametrize(
+    "matches, expected",
+    [
+        ([("Create", 1.0, 0.7667, 0.7785)], (981, 646)),
+        ([("Create", 1.0, 0.7667, 0.7785), ("Create", 0.9, 0.33, 0.4)], None),
+        ([("Create", 0.1, 0.7667, 0.7785)], None),
+        ([("Create new", 1.0, 0.7667, 0.7785)], None),
+    ],
+)
+def test_local_label_matches(monkeypatch, matches, expected):
+    from rafi.server import labels
+
+    monkeypatch.setattr(labels, "_read", lambda f: matches)
+    assert labels.label_center(Frame(b"", 1280, 831, 0), "Create") == expected
+
+
+@pytest.mark.parametrize("hit, expected", [(True, ["click 981 646"]), (False, [])])
+def test_exact_label_in_planner(monkeypatch, hit, expected):
+    from brain_host import as_brain_host
+    from rafi.server import labels
+
+    as_brain_host(monkeypatch, "macos")
+    monkeypatch.setattr(labels, "label_center", lambda f, text: (981, 646) if text == "Create" and hit else None)
+    d, lines, checks, seen = asyncio.run(
+        replay(monkeypatch, "открой новый документ", [['point "Create"'], ['done "created"']], [0.98 if hit else None])
+    )
+    assert lines == expected, (d, seen[-1][1][-400:])
+    assert d["state"] == ("done" if hit else "stopped")
+
+
+def test_label_does_not_follow_stale_coordinates():
+    from rafi.server.dispatch import stale
+    from rafi.commands import parse_line
+    from test_settle_race import jpeg as picture
+
+    a = Frame(picture("black"), 128, 96, 0)
+    b = Frame(picture("white"), 128, 96, 0.1)
+    assert stale(parse_line("click 50 50"), a, b, 0.12, check_immediately=True)
+
+
+def test_local_label_click_respects_denial(monkeypatch):
+    from brain_host import as_brain_host
+    from rafi.server import labels
+
+    as_brain_host(monkeypatch, "macos")
+    monkeypatch.setattr(labels, "label_center", lambda f, text: (981, 646))
+    d, lines, checks, seen = asyncio.run(
+        replay(monkeypatch, "delete the file", [['point "Delete"'], ['done "deleted"']], [0.98], approve=False)
+    )
+    assert 'point "Create"' in seen[0][0]
+    assert not lines and not checks and d["state"] == "stopped", (d, lines)

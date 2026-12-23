@@ -88,6 +88,24 @@ class Progress:
     def loops(self, line):
         if line.startswith("scroll ") and self.steps and self.steps[-1].changed:
             return False
+
+        # Small coordinate jitter, a double click or Escape between retries are still the same target.
+        def point(raw):
+            fields = raw.split()
+            if len(fields) >= 3 and fields[0] in ("click", "double") and all(t.isdecimal() for t in fields[1:3]):
+                return int(fields[1]), int(fields[2])
+            return None
+
+        if here := point(line):
+            matches = 0
+            for step in reversed(self.steps[-6:]):
+                other = point(step.line)
+                if other and max(abs(a - b) for a, b in zip(here, other)) <= 10:
+                    matches += 1
+                elif step.line not in ("press escape", "press esc"):
+                    break
+            if matches >= 2:
+                return True
         # Catch A A A and A B A B A, even with animation in the background.
         for n in (1, 2, 3):
             tail = self.steps[-2 * n :]

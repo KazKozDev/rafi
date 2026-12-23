@@ -954,6 +954,11 @@ class Session:
             b.cfg.done_threshold = THRESHOLD
             b.cfg.draw = False
             b.hints.append(PLAN)
+            if resolve_platform(self.platform) == "macos" and b.pointer is None:
+                from .labels import INSTRUCTION, label_center
+
+                b.locate_label = label_center
+                b.label_instruction = INSTRUCTION
         b.hints.extend(hints)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if verified and key is not None:
