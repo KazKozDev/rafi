@@ -98,7 +98,7 @@ def target(options: list[str]) -> Question:
         name="target",
         kind="choice",
         instructions=(
-            "The user referred to something on screen (for example 'this' or 'that'). "
+            "The user referred to something on screen. "
             "Which candidate element do they most likely mean?"
         ),
         options=options,
@@ -135,7 +135,6 @@ def needs_replan() -> Question:
         kind="predicate",
         instructions=(
             "Given the latest screenshot and the plan in the text, is the plan stale "
-            "(the screen changed in a way that makes the remaining steps wrong, e.g. a "
-            "dialog, error, login wall or a different app appeared)?"
+            "(the screen changed in a way that makes the remaining steps wrong)?"
         ),
     )

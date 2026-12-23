@@ -183,7 +183,7 @@ private enum PCMFirst {
     #expect(sent().filter { PCMFirst.sample($0) == 1 }.count == 20)
 }
 
-@MainActor @Test func nobodyListensForTheNameWhileRafiWorksOrSpeaks() async {
+@MainActor @Test func theNameIsHeardDuringATaskButNotWhileRafiSpeaks() async {
     let rig = Rig("rest")
     var speaking = false
     rig.state.isSpeaking = { speaking }
@@ -198,7 +198,7 @@ private enum PCMFirst {
     }
     rig.state.brainSession = "s"
     rig.state.taskUpdated(TaskUpdated(taskID: "1", state: "active", title: "открой почту"))
-    #expect(await !nameIsHeard(), "a task is running")
+    #expect(await nameIsHeard(), "the user may correct or stop the task")
     rig.state.taskUpdated(TaskUpdated(taskID: "1", state: "done", title: "открой почту"))
     speaking = true
     rig.state.updateListening()
@@ -213,11 +213,11 @@ private enum PCMFirst {
     #expect(await nameIsHeard())
 }
 
-@MainActor @Test func aNameHalfHeardBeforeTheWorkBeganOpensNothing() async {
+@MainActor @Test func aNameHalfHeardBeforeRafiSpokeOpensNothing() async {
     let rig = Rig("late-rest")
     rig.mic.say(20)
-    rig.state.brainSession = "s"
-    rig.state.taskUpdated(TaskUpdated(taskID: "1", state: "active", title: "открой почту"))
+    rig.state.isSpeaking = { true }
+    rig.state.updateListening()
     rig.recognizer.result("Рафики")
     await settle()
     #expect(!rig.state.live)

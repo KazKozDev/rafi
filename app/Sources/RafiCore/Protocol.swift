@@ -395,6 +395,9 @@ public struct ClientState: Codable, Equatable, Sendable {
     public var frontmost_bundle: String? = nil
     public var pointer: Point
     public var menu_shortcuts: [String]?
+    /// The names `open` takes ("Notes, Safari"), once per connection. Never
+    /// in a session limited to one app.
+    public var installed_apps: String? = nil
     public var ax_focus: Focus?
     /// While the app holds every frame (a password field it cannot hide,
     /// or no Accessibility access): the reason, and since when (session clock).

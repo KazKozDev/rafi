@@ -36,14 +36,12 @@ enum ApplicationNames {
 
     static func matches(_ query: String, url: URL) -> Bool { match(query, url: url) != nil }
 
-    // Speech recognition can return a brand without its release channel.
-    // Match only known identifiers, and only if there is a single installation.
-    private static let braveIDs: Set<String> = ["com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly"]
-    private static let spokenNames: [String: Set<String>] = [
-        "сафари": ["com.apple.Safari"],
-        "brave": braveIDs,
-        "брейв": braveIDs,
-    ]
+    /// A name said in another alphabet, in Latin letters: the way it sounds.
+    /// nil when it is in Latin letters already.
+    static func latin(_ name: String) -> String? {
+        let out = name.applyingTransform(.toLatin, reverse: false)?.applyingTransform(.stripDiacritics, reverse: false)
+        return out == name.applyingTransform(.stripDiacritics, reverse: false) ? nil : out
+    }
 
     /// The apps in `directories` and one folder below them: Adobe and others
     /// install into a folder of their own.
@@ -75,19 +73,16 @@ enum ApplicationNames {
     )) -> OpenTarget? {
         let query = name.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty, !query.contains("/"), !query.hasPrefix("~") else { return nil }
-        let aliases = spokenNames[query.lowercased()] ?? []
-        var identity: [URL] = [], localized: [URL] = [], spoken: [URL] = []
+        var identity: [URL] = [], localized: [URL] = []
         for url in apps(in: directories) {
-            if !aliases.isEmpty, let id = Bundle(url: url)?.bundleIdentifier, aliases.contains(id) {
-                spoken.append(url)
-            }
             switch match(query, url: url) {
             case .identity?: identity.append(url)
             case .localized?: localized.append(url)
             case nil: break
             }
         }
-        let hits = !identity.isEmpty ? identity : (!localized.isEmpty ? localized : spoken)
+        let hits = !identity.isEmpty ? identity : localized
+        if hits.isEmpty, let latin = latin(query) { return installed(latin, directories: directories) }
         guard hits.count == 1, let url = hits.first else { return nil }
         return .app(path: url.path)
     }

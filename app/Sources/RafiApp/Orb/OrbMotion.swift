@@ -6,7 +6,10 @@ struct OrbUniforms {
     var phase: Float = 0, energy: Float = 0, level: Float = 0, open: Float = 0
     var press: Float = 0, scale: Float = 2, spin: Float = 0, corner: Float = 0
     /// The shape's middle, down from the top of the view.
-    var middle: Float = 0, pad = SIMD3<Float>(0, 0, 0)
+    var middle: Float = 0
+    /// The ring that says the microphone is open, 0 to 1.
+    var ear: Float = 0
+    var pad = SIMD3<Float>(0, 0, 0)
 }
 
 /// A value that follows its target like a spring, and may be redirected midway.
@@ -34,6 +37,8 @@ struct OrbMotion {
         retarget()
         if mode == .listening { kick.velocity = 3.2 }  // a small bounce: it woke up
     } }
+    /// What the user says now reaches Rafi, whatever else it is doing.
+    var hears = false { didSet { ear.target = hears ? 1 : 0 } }
     var pressed = false { didSet { press.target = pressed ? 1 : 0 } }
     /// How much taller than the field the card is; nil when there is no card.
     var card: Double? { didSet { if card != oldValue { retarget() } } }
@@ -42,6 +47,7 @@ struct OrbMotion {
     var tall = Spring(0, stiffness: 190, damping: 27)
     var energy = Spring(0, stiffness: 60, damping: 14)
     var press = Spring(0, stiffness: 700, damping: 34)
+    var ear = Spring(0, stiffness: 210, damping: 29)
     var kick = Spring(0, stiffness: 260, damping: 13)
     var level = 0.0, phase = 0.0, spin = 0.0, time = 0.0
     let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -57,7 +63,7 @@ struct OrbMotion {
         let steps = max(1, Int((dt / 0.004).rounded(.up)))
         for _ in 0..<steps {
             let h = dt / Double(steps)
-            open.step(h); tall.step(h); energy.step(h); press.step(h); kick.step(h)
+            open.step(h); tall.step(h); energy.step(h); press.step(h); ear.step(h); kick.step(h)
         }
         time += dt
         level += (min(1, max(0, voice)) * (1 - min(1, max(0, open.value))) - level) * min(1, dt * 14)
@@ -77,7 +83,8 @@ struct OrbMotion {
         return OrbUniforms(view: [Float(view.width), Float(view.height)], half: [Float(half), Float(r + extra)], phase: Float(phase),
                         energy: Float(energy.value), level: Float(level), open: Float(min(1, e)), press: Float(press.value),
                         scale: Float(scale), spin: Float(spin), corner: Float(r),
-                        middle: Float(Self.margin + Self.radius + extra))
+                        middle: Float(Self.margin + Self.radius + extra),
+                        ear: Float(min(1, max(0, ear.value))))
     }
 
     /// The way back to a circle is over.

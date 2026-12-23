@@ -80,11 +80,12 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     required init(coder: NSCoder) { fatalError("not used") }
 
     /// `card`: something is written in the shape, as tall as this view allows.
-    func show(mode: OrbMode, card: Bool = false, text: String, hint: String, help: String) {
+    func show(mode: OrbMode, hears: Bool = false, card: Bool = false, text: String, hint: String, help: String) {
         let opened = mode == .open && motion.mode != .open
         if motion.mode == .open, mode != .open { window?.makeFirstResponder(nil) }
         hasCard = card
         motion.mode = mode
+        motion.hears = hears
         fitCard()
         if motion.expanded { toldClosed = false }
         preferredFramesPerSecond = mode == .idle && motion.closed ? 30 : 60

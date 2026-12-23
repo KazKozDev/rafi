@@ -25,7 +25,7 @@ struct OrbBar: NSViewRepresentable {
         v.actions = OrbActions(press: { state.orbPressed() }, open: { state.commandOpen = true }, close: { state.commandOpen = false },
                                closed: closed, flat: flat, submit: { state.submitDraft() }, type: { state.draft = $0 }, history: openHistory,
                                settings: openSettings, moved: moved, menu: menu, level: { [model = state.overlay.model] in model.micLevel })
-        v.show(mode: state.orbMode, card: card, text: state.draft, hint: state.promptHint, help: state.orbHelp)
+        v.show(mode: state.orbMode, hears: state.live, card: card, text: state.draft, hint: state.promptHint, help: state.orbHelp)
     }
 }
 
@@ -39,7 +39,8 @@ extension AppState {
     }
 
     var orbHelp: String {
-        if working { return "Stop" }
+        if working { return live ? "Listening: say what to change, or click to stop" : "Click to stop" }
+        if live { return "Listening. Click to stop listening" }
         return "\(liveActionTitle)\nDouble-click to type"
     }
 

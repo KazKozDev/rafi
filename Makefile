@@ -280,6 +280,11 @@ ci-conflicts:
 # End of speech to feedback, first action and first written answer, offline:
 # fake model, fixture audio, a simulated FixtureApp, fixed seed.
 # ARGS="--runs 5 --scenario search" for a quick look, ARGS="--replay" for the endpoint only.
+# Element finder on this computer (grounder = "lfm3:computer-use" in config.toml).
+.PHONY: grounder
+grounder:
+	./scripts/local_grounder.sh
+
 .PHONY: bench-planner
 bench-planner: $(PY)
 	$(PY) -m pytest -o addopts="" -q tests/test_verified_planner.py

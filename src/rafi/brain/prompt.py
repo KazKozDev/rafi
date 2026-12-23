@@ -54,7 +54,7 @@ double X Y
 drag X1 Y1 X2 Y2
 scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels)
 type "text"               (types into the focused field; \\n for newline)
-press KEY[+KEY]           (e.g. press {modifier}+l, press return, press {modifier}+shift+t)
+press KEY[+KEY]           (the shortcut key here is {modifier})
 hold KEY | release KEY    (modifiers only, release what you hold)
 hold mouse [left|right|middle] | release mouse   (press or release a button at the pointer; move while held drags)
 wait MS                   (max 10000)
@@ -128,13 +128,13 @@ SYSTEM_PROMPT = _platform_prompt()
 # With the Rafi app as the client, `open "Name"` opens and switches apps in
 # every mode. The terminal runner has no such command and keeps Spotlight.
 _MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
-_MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
-- To quit an app, write quit "Name" (quit "Safari"), in whatever language the user asks. Never press cmd+q for that: it quits only the app in front, whatever its name.
+_MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name". Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
+- To quit an app, write quit "Name", in whatever language the user asks. Never press cmd+q for that: it quits only the app in front, whatever its name.
 - Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
 OPEN_COMMAND_LINE = (
-    'open "https://example.com" or open "mailto:user@example.com" (draft only, never sends; encode spaces as %20)\n'
-    'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
-    'quit "Name"               (quit a running app by name: quit "Safari")\n'
+    'open "URL" or open "mailto:ADDRESS" (draft only, never sends; encode spaces as %20)\n'
+    'open "Name"               (open an app or folder, or switch to an app)\n'
+    'quit "Name"               (quit a running app by name)\n'
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
 )
 
@@ -152,7 +152,7 @@ GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 
 
 POINT_PROMPT = """
 Pointer lane (available in this session):
-point "Click the \\"Apply\\" button"   (one short mouse step: click, double click, right click, drag or scroll; a fast pointer model finds the target and acts)
+point "instruction"   (one short mouse step: click, double click, right click, drag or scroll; a fast pointer model finds the target and acts)
 - Prefer point over guessing coordinates for small or hard-to-find targets. One target per point line. Type and press keys yourself.
 """
 

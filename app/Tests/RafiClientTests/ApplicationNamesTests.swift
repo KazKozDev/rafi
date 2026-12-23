@@ -72,6 +72,15 @@ import Testing
         #expect(ApplicationNames.all(directories: [dir.path]).allSatisfy { resolve($0) != nil })
     }
 
+    @Test func aNameInAnotherAlphabetOpensTheOneAppThatSoundsTheSame() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = try writeApp(in: dir, file: "Telegram")
+        func resolve(_ query: String) -> OpenTarget? { ApplicationNames.installed(query, directories: [dir.path]) }
+        #expect(path(resolve("телеграм")) == real(app))
+        #expect(resolve("диман") == nil)
+    }
+
     @Test func aMissingAppNamesTheInstalledOnesUnlessTheSessionHasOneApp() {
         for (target, apps) in [(nil, "Notes, Safari"), ("Notes", nil)] as [(String?, String?)] {
             let ex = Executor(mode: .background, targetApp: target, poster: RecordingPoster())
@@ -187,22 +196,10 @@ import Testing
         }
     }
 
-    @Test func spokenBrandRequiresOneInstalledChannel() throws {
-        let dir = tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let nightly = try writeApp(in: dir, file: "Brave Browser Nightly", id: "com.brave.Browser.nightly")
-        for name in ["Brave", "брейв"] {
-            #expect(path(ApplicationNames.installed(name, directories: [dir.path])) == real(nightly))
-        }
-        try writeApp(in: dir, file: "Brave Browser", id: "com.brave.Browser")
-        #expect(ApplicationNames.installed("Brave", directories: [dir.path]) == nil)
-    }
-
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RAFI_CHECK_RUNNING_BROWSERS"] == "1"))
     func resolveRunningBrowsersWithoutPostingInput() throws {
         let ex = Executor(mode: .background)
-        for (name, id) in [("Safari", "com.apple.Safari"), ("Сафари", "com.apple.Safari"),
-                           ("Brave", "com.brave.Browser.nightly"), ("Брейв", "com.brave.Browser.nightly")] {
+        for (name, id) in [("Safari", "com.apple.Safari"), ("Сафари", "com.apple.Safari")] {
             let app = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
             guard case .app(let resolved) = ex.resolveOpen(name) else {
                 Issue.record("Unresolved browser: \(name)")

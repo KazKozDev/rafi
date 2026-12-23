@@ -53,13 +53,12 @@ def jpeg(w=1280, h=831):
     return b.getvalue()
 
 
-def test_match_ax_targets_and_ordinals():
+def test_match_ax_takes_only_the_apps_own_names():
     get = lambda t: (match_ax(t, FIXTURE) or ({},))[0].get("id")  # noqa: E731
     assert get("search field") == "search-field"
-    assert get("the Search button") == "search-button"
-    assert get("second result") == "result-2"
-    assert get("the second result in the list") == "result-2"
-    assert get("last result") == "result-3"
+    assert get("Search button") == "search-button"
+    assert get("jev result 2") == "result-2"
+    assert get("second result") is None
     assert get("send button") is None
 
 
@@ -280,7 +279,7 @@ def test_live_wakes_on_a_matching_table_but_uses_fresh_coordinates(monkeypatch, 
         try:
             if not in_flight:
                 release.set()
-            lookup = asyncio.create_task(s.live.resolver.find("second result", wait_s=30))
+            lookup = asyncio.create_task(s.live.resolver.find("Jev result 2", wait_s=30))
             await asyncio.wait_for(asked.wait(), 2)
             data = dict(table="t1", frame_seq=1, frame=[1280, 831], elements=results)
             await s.receive(json.dumps(dict(type="ax.elements", data=data)))
@@ -415,7 +414,7 @@ def test_live_ax_poll_still_finds_a_target_missing_from_the_table():
         store = ElementStore()
         query = AsyncMock(side_effect=[[], FIXTURE])
         resolver = Resolver(query, None, lambda: None, elements=store)
-        found = await resolver.find("second result", wait_s=0.05)
+        found = await resolver.find("Jev result 2", wait_s=0.05)
         assert found.via == "ax" and query.await_count == 2
 
     asyncio.run(run())

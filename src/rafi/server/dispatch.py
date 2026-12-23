@@ -9,13 +9,16 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
+from .freshness import same_place
+from .labels import unique_element
 from .progress import EDIT_ERRORS, Progress
+from .stream import pixel_lines
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, ELEMENT_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
@@ -82,6 +85,8 @@ def crop_png(frame, a):
 # brain crops inspect's zoom from it before the client runs the line): a
 # screen that changed since cannot make them act on the wrong thing.
 READS_ITS_FRAME = frozenset({"inspect"})
+LABEL_LOOKS = 2  # a list can move while the text on it is read
+STALE_HINT = "the screen changed at that place. Find the target again on the newest screenshot."
 
 
 def stale(cmd, frame, latest, now, *, check_immediately=False):
@@ -92,23 +97,13 @@ def stale(cmd, frame, latest, now, *, check_immediately=False):
     point = target(cmd, frame)
     if not point or latest is frame or (not check_immediately and now - frame.t <= 1.5):
         return False
-    if (frame.width, frame.height, frame.meta.get("display")) != (
-        latest.width,
-        latest.height,
-        latest.meta.get("display"),
-    ):
-        return True
-    if frame.jpeg == latest.jpeg:
-        return False
+    return not same_place(frame, latest, _points(cmd, point))
+
+
+def _points(cmd, point):
+    """The places a line presses: a drag has two."""
     x, y = point["x"], point["y"]
-    u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)
-    box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
-
-    def pixels(f):
-        with Image.open(BytesIO(f.jpeg)) as im:
-            return im.crop(box).tobytes()
-
-    return pixels(frame) != pixels(latest)
+    return {(x, y), (cmd.args.get("x2", x), cmd.args.get("y2", y))}
 
 
 def _reported_name(name: str) -> str:
@@ -297,6 +292,16 @@ class WireSink(Executor):
         self.stopping = lambda: False
         self.releasing = lambda: False
 
+    def _seen_on(self, cmd, frame, latest):
+        """The newest frame that shows the target as the planner saw it. The
+        client refuses a line written against an old frame."""
+        point = None if cmd.verb in ELEMENT_REF_VERBS or cmd.verb in READS_ITS_FRAME else target(cmd, frame)
+        if not point or latest is None or latest is frame or cmd.verb == "copy":
+            return frame
+        if self.s.frame_hold(latest) is not None or not same_place(frame, latest, _points(cmd, point)):
+            return frame
+        return latest
+
     async def execute(self, cmd, frame):
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
@@ -314,15 +319,17 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
-        if stale(cmd, frame, s.ring.newest(), s.clock.now(), check_immediately=cmd is self.label_click):
+        latest = s.ring.newest()
+        if stale(cmd, frame, latest, s.clock.now(), check_immediately=cmd is self.label_click):
             return ExecResult(cmd, error="stale_target")
+        seen = self._seen_on(cmd, frame, latest)
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
         item = dict(
             cmd_id=s.cmd_id,
             line=cmd.raw,
-            seq=frame.seq,
-            frame_seq=frame.seq,
+            seq=seen.seq,
+            frame_seq=seen.seq,
             mode=s.mode,
         )
         if point := target(cmd, frame):
@@ -355,7 +362,7 @@ class WireSink(Executor):
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
-            s.installed_apps = _app_names((reply or {}).get("observed"))
+            s.installed_apps = _app_names((reply or {}).get("observed")) or s.installed_apps
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
             acked = s.clock.now()
@@ -408,7 +415,7 @@ class WireSink(Executor):
 
 
 # Client refusals the planner can work around. Nothing was posted for any of
-# them, so another turn is safe. A safety denial, a failed post or anything
+# them but the _unverified ones, so another turn is safe. A safety denial, a failed post or anything
 # unknown still stops the task.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
@@ -425,6 +432,13 @@ RECOVERY_HINTS = {
     "quit_not_running": "that app is installed but not running, so there is nothing to quit. Tell the user.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
+    "click_unverified": "the click was sent, but the screen did not visibly change. It may have worked all the same: "
+    "look at the newest screenshot, and do not repeat that click. Continue, or use another way.",
+    "type_unverified": "the text was sent, but the field did not confirm it. Look for it on the newest screenshot: "
+    "if it is there, go on; never type it twice.",
+    "replacement_unverified": "the new text was sent, but the field did not confirm it. Look at the newest "
+    "screenshot before you change it again.",
+    "held": "the app paused the screen for a moment, so nothing was sent. Plan again from the newest screenshot.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
@@ -475,30 +489,43 @@ class SessionBrain(Brain):
     executor: WireSink
     progress: Progress | None = None
     locate_label = None
+    streamed = False  # the streaming executor (stream.py)
+
+    async def _find_label(self, frame, label):
+        """The centre of the one element or text with this label."""
+        s = self.executor.s
+        if "ax.query" in s.capabilities and not s.local:
+            if (pos := unique_element(await s.ax_query() or [], label)) is not None:
+                return pos
+        if s.frame_hold(frame) is not None:
+            return None
+        return await asyncio.to_thread(self.locate_label, frame, label)
 
     async def _point(self, cmd, timing, frame):
         if self.locate_label is None:
             return await super()._point(cmd, timing, frame)
         session = self.executor.s
         label = cmd.args["text"]
-        pos = None
-        if session.frame_hold(frame) is None:
-            pos = await asyncio.to_thread(self.locate_label, frame, label)
-        if self._stopping():
-            return
-        if pos is None or session.frame_hold(frame) is not None:
-            self._refused_turn = True
-            self.feedback.append("No unique stable label match. Check the exact text, inspect or use a shortcut.")
-            return
-        x, y = pos
-        click = parse_line(f"click {x} {y}", width=frame.width, height=frame.height)
-        latest = session.ring.newest()
-        if (
-            not isinstance(click, Command)
-            or latest is None
-            or frame.meta.get("region") != latest.meta.get("region")
-            or stale(click, frame, latest, self.clock.now(), check_immediately=True)
-        ):
+        for _ in range(LABEL_LOOKS):
+            pos = await self._find_label(frame, label)
+            if self._stopping():
+                return
+            if pos is None or session.frame_hold(frame) is not None:
+                self._refused_turn = True
+                self.feedback.append("No unique stable label match. Check the exact text, inspect or use a shortcut.")
+                return
+            click = parse_line(f"click {pos[0]} {pos[1]}", width=frame.width, height=frame.height)
+            latest = session.ring.newest()
+            if (
+                isinstance(click, Command)
+                and latest is not None
+                and frame.meta.get("region") == latest.meta.get("region")
+                and not stale(click, frame, latest, self.clock.now(), check_immediately=True)
+            ):
+                break
+            if latest is not None:
+                frame = latest  # it moved: look for it where it is now
+        else:
             self.feedback.append("The target moved. Check the latest screen before clicking.")
             self._refused_turn = True
             return
@@ -521,9 +548,38 @@ class SessionBrain(Brain):
         return await super()._settle()
 
     async def _verify_done(self, summary):
+        if self.streamed:
+            return self._seen_done()
         if self.progress is None:
             return await super()._verify_done(summary)
         return await self.progress.finish(self, summary)
+
+    def _seen_done(self):
+        """The model that acts also judges, but only from a screen it has seen:
+        a done written together with an action was written before its effect.
+        The client itself confirms an app that opened or quit."""
+        if why := self._app_check():
+            self.feedback.append(f"You wrote done, but {why}.")
+            return 0.0
+        if self._turn_verbs & MUTATING - {"open", "quit"}:
+            self.feedback.append("You wrote done before you saw the effect. Look at the newest screenshot first.")
+            return 0.0
+        return 1.0
+
+    async def _dispatch_on_pixels(self, cmd, timing, frame):
+        """The client has no such table: the element's place stands for it.
+        Each line passes the safety gate, which sees the element under it."""
+        for n, line in enumerate(pixel_lines(cmd), 1):
+            if self._stopping():
+                return
+            sub = parse_line(line, width=frame.width, height=frame.height)
+            now = self.clock.now()
+            t = ActionTiming(timing.turn, timing.index, f"{line}  [{cmd.verb} {n}]", timing.frame_t, now, now, now, now)
+            await self._dispatch(sub, t, frame)
+            if t.extra.get("error") or t.extra.get("skipped") or t.extra.get("verdict") not in ("allow", "confirm"):
+                timing.extra["skipped"] = "its click did not go through"
+                return
+        timing.extra["verdict"] = "allow"
 
     def _asked(self):
         if self.progress and (self._refused_turn or not self.said):
@@ -636,6 +692,10 @@ class SessionBrain(Brain):
             # one comes back through this method (cmd id, gate, client ack).
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
+        if self.streamed and cmd.verb in ELEMENT_VERBS:
+            if assessment is not None:
+                assessment.cancel()
+            return await self._dispatch_on_pixels(cmd, timing, frame)
         s = self.executor.s
         if (self.interrupted.is_set() or self.killswitch.stopped) and not self._releasing:
             self._not_run(cmd)
@@ -721,6 +781,7 @@ class SessionBrain(Brain):
             self._refused_turn = True
             self.interrupt("command rejected")
             if error == "stale_target":
+                self.feedback.append(f"{cmd.raw} did not run: {STALE_HINT}")
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
             elif (hint := recoverable(error, s.mode, s.installed_apps)) and self._recoveries < MAX_RECOVERIES:

@@ -51,6 +51,26 @@ import Testing
         #expect(!sent.value.contains { $0.type == EventType.clientState })
     }
 
+    /// The app names go out once, and never in a session limited to one app.
+    @Test(arguments: [nil, "Notes"] as [String?]) func theAppNamesAreSentOnce(target: String?) {
+        var cfg = SessionConfig()
+        cfg.mode = .background
+        cfg.captureEnabled = false
+        cfg.inputTap = false
+        cfg.targetApp = target
+        let s = ClientSession(config: cfg)
+        s.executor.installedApps = { ["Notes", "Safari"] }
+        var states: [Envelope] = []
+        s.connection.sentTap = { if $0.type == EventType.clientState { states.append($0) } }
+        s.opened()
+        s.handle(created(proof: nil))
+        s.heldFrames(.noBounds, since: 1)
+        s.heldFrames(nil, since: 0)
+        #expect(states.count >= 2)
+        let named = states.compactMap { $0.data["installed_apps"]?.string }
+        #expect(named == (target == nil ? ["Notes, Safari"] : []))
+    }
+
     @Test func sessionCreateCarriesAProofNeverTheToken() throws {
         let (s, sent) = session(owner: true)
         s.opened()

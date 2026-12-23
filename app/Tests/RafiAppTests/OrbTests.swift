@@ -43,6 +43,14 @@ private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMot
     #expect(m.closed && m.flat)
 }
 
+@Test func theRingShowsAnOpenMicrophoneEvenWhileItWorks() {
+    var m = settled(.working)
+    #expect(m.uniforms(view: .zero, scale: 1).ear < 0.01)
+    m.hears = true
+    m = settled(.working, from: m)
+    #expect(m.uniforms(view: .zero, scale: 1).ear > 0.98)
+}
+
 @MainActor @Test func theShaderCompiles() throws { _ = try OrbRenderer() }
 
 @MainActor @Test func theOrbShowsWhatRafiDoes() {

@@ -6,10 +6,26 @@ from io import BytesIO
 
 from PIL import Image
 
+from ..elements import PRESSABLE
+
 INSTRUCTION = """For a labelled button or menu item use point "<label>" replacing <label> with its EXACT visible text.
 This command clicks its center using local text detection. Prefer an element ID if available.
 Do not guess coordinates for labels. Use click X Y for icons and canvas positions only.
 If the button was missed, use point with the label or its keyboard shortcut, never nudge the same guess."""
+
+
+def unique_element(elements, text):
+    """Centre of the only control the app itself names `text`."""
+    want = text.strip().casefold()
+    hits = {
+        (int(e["x"] + e["w"] / 2), int(e["y"] + e["h"] / 2))
+        for e in elements
+        if e.get("role") in PRESSABLE
+        and e.get("w", 0) > 0
+        and e.get("h", 0) > 0
+        and want in {str(e.get(k) or "").strip().casefold() for k in ("title", "label")}
+    }
+    return next(iter(hits)) if len(hits) == 1 else None
 
 
 @lru_cache(maxsize=1)

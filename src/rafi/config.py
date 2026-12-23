@@ -42,6 +42,7 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "dashscope": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     "ollama": "http://localhost:11434/v1",
+    "lfm3": "http://127.0.0.1:8791/v1",  # make grounder
 }
 
 RAFI_ENVS = {
@@ -231,7 +232,10 @@ class Config:
 
     # live mode (README: Live mode)
     live_provider: str = "qwen:qwen3.8-omni-flash-realtime"
-    grounder: str = ""  # "" = the Live engine's own; "none" = the app's element list only
+    grounder: str = ""  # "" = the Live engine's own; "none" = the app's element list only; "lfm3:computer-use" = on this computer
+    # Who acts on a request: "tools" = the Live model calls act, a thinking model
+    # helps when it is stuck; "stream" = one model writes lines that run at once.
+    live_executor: str = "tools"
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
 
     # Ollama: thinking is off by default so thinking models
@@ -581,6 +585,8 @@ def load_config(
     # A zero-length deque silently drops every frame. A turn needs at least one.
     if not 1 <= cfg.ring_size <= sys.maxsize:
         raise ConfigError(f"ring_size must be between 1 and {sys.maxsize} (check RAFI_RING_SIZE or the config file)")
+    if cfg.live_executor not in ("tools", "stream"):
+        raise ConfigError('live_executor must be "tools" or "stream" (check the config file)')
     if cfg.max_turns < 0:
         raise ConfigError(
             "max_turns must be 0 (the mode's default) or more (check --max-turns, RAFI_MAX_TURNS or the config file)"

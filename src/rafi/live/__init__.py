@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import importlib
 from contextlib import suppress
+from dataclasses import replace
+from typing import Any
 
 from ..config import split_spec
 from .agent import LIVE_PROMPT, TOOLS, LiveAgent
@@ -58,12 +60,33 @@ def _engine(spec: str | None) -> tuple[str, str]:
     return LIVE_VENDORS.get(vendor, ""), model
 
 
-def make_grounder(cfg, live_spec: str) -> ProviderGrounder | None:
+class LocalFirst:
+    """The finder on this computer; the engine's own when that one is not
+    running or does not see the target."""
+
+    def __init__(self, local: Any, other: "ProviderGrounder | LocalFirst | None"):
+        self.local, self.other, self.name = local, other, local.name
+
+    async def locate(self, target, frame):
+        try:
+            return await self.local.locate(target, frame)
+        except Exception:  # it says so itself, or the server is off
+            return await self.other.locate(target, frame) if self.other is not None else None
+
+
+def make_grounder(cfg, live_spec: str) -> ProviderGrounder | LocalFirst | None:
     """Finds elements on the screenshot when the app does not list them: the
     one the user named (`grounder`), else the Live engine's own. "none" keeps
     the search to the app's own element list."""
     if cfg.grounder == "none":
         return None
+    if split_spec(cfg.grounder)[0] == "lfm3":
+        from ..providers import lfm3
+
+        with suppress(Exception):
+            return LocalFirst(
+                lfm3.create(split_spec(cfg.grounder)[1], cfg), make_grounder(replace(cfg, grounder=""), live_spec)
+            )
     for spec in (cfg.grounder, GROUNDERS.get(_engine(live_spec)[0], "")):
         if spec:
             with suppress(Exception):  # no key for that company: try the next

@@ -5,7 +5,7 @@
 let orbShader = """
 #include <metal_stdlib>
 using namespace metal;
-struct U { float2 view; float2 half_; float phase; float energy; float level; float open; float press; float scale; float spin; float corner; float middle; float3 pad; };
+struct U { float2 view; float2 half_; float phase; float energy; float level; float open; float press; float scale; float spin; float corner; float middle; float ear; float3 pad; };
 struct V { float4 pos [[position]]; };
 vertex V vmain(uint i [[vertex_id]]) {
     float2 p = float2((i << 1) & 2, i & 2); V o; o.pos = float4(p * 2 - 1, 0, 1); return o;
@@ -90,6 +90,9 @@ fragment float4 fmain(V in [[stage_in]], constant U& u [[buffer(0)]]) {
                                          min(in.pos.y / u.scale, u.view.y - in.pos.y / u.scale)));
     float g = (mix(.06, .26, u.energy) + u.level * .25) * (1. - .75 * u.open) * exp(-od / mix(5., 7., u.energy)) * (1. - inside) * edge;
     float shadow = .22 * exp(-max(box(p - float2(0., 3.), u.half_, R), 0.) / 7.) * (1. - inside) * edge;
-    return float4(rgb * inside + col * g, saturate(inside + g + shadow * (1. - g)));
+    float4 orb = float4(rgb * inside + col * g, saturate(inside + g + shadow * (1. - g)));
+    // The microphone is open: a green ring around the shape, wider with the voice.
+    float ring = u.ear * edge * saturate(1.6 + 1.6 * u.level - abs(d - 6. - 2. * u.level));
+    return mix(orb, float4(.20, .84, .45, 1.), ring);
 }
 """

@@ -118,6 +118,7 @@ def _key_vendor(spec: str) -> str | None:
         "off",  # no key needed
         "nemotron",
         "ollama",
+        "lfm3",
     }:
         return None
     if vendor == "structured":

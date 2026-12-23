@@ -6,58 +6,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from rafi.decide import Answer
-from rafi.live.base import LiveEvent
-from rafi.live.routing import needs_plan
 from rafi.server.progress import Progress, Step
 from rafi.types import Frame
 from test_live import jpeg, local_session
 from test_background_recovery import planner
-from test_live_on_demand import helped_agent, HELPER
-
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("нарисуй красный круг", True),
-        ("выбери интрумент и нарисуй красный круг", True),
-        ("открой редактор создай новый файл напиши привет мир", True),
-        ("посмотри на сайте грамота ру как пишется ютуб", True),
-        ("Поищи в Google, кто участник выборов во Франции.", True),
-        ("как пишется слово YouTube.", False),
-        ("Покажи где инструмент Эллипс", False),
-        ("draw a circle in Editor", True),
-        ("How do I delete a layer?", False),
-        ("покажи, где нажать", False),
-        ("не отправь случайно", False),
-    ],
-)
-def test_route(text, expected):
-    assert needs_plan(text) is expected
-
-
-@pytest.mark.parametrize("spoken", [True, False])
-def test_plan_before_live_action(monkeypatch, spoken):
-    async def run():
-        s, agent, sent, ended = await helped_agent(monkeypatch)
-        agent.planner_first = True
-        text = "нарисуй красный круг"
-        try:
-            if spoken:
-                event = LiveEvent("transcript_in", text=text, final=True)
-                await agent._on_event(event)
-                assert event.args["planned"]
-            else:
-                await agent.typed(text)
-            assert s.start.await_args.args == (text,)
-            assert s.start.await_args.kwargs["verified"]
-            assert s.start.await_args.kwargs["provider"] == HELPER
-            sent.assert_not_awaited()
-            s.live_act.assert_not_awaited()
-        finally:
-            ended.set()
-            await s.close()
-
-    asyncio.run(run())
+from test_live_on_demand import HELPER
 
 
 def test_animated_screen_cannot_mask_failed_cycle():
@@ -100,14 +53,13 @@ async def replay(monkeypatch, goal, turns, scores, error=None, *, live=False, ap
     s.request = request
     try:
         if live:
-            from rafi.live.fake import FakeLiveBackend
-
-            monkeypatch.setattr(FakeLiveBackend, "planner_first", True, raising=False)
-            monkeypatch.setattr(FakeLiveBackend, "planner", HELPER, raising=False)
-            assert await s.type_to_live(goal, {"autoClose": True})
-            assert s.live.backend.tools == ["draw", "task"]
+            # Live gave up on it: the same task goes to the planner.
+            await s.live_start()
+            monkeypatch.setattr(type(s.live.backend), "planner", HELPER, raising=False)
+            await s.begin_typed(goal)
             key = s.typed_task
-            await s.typed_send
+            s.live._new_request(goal)
+            assert (await s.live.tool_task("delegate", "its own words"))["ok"]
         else:
             task = await s.start(goal, provider=HELPER, verified=True)
             key = task["task_id"]
@@ -167,9 +119,9 @@ def test_closing_live_never_confirms_pending_request():
         s, _ = local_session()
         try:
             await s.live_start()
-            s.live.planner_first = True
             await s.begin_typed("нарисуй круг")
             key = s.typed_task
+            s.live.reply_due = True
             await s.live_stop()
             assert s.describe(s.tasks.get(key))["state"] == "stopped"
         finally:
@@ -253,32 +205,6 @@ def test_user_refusal_cannot_be_overridden_by_vision(monkeypatch):
         replay(monkeypatch, "напиши привет мир", [['type "привет мир"']], [1.0], approve=False)
     )
     assert d["state"] == "stopped" and not lines and not checks
-
-
-def test_qwen_transcript_does_not_trigger_a_second_response(monkeypatch):
-    from rafi.live.qwen import QwenOmniBackend, RealtimeBackend
-
-    async def stream(self):
-        yield LiveEvent("transcript_in", text="нарисуй круг", final=True)
-        yield LiveEvent("turn_complete")
-
-    async def run():
-        s, agent, _, ended = await helped_agent(monkeypatch)
-        try:
-            qwen = QwenOmniBackend("test", api_key="fixture")
-            qwen.send_text = AsyncMock()
-            monkeypatch.setattr(RealtimeBackend, "events", stream)
-            agent.planner_first = True
-            events = qwen.events()
-            await agent._on_event(await anext(events))
-            await anext(events)
-            s.start.assert_awaited_once()
-            qwen.send_text.assert_not_awaited()
-        finally:
-            ended.set()
-            await s.close()
-
-    asyncio.run(run())
 
 
 def test_held_frame_is_never_sent_and_a_hold_invalidates_an_inflight_verdict():

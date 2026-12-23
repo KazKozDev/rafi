@@ -47,10 +47,9 @@ def test_duplicate_labels_resolve_to_the_open_popover():
     assert found is not None and found[0]["id"] == "popover-archive"
 
 
-def test_without_an_open_container_the_higher_one_still_wins():
+def test_two_of_a_name_with_nothing_on_top_are_left_to_the_model():
     plain = [{k: v for k, v in e.items() if k != "layer"} for e in POPOVER]
-    found = match_ax("archive", plain)
-    assert found is not None and found[0]["id"] == "window-archive"
+    assert match_ax("archive", plain) is None
 
 
 def test_a_better_match_behind_still_wins_over_a_weaker_one_on_top():

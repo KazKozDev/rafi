@@ -848,13 +848,13 @@ def test_the_same_reply_is_not_spoken_twice(monkeypatch, again, acts, heard):
             await agent.typed("find the price")
             await agent._on_event(LiveEvent("audio_out", audio=b"ab"))
             await reply(agent, first)
-            await until(lambda: sent.await_count == 2)  # the review
+            assert sent.await_count == 1  # nothing was done: nothing to review
             if acts:
                 await act(agent, "1", "press enter")
             await agent._on_event(LiveEvent("audio_out", audio=b"cd"))
             await reply(agent, again)
             if acts:  # what an action changed is told once it is reviewed
-                await until(lambda: sent.await_count == 3)
+                await until(lambda: sent.await_count == 2)
                 assert said(s) == [first]
                 await reply(agent, ALL_DONE)
             spoken = [c.args[1] for c in s.emit_media.await_args_list]

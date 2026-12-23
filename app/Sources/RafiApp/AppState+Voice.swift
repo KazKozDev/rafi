@@ -149,11 +149,10 @@ extension AppState {
         listen()
     }
 
-    /// The name is listened for only when Rafi has nothing to do and says
-    /// nothing, so it never hears itself or breaks off its own work.
-    var atWork: Bool {
-        typedLive || TaskBook.activeIndex(session: brainSession, in: tasks) != nil || isSpeaking()
-    }
+    /// The name is listened for unless Rafi speaks (it would hear itself) or
+    /// Live already answers a typed request. A running task does not stop it:
+    /// the user calls the name to correct or stop the work.
+    var atWork: Bool { typedLive || isSpeaking() }
 
     func updateListening() { voiceRouter.rest(atWork) }
 

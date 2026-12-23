@@ -73,7 +73,7 @@ SIMPLE_TOOLS = [
         {"text": "The text"},
         enter={"type": "boolean", "description": "Press Return after it"},
     ),
-    _tool("press_key", "Press a key or a shortcut.", {"key": "For example enter, escape, " + SHORTCUT_KEY + "+l"}),
+    _tool("press_key", "Press a key or a shortcut.", {"key": "The key; join a shortcut with +"}),
     _tool("open_app", "Open a program by its name.", {"name": "The program"}),
     _tool("quit_app", "Quit a program by its name.", {"name": "The program"}),
     _tool("scroll", "Scroll the page.", {"direction": "up or down"}),

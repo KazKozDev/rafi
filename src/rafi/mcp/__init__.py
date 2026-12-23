@@ -177,14 +177,14 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def rafi_point(instruction: str) -> list[str]:
-        """Hand one short mouse step, e.g. 'Click the "Apply" button', to the pointer lane (Dexter).
+        """Hand one short mouse step to the pointer lane (Dexter).
         Its clicks, moves and scrolls run through safety in the current mode. Needs RAFI_POINTER
         and a client capturing one target app."""
         instruction = instruction.strip()
         if not instruction:
             # Otherwise the empty line reaches the command parser and comes back
             # as "invalid command batch", which names neither the tool nor the argument.
-            raise ValueError("point needs an instruction, e.g. 'Click the \"Apply\" button'")
+            raise ValueError("point needs an instruction")
         quoted = instruction.replace("\\", "\\\\").replace('"', '\\"')
         return await bridge.call("act", lines=[f'point "{quoted}"'])
 

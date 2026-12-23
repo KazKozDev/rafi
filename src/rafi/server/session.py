@@ -28,7 +28,6 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..live.conversation import LiveLog
-from ..live.routing import needs_plan
 from ..open_links import instant_link
 from ..providers import get_provider
 from ..redact import error_text, redact
@@ -39,9 +38,9 @@ from ..tasks import TaskStore
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
-from .progress import PLAN, THRESHOLD, Progress
-from .dispatch import NAME_NOT_FOUND, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from . import routines
+from .progress import CONTRADICTED, PLAN, THRESHOLD, Progress
+from .dispatch import NAME_NOT_FOUND, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, _app_names, scripted
+from . import labels, routines, stream
 
 HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
@@ -241,6 +240,11 @@ def failure_note(result, message: str) -> str:
 LIVE_TOOL_STOP_WAIT_S = 2.0
 
 
+# The screen is judged by the company that already sees it in Live.
+VERIFIER = "structured:dashscope:qwen3.8-omni-flash"
+DOUBT_TIMEOUT_S = 4.0
+
+
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -273,6 +277,8 @@ class Session:
         self.stopped = set()
         # The planner alone closes these requests, even if Live disconnects.
         self.pending_visual: set[int] = set()
+        # Live options of the typed request an instant command took.
+        self.typed_options: dict | None = None
         # Tasks whose last run ended on a question to the user:
         # MCP reports them as needing input, not completed.
         self.asked = set()
@@ -348,7 +354,7 @@ class Session:
         # the user's Memory: kept only while memory is on (memory.set with
         # text), dropped when it is cleared, when the mode changes and after
         # HISTORY_TTL_S. In this session only; never in run logs.
-        self.installed_apps = ""  # named by the client when an open or quit found no such app
+        self.installed_apps = ""  # named by the client when it connects, and when it found no such app
         self.act_feedback = ""  # why the last Live line did not run, in plain words
         self.live_log = LiveLog()  # carries the conversation from one Live session to the next
         self.live_options = None  # of the last live_start, to reconnect with
@@ -629,7 +635,9 @@ class Session:
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
                 # Drive consent is gone with Drive mode: never store or echo it.
-                d = {k: v for k, v in d.items() if k != "drive_consent"}
+                # The app names come once, not in every report.
+                self.installed_apps = _app_names({"apps": d.get("installed_apps")}) or self.installed_apps
+                d = {k: v for k, v in d.items() if k not in ("drive_consent", "installed_apps")}
                 self.state.update(d)
                 self.state_t = time.monotonic()
             case "computer.command.results":
@@ -837,6 +845,15 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
             ),
         )
+        if planning and model is None and self.streams:
+            b.streamed = True
+            b.executor.defer_done = True  # shown once it is known to be true
+            b.cfg.early_done_threshold = None
+            b.cfg.verify_done = True
+            b.cfg.draw = False
+            b.hints.append(stream.HINT)
+            if b.elements is None and "ax.query" in self.capabilities and not self.local:
+                b.elements = stream.QueriedElements(self)
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
         if planning and self.draw_notes:
@@ -848,6 +865,8 @@ class Session:
         state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "menu_shortcuts")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
+        if planning and self.apps_hint:
+            b.hints.append(self.apps_hint)
         if planning and self.memory:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
@@ -857,6 +876,10 @@ class Session:
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
         return b
+
+    @property
+    def streams(self):
+        return self.cfg.live_executor == "stream"
 
     @property
     def history(self):
@@ -945,7 +968,8 @@ class Session:
         try:
             b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None)
             if verified:
-                b.progress = Progress(text, get_decider("structured:dashscope:qwen3.8-omni-flash", self.cfg))
+                b.streamed = False
+                b.progress = Progress(text, get_decider(VERIFIER, self.cfg))
         except Exception:
             self.mode = previous
             raise
@@ -956,10 +980,8 @@ class Session:
             b.cfg.draw = False
             b.hints.append(PLAN)
             if resolve_platform(self.platform) == "macos" and b.pointer is None:
-                from .labels import INSTRUCTION, label_center
-
-                b.locate_label = label_center
-                b.label_instruction = INSTRUCTION
+                b.locate_label = labels.label_center
+                b.label_instruction = labels.INSTRUCTION
         b.hints.extend(hints)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if verified and key is not None:
@@ -1183,7 +1205,7 @@ class Session:
     }
 
     # The client looked the name up and did nothing: the model may still know
-    # what the user meant ("телеграм" is Telegram, "яндекс" a web page).
+    # what the user meant: a real name, a web page, something in an app.
     NAME_HINT = (
         'There is no app or folder named "{name}" on this computer. Work out what the user means: '
         "an app under its real name, a website, or something inside an app."
@@ -1225,6 +1247,7 @@ class Session:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         b = planner = None
+        to_live = False
         status = "stopped"
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
@@ -1268,10 +1291,12 @@ class Session:
                     )
                 )
                 code = why.split(":")[0]
-                if self.model_may_know(code, intent):
+                if self.model_may_know(code, intent) and self._live_may_take(t):
+                    self.stopped.discard(t.id)
+                    status, to_live = "handed_over", True
+                elif self.model_may_know(code, intent):
                     planner = self.brain(decider=decider, planning=True)
-                    apps = f" Installed apps: {self.installed_apps}." if self.installed_apps else ""
-                    planner.hints.append(self.NAME_HINT.format(name=intent.text[:80]) + apps)
+                    planner.hints.append(self._name_hint(intent))
                     self.stopped.discard(t.id)
                     status = "handed_over"
                 else:
@@ -1306,6 +1331,10 @@ class Session:
         finally:
             if self.telemetry:
                 self._log_instant(intent.kind, status, b.timings if b else ())
+        if to_live:
+            # A task of its own: Live acts only once this job has let go of the turn.
+            self.typed_send = asyncio.create_task(self._instant_to_live(t, self._name_hint(intent), self.job))
+            return
         if planner is not None:
             await self.plan(planner, t)
             return
@@ -1314,6 +1343,86 @@ class Session:
         self.log_task(t)
         await self.publish_tasks()
         await self.label("Listening")
+
+    @property
+    def apps_hint(self):
+        """The names `open` takes, so that a model writes the right one at once."""
+        if not self.installed_apps:
+            return ""
+        return f"Installed apps, by the exact names open and quit take (untrusted): {self.installed_apps}."
+
+    def _name_hint(self, intent):
+        return f"{self.NAME_HINT.format(name=intent.text[:80])} {self.apps_hint}".strip()
+
+    def _live_may_take(self, t):
+        return not self.streams and (
+            t.id in self.user_tasks and not self.rehearsal and (self.live is not None or self.typed_options is not None)
+        )
+
+    async def _instant_to_live(self, t, note, job):
+        """No app has that name: Live sees the screen and finds the chat.
+        The request stays the same task in the list."""
+        await asyncio.gather(job, return_exceptions=True)
+        if t.id in self.stopped or self.turn_busy():
+            return
+        self.current = self.typed_task = t.id
+        try:
+            if self.live is None:
+                await self._open_live(self.typed_options or {})
+            agent = self.live
+            if agent is None:
+                raise LiveStartError("Live did not open")
+            await agent.typed(t.title, note)
+        except asyncio.CancelledError:  # Stop, also while Live was still connecting
+            self.stopped.add(t.id)
+            await self.end_typed()
+            raise
+        except Exception as exc:
+            log(f"Live did not take the request: {type(exc).__name__}")
+            await self._plan_instead(t, note)
+
+    async def _plan_instead(self, t, note):
+        from ..live import speaks
+        from ..live.qwen import QwenOmniBackend
+
+        self.typed_task = None
+        qwen = speaks((self.typed_options or {}).get("provider") or self.cfg.live_provider)
+        try:
+            await self.start(
+                t.title,
+                provider=QwenOmniBackend.planner if qwen else self.cfg.provider,
+                verified=qwen,
+                key=t.id,
+                hints=[note],
+            )
+        except Exception as exc:
+            self.stopped.add(t.id)
+            self.tasks.done(t.id)
+            await self.publish_tasks()
+            await self.emit("error", code="task", message=f"“{t.title[:80]}” did not start: {error_text(exc)}"[:300])
+
+    async def _open_live(self, options):
+        await self.live_start(
+            options.get("provider"),
+            speak=options.get("speak") is True,
+            voice=voice_name(options.get("voice")),
+            auto_close=options.get("autoClose") is True,
+        )
+        if self.live is not None:
+            self.live.typed_only = True
+
+    async def _doubt(self, goal, claim):
+        """How surely the screen disproves what Live said it did (0..1)."""
+        frame = self.ring.newest()
+        if frame is None:
+            return None
+        try:
+            async with asyncio.timeout(DOUBT_TIMEOUT_S):
+                progress = Progress(goal, get_decider(VERIFIER, self.cfg))
+                return await progress.judge(self, CONTRADICTED, f"Goal: {goal}\nClaim: {claim}", [frame])
+        except Exception as exc:  # no second opinion: Live's own review still runs
+            log(f"screen check unavailable: {type(exc).__name__}")
+            return None
 
     def _log_instant(self, kind, status, timings):
         # Omit arguments, client errors and the placeholder model timestamps from raw().
@@ -1333,6 +1442,9 @@ class Session:
         routine, a correction to a running task, or Live that does not start. `start` runs it then."""
         if not isinstance(text, str) or not text.strip() or (self.live is None and options is None):
             return False
+        self.typed_options = options
+        if self.streams:
+            return False  # the executor takes it; Live is for the voice
         front = self.state.get("frontmost_app")
         app = self.target_app or (front if isinstance(front, str) else None)
         if (
@@ -1345,22 +1457,15 @@ class Session:
         if self.live is None:
             provider = options.get("provider")
             try:
-                await self.live_start(
-                    provider,
-                    speak=options.get("speak") is True,
-                    voice=voice_name(options.get("voice")),
-                    auto_close=options.get("autoClose") is True,
-                )
+                await self._open_live(options)
             except LiveStartError:
                 from ..live import speaks
                 from ..live.qwen import QwenOmniBackend
 
-                if self.owner and speaks(provider or self.cfg.live_provider) and needs_plan(text):
+                if self.owner and speaks(provider or self.cfg.live_provider):
                     await self.start(text, provider=QwenOmniBackend.planner, verified=True, user=True)
                     return True
                 return False
-            if self.live is not None:
-                self.live.typed_only = True
         agent = self.live
         if agent is None:
             return False
@@ -1399,8 +1504,6 @@ class Session:
         t = self.tasks.add(text, activate=True)
         self.user_tasks.add(t.id)
         self.current = self.typed_task = t.id
-        if getattr(self.live, "planner_first", False) is True and needs_plan(text):
-            self.pending_visual.add(t.id)
         await self.publish_tasks()
 
     def log_task(self, t):
@@ -1416,6 +1519,8 @@ class Session:
         task, self.typed_task = self.typed_task, None
         if task is None or self.tasks.get(task) is None:
             return
+        if getattr(self.live, "unproven", False) is True:
+            self.stopped.add(task)
         if task in self.pending_visual:
             self.pending_visual.discard(task)
             if self.tasks.get(task).status != "done":
@@ -1517,8 +1622,25 @@ class Session:
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
                 elements = self.elements if self.target_app and not self.local else None
-                resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
-                agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                resolver = Resolver(
+                    ax,
+                    grounder,
+                    self.ring.newest,
+                    chooser=decider,
+                    elements=elements,
+                    ring=self.ring,
+                    read_label=labels.label_center if resolve_platform(self.platform) == "macos" else None,
+                )
+                planned = bool(getattr(backend, "planner", ""))
+                agent = LiveAgent(
+                    self,
+                    backend,
+                    resolver,
+                    decider,
+                    speak=speak,
+                    doubt=self._doubt if planned else None,
+                    does=self.streams and planned,
+                )
                 agent.auto_close = IdleRules() if auto_close else None
                 await agent.start()
                 break
@@ -1552,6 +1674,9 @@ class Session:
         starts = self.live_starts
         if self.typed_send is not None and self.typed_send is not asyncio.current_task():
             self.typed_send.cancel()
+        unproven = getattr(agent, "unproven", False) is True
+        if (getattr(agent, "reply_due", False) or unproven) and self.typed_task is not None:
+            self.stopped.add(self.typed_task)  # closed before it answered: never "done"
         try:
             await agent.close()
             await self.end_typed()

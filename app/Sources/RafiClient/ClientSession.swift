@@ -177,6 +177,8 @@ public final class ClientSession {
     public func setVoiceVolume(_ volume: Double) { voice.volume = volume }
     public func setPace(_ pace: Double) { work.async { [executor] in executor.pace = pace } }
     var lastState: ClientState?
+    /// The installed apps went to the brain on this connection.
+    private var appsNamed = false
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
     var lastRanCmd: String?  // cmd_id of the last command this client finished
@@ -843,6 +845,10 @@ public final class ClientSession {
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
         guard coarse != lastState else { return }
         lastState = coarse
+        if !appsNamed, config.targetApp == nil {
+            appsNamed = true
+            s.installed_apps = executor.installedApps().joined(separator: ", ")
+        }
         let data = (try? JSONValue.from(s)) ?? [:]
         connection.send(Envelope(type: EventType.clientState, session: sessionID, ts: clock.now(), data: data))
     }

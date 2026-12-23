@@ -22,7 +22,7 @@ from .base import LiveEvent, Usage
 
 FIXTURE_SCRIPT: list[list[tuple[str, dict]]] = [
     [("act", {"lines": ['click @"search field"', 'type "Jev"', "press enter"]})],
-    [("act", {"lines": ['click @"second result"']}), ("check", {"question": "Is the second result opened?"})],
+    [("act", {"lines": ['click @"Jev result 2"']}), ("check", {"question": "Is the second result opened?"})],
 ]
 
 

@@ -38,8 +38,10 @@ make bench-speed
 
 - **Live** streams the microphone and screen frames to the model you picked. Typed and spoken requests share a conversation. Instant commands ("scroll down") use no model.
 - **Live opens when you need it.** While it is closed the Mac app listens for the name "Rafi" on this Mac (Apple's on-device recognition; Settings > Voice). The name, a typed request or the microphone button opens Live, and the words said while it connects are sent too. A few seconds after a spoken request is done Live closes by itself. A typed request opens it without the microphone and closes it as soon as it is answered; then nothing is sent until you type again or say the name.
-- With Qwen Omni, common Russian and English commands go straight to DeepSeek on DashScope. Live handles conversation and explicit screen annotations and can delegate other requests. The planner uses app controls for edits. DeepSeek receives a fresh screenshot and the command outcome for its next decision. A separate Qwen vision call checks uncertain text edits and the final result against your request. Missing evidence stops the task. This adds latency and billable calls. The safety gate still runs independently.
-- For labelled controls on macOS, the Qwen planner can use `point "Create"` to click the center of a unique text match. Apple Vision reads the captured frame locally. An ambiguous label needs another approach.
+- **Live acts first.** Qwen Omni sees the screen and works the computer itself. When it is stuck, DeepSeek on DashScope takes over the same request, checks a fresh screenshot after every step and finishes only when a separate Qwen vision call confirms the result.
+- After Live has acted, a separate Qwen vision call compares its answer with the screen. If the screen disproves it, Live gets one more try and then DeepSeek takes over. This adds a billable call per review and up to 4 seconds. The safety gate still runs independently.
+- A name that is no app ("open Anna") goes on to Live, which looks for it on the screen.
+- Named controls on macOS are found through Accessibility first, then by exact text read on this computer with Apple Vision, then by the vision model. A planner's click written against an older screenshot runs only if the place around its target still looks the same; otherwise the target has to be found again.
 - Run `make bench-planner` to replay regressions for UI interaction and web lookup. The offline benchmark scripts the planner, client acknowledgements and visual scores. It tests control flow without measuring model accuracy or touching the desktop.
 - **Rafi does not listen while it works or speaks.** With Qwen Omni the microphone is silent from its first action or word until the request is done, so it cannot interrupt itself. Click the orb or press Esc twice to stop it. Replies are spoken if Settings > Voice > Speak replies aloud is on; with Qwen Omni you pick a female or male voice there.
 - For a while after a spoken request (2 minutes, or what Settings > Voice says; it can be off) you can go on without the name: the text of what you say goes to the planner's model, which answers whether it is meant for Rafi. If it is, Live opens again and knows what was done before. Esc twice or Stop ends this.
@@ -52,6 +54,8 @@ make bench-speed
 Edit `~/.config/rafi/config.toml`:
 - `provider`: `dashscope:qwen3.8-omni-flash` | `gemini:gemini-3.5-flash-lite` | `ollama:gemma4`
 - `live_provider`: `qwen:qwen3.8-omni-flash-realtime` | `gemini-live:gemini-live-1` | `ollama:gemma4`
+- `live_executor`: `tools` (default, the Live model acts through tool calls) | `stream` (Live listens and speaks, `provider` writes command lines that run at once, on numbered elements)
+- `grounder`: `lfm3:computer-use` finds elements on this computer first (run `make grounder`, 2.2 GB on disk and about as much memory); the Live engine's own finder steps in when it does not see the target. Off by default
 - `decider`: `local` (offline zero-latency safety gate)
 - `stt_language`: the language you speak, as an ISO 639-1 code (e.g. `ru`, `en`)
 

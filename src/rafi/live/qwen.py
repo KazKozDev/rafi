@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 from PIL import Image
 
+from ..commands import model_space
 from ..providers.base import ProviderError
 
 from ..types import Frame
@@ -59,7 +60,6 @@ def fitted(frame: Frame, limit: int = MAX_IMAGE_CHARS) -> str:
 
 
 class QwenOmniBackend(RealtimeBackend):
-    planner_first = True
     frame_on_speech = True
     _speaking = False
     _last_frame = -1e9
@@ -78,6 +78,7 @@ class QwenOmniBackend(RealtimeBackend):
     def __init__(self, *args, base_url: str = DEFAULT_BASE_URL, voice: str | None = None, **kw):
         super().__init__(*args, base_url=base_url, **kw)
         self.voice = voice  # None: the model's default
+        self.coordinate_space = model_space(self.model)
         # With a shorter pause it cuts a sentence at every comma and acts on the pieces.
         self.silence_ms = max(self.silence_ms, SENTENCE_PAUSE_MS)
         self._audio_lock = asyncio.Lock()
@@ -106,7 +107,7 @@ class QwenOmniBackend(RealtimeBackend):
             elif event.kind == "tool_call":
                 self._open_calls = self._open_calls | {event.call_id}
             yield event
-            if event.kind == "transcript_in" and event.final and event.text.strip() and not event.args.get("planned"):
+            if event.kind == "transcript_in" and event.final and event.text.strip():
                 await self.send_text(HEARD.format(text=event.text.strip()))
             if event.kind == "error" and event.text.startswith(BROKEN_SESSION):
                 yield LiveEvent("closed")  # it answers nothing more and hangs up ten seconds later
