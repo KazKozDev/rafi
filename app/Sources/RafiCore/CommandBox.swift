@@ -36,7 +36,7 @@ public enum CommandBox {
     public static func openShortcutProblem(open: Shortcut?, talk: Shortcut, stop: Shortcut?,
                                            systemHeld: Bool, registered: Bool = true) -> String? {
         guard let open else { return nil }
-        let fix = "Pick another in Settings > Shortcuts > Open the command box."
+        let fix = "Pick another in Settings > Shortcuts > Open Rafi."
         if open == talk { return "\(open.display) is your talk shortcut, so it cannot also open the command box. \(fix)" }
         if open == stop { return "\(open.display) is your stop shortcut, so it cannot also open the command box. \(fix)" }
         if systemHeld { return "\(open.display) switches the keyboard input source on this Mac. \(fix)" }
@@ -44,7 +44,7 @@ public enum CommandBox {
         return nil
     }
 
-    // Placement (public #1007, #854). Every rect is in AppKit screen
+    // Placement. Every rect is in AppKit screen
     // coordinates (origin bottom-left of the main display; a display above
     // it has y above its height). `visibleFrame` is NSScreen.visibleFrame:
     // the screen without the menu bar (and the notch strip beside it) and

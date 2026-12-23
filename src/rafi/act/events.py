@@ -36,7 +36,7 @@ class OSEvent:
         if self.kind in {"key_down", "key_up"}:
             if sys.platform == "win32":
                 # The Windows backend sends the key name's virtual-key code and
-                # ignores the Quartz code and flags (public #290, #1260).
+                # ignores the Quartz code and flags.
                 from .windows import VK_NAMES
 
                 vk = VK_NAMES.get(self.key or "")

@@ -304,7 +304,7 @@ def test_joiners_only_tighten():
         assert risky(text) or not _risky_before_joiners(text), repr(text)
 
 
-# ---------------------------------------------- gate level (public issue #271)
+# ---------------------------------------------- gate level
 # One fixed pixel click (it names no element, so the offline check reads the
 # task) and only the task description varies. Each case runs with no decider
 # configured and with a decider that times out; the offline check answers

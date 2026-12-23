@@ -7,7 +7,7 @@
   2. The python.org Windows embeddable Python (pinned version and SHA-256
      below). Its python.exe, DLLs and .pyd files are signed by the Python
      Software Foundation, so Windows Smart App Control (signed or reputable
-     code only) lets the brain start (public #810: the unsigned
+     code only) lets the brain start (the unsigned
      python-build-standalone _asyncio.pyd and _overlapped.pyd were blocked).
      The build fails unless each one is validly signed by its exact expected
      signer (the PSF, or Microsoft for the two Visual C++ runtime DLLs).
@@ -235,7 +235,7 @@ if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
 # The launchers: rafi.cmd (the Start menu entry) starts the brain through
 # rafi-brain.cmd and asks for tasks; bin\rafi-brain.cmd runs that one
-# from PATH, which holds only bin\ (public #1105). cmd.exe runs them, so no
+# from PATH, which holds only bin\. cmd.exe runs them, so no
 # new program ships. Written with CRLF line ends: cmd can miss a `goto` label
 # in a file with LF only, whatever the checkout's line ends are.
 function Test-Ascii([string] $Text) { -not @($Text.ToCharArray() | Where-Object { [int] $_ -gt 127 }) }

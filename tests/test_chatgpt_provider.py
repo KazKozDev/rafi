@@ -643,7 +643,7 @@ def test_approval_requests_are_cancelled():
     assert {"id": 9, "result": {"decision": "cancel"}} in t.sent
 
 
-# What Codex sent in public issue #1492: the API's JSON body as its message.
+# What Codex sent: the API's JSON body as its message.
 PLAN_MODEL_ERROR = json.dumps(
     {
         "type": "error",
@@ -780,7 +780,7 @@ def test_a_hung_turn_times_out_and_is_interrupted(codex, monkeypatch):
 
 
 def test_codex_login_works_without_restarting_the_brain(codex):
-    """Public #1533: a brain started while Codex was signed out kept that
+    """A brain started while Codex was signed out kept that
     app-server, so `codex login` was ignored until Rafi restarted."""
     codex.mode("signed-out")
     p = provider_for(codex)

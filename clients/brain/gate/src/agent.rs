@@ -1,5 +1,5 @@
-//! Typed commands that start another Rafi agent (public #63, #298) and
-//! backslash-newline continuations (#322). Port of `join_continuations`,
+//! Typed commands that start another Rafi agent and
+//! backslash-newline continuations. Port of `join_continuations`,
 //! `at_command_position` and `starts_rafi_agent` in
 //! `rafi/safety/gate.py`.
 //!
@@ -10,8 +10,8 @@
 //! `pypatterns.rs` and translated by `rafi_pycompat::pattern`; an engine
 //! error (the backtrack limit) denies.
 //!
-//! Started from public PRs #1033 (1433223xiao: this module's structure and
-//! tests) and #1027 (WILLYYDS: the timing test at the cap).
+//! Started from the work of 1433223xiao (this module's structure and
+//! tests) and WILLYYDS (the timing test at the cap).
 
 use std::sync::OnceLock;
 
@@ -176,7 +176,7 @@ mod tests {
         "uvx rafi run --live --yes-live --text hi",
         "uv tool run rafi run --live --yes-live",
         "~/.local/bin/rafi run --live --yes-live --text hi",
-        "fr''eefall run --live --yes-live --text hi",
+        "ra''fiki run --live --yes-live --text hi",
         "cd ~; rafi run --live --yes-live --text hi",
         "true && rafi run --live --no-confirm --text hi",
         "rafi-client connect --mode drive --confirmations off",

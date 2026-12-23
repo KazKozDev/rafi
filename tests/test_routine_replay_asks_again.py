@@ -1,4 +1,4 @@
-"""Release-lead checks for saved-task replay (#138, public #539).
+"""Release-lead checks for saved-task replay.
 
 Each replayed step goes through the safety gate as if it were new. A yes
 given while recording or in an earlier replay is never reused: sends,
@@ -114,7 +114,7 @@ def test_esc_twice_during_a_replay_stops_before_the_next_step(tmp_path, monkeypa
 
 def test_a_step_stopped_before_it_was_sent_ends_the_replay(tmp_path, monkeypatch):
     """A stop that lands between the gate and the send leaves the line unsent:
-    the replay must not move on to the next step or report done (public #1219)."""
+    the replay must not move on to the next step or report done."""
     from rafi.act.executor import ExecResult
     from rafi.brain.loop import STOPPED_BEFORE_SEND
     from rafi.server.dispatch import WireSink

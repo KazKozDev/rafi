@@ -71,7 +71,7 @@ public struct CompanionNotice: Equatable, Sendable {
 
     /// The next step for each model failure, in the words the brain uses
     /// (providers/base.py `next_step`).
-    static let keyStep = "Re-enter the key in Settings > Models."
+    static let keyStep = "Re-enter the key in Settings > Intelligence."
     static let quotaStep = "Wait a minute or pick another model."
     static let slowStep = "Try again, or pick a faster model."
     static let networkStep = "Check your connection or proxy, then try again."
@@ -123,7 +123,7 @@ public struct CompanionNotice: Equatable, Sendable {
         return CompanionNotice(
             short: "Can't reach the brain",
             full: "Rafi could not reach the brain after \(tries) tries" + (why.isEmpty ? "" : " (\(why))")
-                + ". Check Settings > Brain, or ask again to try once more.")
+                + ". Check Settings > Advanced, or ask again to try once more.")
     }
 
     // MARK: - Live

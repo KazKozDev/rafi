@@ -49,7 +49,7 @@ def test_local_servers_loopback_does_not_hit_proxy(monkeypatch):
 
 
 def test_local_servers_sends_bearer_auth_when_ollama_api_key_is_set(monkeypatch):
-    # public #1276, #1283: Ollama's key goes to Ollama's address only.
+    # Ollama's key goes to Ollama's address only.
     token = "-".join(["synthetic", "ollama", "doctor"])
     monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
     seen_headers: dict[int, str | None] = {}

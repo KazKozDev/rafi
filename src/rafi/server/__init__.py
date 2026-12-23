@@ -7,6 +7,7 @@ user profile's ACLs, and every request must carry that token.
 """
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import secrets
+import signal
 import struct
 import sys
 import tempfile
@@ -44,8 +46,7 @@ def socket_path(port):
     return directory / f"control-{port}.sock"
 
 
-# The app that starts this brain puts a fresh random token here (public
-# #958). Read once and removed from the environment, so programs the brain
+# The app that starts this brain puts a fresh random token here. Read once and removed from the environment, so programs the brain
 # starts never inherit it; never logged, never written anywhere.
 OWNER_TOKEN_ENV = "RAFI_OWNER_TOKEN"
 
@@ -73,7 +74,7 @@ def _valid_nonce(nonce) -> bool:
 # Task ids stay numeric and fit a JSON safe integer, but each brain process
 # starts in its own block: a random 35-bit prefix times the block size. A
 # reconnect keeps counting from the same Hub, while an id from before a brain
-# restart never names a newer task (public #1159). Hubs in one process get
+# restart never names a newer task. Hubs in one process get
 # successive blocks so their ids cannot collide either.
 _TASK_ID_BLOCK = 100_000
 _TASK_ID_PREFIX_BITS = 35  # max id ~3.4e15, below 2**53
@@ -98,9 +99,9 @@ class Hub:
         self._owner_token = owner_token
         # Task ids for every session of this brain: a reconnect starts a new
         # session but never reuses an id, so an MCP client polling an id from
-        # before it gets "unknown task", not a newer task (public #1039). The
+        # before it gets "unknown task", not a newer task. The
         # starting block is per process, so a task id from before a brain
-        # restart cannot name a task of the new process either (public #1159).
+        # restart cannot name a task of the new process either.
         self.task_ids = functools.partial(next, itertools.count(_task_id_start()))
         self._nonces = set()  # owner nonces already used: a proof is good once
         self._control_tasks: set[asyncio.Task] = set()  # control requests in flight
@@ -217,7 +218,7 @@ class Hub:
         for them to end. Without this, closing the control server waits for
         each one (Python 3.12 waits for open connections), so a request that
         waits on the app (observe before the first frame) held the shutdown
-        for seconds before the app sessions closed (public #974)."""
+        for seconds before the app sessions closed."""
         tasks = [t for t in self._control_tasks if t is not asyncio.current_task() and not t.done()]
         for t in tasks:
             t.cancel()
@@ -285,6 +286,19 @@ def ws_logger() -> logging.Logger:
     return log
 
 
+def _remove_on_quit(path):
+    """The app ends its brain with SIGTERM, which skips every cleanup: take
+    the socket file away first, then end as before."""
+
+    def quit_now():
+        path.unlink(missing_ok=True)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    with contextlib.suppress(RuntimeError, ValueError):  # not the main thread: it gets no signals
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, quit_now)
+
+
 async def serve(host, port, cfg):
     hub = Hub(cfg, owner_token=take_owner_token())
     path = socket_path(port)
@@ -293,6 +307,7 @@ async def serve(host, port, cfg):
             control = await _start_windows_control(hub, path)
         else:
             control = await asyncio.start_unix_server(hub.control, path)
+            _remove_on_quit(path)
         async with control:
             try:
                 await asyncio.Future()

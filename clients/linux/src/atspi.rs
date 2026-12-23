@@ -386,7 +386,7 @@ pub mod tests {
 
     #[test]
     fn a_press_is_found_whatever_the_desktop_language() {
-        // #1142: GTK under LANG=de_DE names a button's action "Klicken" in
+        // GTK under LANG=de_DE names a button's action "Klicken" in
         // GetActions; GetName(0) still says "click".
         let localized = vec!["Klicken".to_string()];
         let untranslated = |i: i32| (i == 0).then(|| "click".to_string());

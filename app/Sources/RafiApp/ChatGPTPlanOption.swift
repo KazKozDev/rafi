@@ -39,7 +39,7 @@ extension AppState {
     }
 
     /// The offer's button. Returns false when there is nothing to switch to
-    /// (the caller opens Settings > Models). A new company gets the
+    /// (the caller opens Settings > Intelligence). A new company gets the
     /// disclosure again before any frame goes to it (connect() waits for it).
     @discardableResult
     func acceptModelOffer() -> Bool {
@@ -154,7 +154,7 @@ extension AppState {
     }
 
     /// The sign-in worked: select the plan, or restart a brain already on it
-    /// so the Codex app-server it keeps reads the new sign-in (public #1533).
+    /// so the Codex app-server it keeps reads the new sign-in.
     func useNewChatGPTSignIn() {
         if !agentAccounts.isEmpty { agentAccounts[.codex] = .signedIn }  // onboarding's list shows it at once
         if !useChatGPTPlan {

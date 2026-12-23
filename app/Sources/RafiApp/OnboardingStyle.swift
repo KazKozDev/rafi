@@ -9,11 +9,11 @@ enum OB {
     struct Pair: Equatable { let light: UInt32, dark: UInt32 }
 
     // Text and surfaces
-    static let inkHex = Pair(light: 0x15171C, dark: 0xFAFAFA)
-    static let ink2Hex = Pair(light: 0x50555F, dark: 0xBFBFC5)
-    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x101011)
-    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x1D1D20)
-    static let cardOnHex = Pair(light: 0xEDEDF0, dark: 0x29292D)
+    static let inkHex = Pair(light: 0x15171C, dark: 0xF5F5F7)
+    static let ink2Hex = Pair(light: 0x50555F, dark: 0xA1A1A6)
+    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x18181A)
+    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x242426)
+    static let cardOnHex = Pair(light: 0xEDEDF0, dark: 0x2E2E31)
     /// Buttons and the selected border. The label on it passes AA in both modes.
     static let actionHex = Pair(light: 0x101011, dark: 0xFAFAFA)
     static let actionTextHex = Pair(light: 0xFFFFFF, dark: 0x101011)

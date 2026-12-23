@@ -207,8 +207,12 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("closed")
                 return
             kind = ev.get("type", "")
-            if kind in ("response.output_text.delta", "response.output_audio_transcript.delta",
-                        "response.text.delta", "response.audio_transcript.delta"):
+            if kind in (
+                "response.output_text.delta",
+                "response.output_audio_transcript.delta",
+                "response.text.delta",
+                "response.audio_transcript.delta",
+            ):
                 yield LiveEvent("transcript_out", text=ev.get("delta", ""))
             elif kind in ("response.output_audio.delta", "response.audio.delta"):
                 yield LiveEvent("audio_out", audio=base64.b64decode(ev.get("delta", "")))
@@ -240,7 +244,9 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("turn_complete")
             elif kind == "error":
                 err = ev.get("error") or {}
-                yield LiveEvent("error", text=": ".join(str(err[k]) for k in ("code", "message") if err.get(k)) or "error")
+                yield LiveEvent(
+                    "error", text=": ".join(str(err[k]) for k in ("code", "message") if err.get(k)) or "error"
+                )
 
     async def close(self) -> None:
         cm, self._cm, self._ws = self._cm, None, None

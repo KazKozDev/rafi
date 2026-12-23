@@ -1,4 +1,4 @@
-"""A stream can have valid events and still give the planner no text (#832)."""
+"""A stream can have valid events and still give the planner no text."""
 
 import asyncio
 

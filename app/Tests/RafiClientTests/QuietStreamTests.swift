@@ -4,7 +4,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// Public #1307: on a quiet 1x external display ScreenCaptureKit sent no
+/// On a quiet 1x external display ScreenCaptureKit sent no
 /// callbacks for 8.9 s, and the heartbeat ran only inside a callback. A
 /// watchdog now asks for one fresh screenshot when the stream is silent for
 /// a whole heartbeat, and handles it like a stream frame.

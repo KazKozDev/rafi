@@ -56,16 +56,14 @@ timeout on every job, no `continue-on-error`. A test that cannot pass on
 Windows yet is skipped by name in `tests/conftest.py` with its reason and
 issue, never the whole job.
 
-
 ## How we review contributions
 
 Rafi can see your screen and act in your apps, and many people send
 changes, so every change goes through the same steps:
 
 - **Read by the maintainer.** Every change is reviewed by the maintainer
-  before it lands (`.github/CODEOWNERS`).
-- **Outside pull requests are ported, not merged as they are** (since 15
-  December 2026; the first 16 were merged directly). When we take a change
+  before it lands.
+- **Outside pull requests are ported, not merged as they are.** When we take a change
   from an outside pull request, we write it into our own tree with its
   tests, name the pull request in the commit and add its author as a
   co-author (`Co-authored-by`), so you keep the credit.
@@ -79,6 +77,12 @@ changes, so every change goes through the same steps:
   answers no unless told otherwise, and Space or Return asks when Rafi
   cannot tell what it would press. Quitting an app or closing a window or
   tab asks even with confirmations off. Details: [SECURITY.md](SECURITY.md).
+
+## License of contributions
+
+Rafi is free for noncommercial use and sold for commercial use ([LICENSE](LICENSE)).
+By sending a change you confirm that it is yours to give, and allow KazKozDev
+to distribute it under both the noncommercial and the commercial license.
 
 ## Rules
 

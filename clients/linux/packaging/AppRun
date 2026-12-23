@@ -98,7 +98,7 @@ RAFI_OWNER_TOKEN=$("$PY" -I -c 'import secrets; print(secrets.token_hex(32))')
 RAFI_OWNER_BRAIN=ws://127.0.0.1:8765/v1/session
 export RAFI_OWNER_TOKEN RAFI_OWNER_BRAIN
 # The brain keeps the shell's keys, but a hosted safety check or speech-to-text
-# only when named (public #1250); `Rafi.AppImage brain` run by hand does not add it.
+# only when named; `Rafi.AppImage brain` run by hand does not add it.
 ( brain --only-named-hosted ) &
 BRAIN=$!
 i=0

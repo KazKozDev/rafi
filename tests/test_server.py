@@ -190,7 +190,6 @@ def test_confirmation_denies_a_risky_line(monkeypatch):
     asyncio.run(run())
 
 
-
 def test_drive_consent_omitted_from_planner_hints():
     async def run():
         async with client() as (ws, s):

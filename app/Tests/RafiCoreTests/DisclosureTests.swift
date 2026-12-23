@@ -27,7 +27,7 @@ import Testing
         // OpenAI stays named with its key saved even with local voice: the safety check uses it.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: true, voiceLocal: true)
             == ["Anthropic", "OpenAI"])
-        // The ChatGPT plan and a remote Ollama are still named (#53).
+        // The ChatGPT plan and a remote Ollama are still named.
         #expect(Disclosure.recipients(provider: "OpenAI", model: "gpt-6-luna", liveProvider: nil, openAIKey: false, voiceLocal: true)
             == ["OpenAI"])
         #expect(Disclosure.recipients(provider: "Local", liveProvider: "gemini-live:x", openAIKey: false,
@@ -261,7 +261,7 @@ import Testing
         #expect(priv?["confirmations"] as? Bool == false)
     }
 
-    /// Public #1250: the planner, safety check and speech-to-text a connected
+    /// The planner, safety check and speech-to-text a connected
     /// brain reports are named, so a brain started by hand with an OpenAI key
     /// in its shell never sends to OpenAI under "Stays on this Mac".
     @Test func whatTheConnectedBrainReportsIsNamed() {

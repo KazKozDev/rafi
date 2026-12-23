@@ -121,7 +121,7 @@ pub struct Patterns {
     pub expand_collapse: bool,
     pub value: bool,
     /// LegacyIAccessiblePattern: classic Win32 controls that offer none of
-    /// the patterns above still have a default action (from public #75).
+    /// the patterns above still have a default action.
     pub default_action: bool,
 }
 
@@ -266,7 +266,7 @@ impl UiaAct {
 /// Pick the pattern for an action, without the pointer. `current` is the
 /// field's ValuePattern.Value read just before (never for a password field);
 /// typed text is appended to it. `background` is the session mode: in
-/// Background mode the client must not steal foreground focus (#747), so
+/// Background mode the client must not steal foreground focus, so
 /// actions whose whole point is focusing are refused with a recoverable
 /// `background_focus` error the planner can work around (invoke by
 /// coordinate, or switch modes). Invoke/SetValue still run: refusing
@@ -592,7 +592,7 @@ mod tests {
     }
     #[test]
     fn background_refuses_focus_stealing_actions() {
-        // #747: in Background mode, Focus and Press-on-a-field (which plans
+        // In Background mode, Focus and Press-on-a-field (which plans
         // to Focus) would steal the foreground window. Refuse recoverably.
         let button = UiaElement {
             control_type: control::BUTTON,

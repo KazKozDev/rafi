@@ -42,6 +42,7 @@ func onboardingState() -> AppState {
     let suite = "ai.rafi.app.onboarding-tests"
     let store = UserDefaults(suiteName: suite)!  // never the real settings
     store.removePersistentDomain(forName: suite)
+    HistoryStore.enabled = false  // never the user's own history
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt  // no `codex` process in tests

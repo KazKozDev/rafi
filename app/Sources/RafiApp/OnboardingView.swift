@@ -197,7 +197,7 @@ struct OnboardingView: View {
     /// the sidebar's fill; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 8) {
-            RafiMark().frame(width: 18, height: 18)
+            if let logo = AppResources.logo { Image(nsImage: logo).resizable().frame(width: 20, height: 20).clipShape(Circle()).accessibilityHidden(true) }
             Text("Rafi").font(T.headline).foregroundStyle(OB.ink)
                 .accessibilityHidden(true)
             Spacer()
@@ -426,7 +426,7 @@ struct OnboardingView: View {
                 safetyRow(lead: Image(systemName: "hand.raised.fill").font(T.body).foregroundStyle(OB.ink2),
                           text: state.confirmRisky
                             ? "It asks first before sends, deletes, purchases, payments and passwords."
-                            : "Asking first is off. Turn it on in Settings > Safety.")
+                            : "Asking first is off. Turn it on in Settings > Behavior.")
             }
             VStack(spacing: 0) {
                 OBSwitch(title: "Open Rafi at login", detail: launchNote,

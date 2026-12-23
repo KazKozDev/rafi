@@ -1,4 +1,4 @@
-"""Stop is honoured right before every send (#127).
+"""Stop is honoured right before every send.
 
 The brain checked the kill switch and `interrupted` only on entry to
 `_dispatch`. A stop that landed while the line waited for the gate (a decider
@@ -11,7 +11,7 @@ check. These only make stopping stricter. No model calls, no OS input.
 In the CLI the user answers a confirmation at the terminal, and the input
 monitor sees those keys ("user key_down"): they are the answer, not a
 takeover, so the approved line is still sent. The kill switch and a mouse
-takeover still skip it (public #327 by Theskr142 found the same case).
+takeover still skip it (by Theskr142 found the same case).
 """
 
 import asyncio
@@ -359,7 +359,7 @@ def test_on_the_app_path_input_during_the_confirmation_still_skips():
 
 @pytest.mark.parametrize("stop", [False, True])
 def test_a_typed_yes_at_the_prompt_types_the_line_in_a_full_run(stop):
-    # Ported from public #327 (Theskr142): the whole CLI loop, not one line.
+    # Ported from Theskr142's work: the whole CLI loop, not one line.
     from test_brain import make
 
     brain, _, backend, _ = make(
@@ -405,7 +405,7 @@ def test_a_skipped_line_does_not_count_toward_the_repeat_guard():
     assert brain._turn_actions == ["click 10 10"]
 
 
-# ------------------------------------------------ a skipped click and the no-change done check (#231)
+# ------------------------------------------------ a skipped click and the no-change done check
 def test_a_skipped_click_is_not_the_turns_click_for_the_no_change_done_check():
     # A click that changes nothing refuses a done in the same turn. A click a
     # stop skipped never reached the screen, so it is not that click.

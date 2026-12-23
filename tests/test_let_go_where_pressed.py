@@ -1,4 +1,4 @@
-"""Review findings 5 and 6 on #73: the mouse button is let go where
+"""Review findings 5 and 6: the mouse button is let go where
 it went down, not over whatever a drag ended on.
 
 5. MCP act, Live act and Insert (`raw`) never let go of a held button, and

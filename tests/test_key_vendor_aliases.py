@@ -18,7 +18,6 @@ from rafi.providers import VENDORS
 from rafi.server.dispatch import MissingKey
 
 
-
 @pytest.mark.parametrize("vendor", sorted(set(VENDORS) | set(DECIDERS) | set(LIVE_VENDORS)))
 def test_every_spec_name_reads_a_known_key(vendor):
     # structured:<provider spec> reads the key of the provider it wraps.

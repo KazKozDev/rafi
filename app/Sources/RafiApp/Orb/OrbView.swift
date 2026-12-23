@@ -1,0 +1,257 @@
+import AppKit
+import MetalKit
+
+final class OrbRenderer {
+    let device: MTLDevice, queue: MTLCommandQueue, pipeline: MTLRenderPipelineState
+    /// nil only on a Mac with no Metal; the reason is in the log.
+    @MainActor static let shared: OrbRenderer? = {
+        do { return try OrbRenderer() } catch { NSLog("Rafi: the orb cannot be drawn: \(error)"); return nil }
+    }()
+
+    init() throws {
+        guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { throw CocoaError(.featureUnsupported) }
+        let lib = try d.makeLibrary(source: orbShader, options: nil)
+        let p = MTLRenderPipelineDescriptor()
+        p.vertexFunction = lib.makeFunction(name: "vmain")
+        p.fragmentFunction = lib.makeFunction(name: "fmain")
+        p.colorAttachments[0].pixelFormat = .bgra8Unorm
+        (device, queue, pipeline) = (d, q, try d.makeRenderPipelineState(descriptor: p))
+    }
+
+    func draw(_ u: OrbUniforms, pass: MTLRenderPassDescriptor, into buffer: MTLCommandBuffer) {
+        var u = u
+        guard let e = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        e.setRenderPipelineState(pipeline)
+        e.setFragmentBytes(&u, length: MemoryLayout<OrbUniforms>.stride, index: 0)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+    }
+}
+
+/// What the orb asks the app to do.
+struct OrbActions {
+    var press: () -> Void = {}
+    var open: () -> Void = {}
+    var close: () -> Void = {}
+    var closed: () -> Void = {}
+    var flat: () -> Void = {}
+    var submit: () -> Void = {}
+    var type: (String) -> Void = { _ in }
+    var history: () -> Void = {}
+    var settings: () -> Void = {}
+    var moved: () -> Void = {}
+    var menu: () -> NSMenu? = { nil }
+    var level: () -> Double = { 0 }
+}
+
+/// The orb that is Rafi on the screen: one click talks or stops, a double
+/// click stretches it into a text field, a drag moves it.
+final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
+    static let height: CGFloat = 112, openWidth: CGFloat = 700
+    /// Long enough to tell a double click, short enough not to feel late.
+    private static let doubleClick = 0.24
+    private static let dragSlop = 4.0
+
+    var actions = OrbActions()
+    private(set) var motion = OrbMotion()
+    let field = NSTextField()
+    private let send = NSButton(), history = NSButton(), gear = NSButton()
+    private var last = CACurrentMediaTime()
+    private var single: DispatchWorkItem?
+    private var pressedAt: CGPoint?
+    private var toldClosed = true, toldFlat = true
+    private var hasCard = false
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: Self.height, height: Self.height), device: OrbRenderer.shared?.device)
+        colorPixelFormat = .bgra8Unorm
+        colorspace = CGColorSpace(name: CGColorSpace.sRGB)  // else a wide display makes the paint gaudy
+        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        layer?.isOpaque = false
+        layerContentsPlacement = .top  // the circle stays put while the window grows
+        delegate = self
+        buildField()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Rafi")
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Type a request") { [weak self] in self?.actions.open(); return true }])
+    }
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    /// `card`: something is written in the shape, as tall as this view allows.
+    func show(mode: OrbMode, card: Bool = false, text: String, hint: String, help: String) {
+        let opened = mode == .open && motion.mode != .open
+        if motion.mode == .open, mode != .open { window?.makeFirstResponder(nil) }
+        hasCard = card
+        motion.mode = mode
+        fitCard()
+        if motion.expanded { toldClosed = false }
+        preferredFramesPerSecond = mode == .idle && motion.closed ? 30 : 60
+        if field.stringValue != text { field.stringValue = text }
+        field.placeholderAttributedString = NSAttributedString(string: hint, attributes: [
+            .foregroundColor: NSColor.white.withAlphaComponent(0.66), .font: Self.font])
+        toolTip = motion.expanded ? nil : help
+        setAccessibilityHelp(help)
+        if opened { DispatchQueue.main.async { [weak self] in self?.focusField() } }
+    }
+
+    private func fitCard() {
+        motion.card = hasCard ? max(0, bounds.height - Self.height) : nil
+        if hasCard { toldFlat = false }
+    }
+
+    // MARK: Field
+
+    private static let font = NSFont.systemFont(ofSize: 17)
+
+    private func buildField() {
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = Self.font
+        field.textColor = .white
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = self
+        field.setAccessibilityLabel("Command")
+        for (b, icon, label, action) in [(send, "arrow.up", "Send", #selector(sendPressed)),
+                                         (history, "clock.arrow.circlepath", "History", #selector(historyPressed)),
+                                         (gear, "gearshape", "Settings", #selector(settingsPressed))] {
+            b.isBordered = false
+            b.imagePosition = .imageOnly
+            b.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+            b.contentTintColor = NSColor.white.withAlphaComponent(0.72)
+            b.toolTip = label
+            b.setAccessibilityLabel(label)
+            b.target = self
+            b.action = action
+        }
+        for v in [field, send, history, gear] as [NSView] { v.isHidden = true; addSubview(v) }
+    }
+
+    override func layout() {
+        super.layout()
+        fitCard()
+        let row = isFlipped ? Self.height / 2 : bounds.maxY - Self.height / 2
+        let left = bounds.midX - OrbMotion.openWidth / 2, right = bounds.midX + OrbMotion.openWidth / 2
+        field.frame = CGRect(x: left + 26, y: row - 12, width: OrbMotion.openWidth - 160, height: 24)
+        for (b, x) in [(send, right - 122), (history, right - 86), (gear, right - 50)] {
+            b.frame = CGRect(x: x, y: row - 15, width: 30, height: 30)
+        }
+    }
+
+    private func focusField() {
+        guard motion.mode == .open, let window else { return }
+        window.makeKey()
+        field.isHidden = false
+        if field.currentEditor() == nil { window.makeFirstResponder(field) }
+        guard let editor = field.currentEditor() as? NSTextView else { return }
+        editor.insertionPointColor = .white
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+    }
+
+    @objc private func sendPressed() { actions.submit() }
+    @objc private func historyPressed() { actions.history() }
+    @objc private func settingsPressed() { actions.settings() }
+    func controlTextDidChange(_ n: Notification) { actions.type(field.stringValue) }
+    func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+        switch s {
+        case #selector(NSResponder.insertNewline(_:)): actions.submit(); return true
+        case #selector(NSResponder.cancelOperation(_:)): actions.close(); return true
+        default: return false
+        }
+    }
+
+    // MARK: Frames
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        guard let window else { return }
+        let center = NotificationCenter.default
+        observers = [
+            // Clicked elsewhere with nothing typed.
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.motion.mode == .open, self.field.stringValue.isEmpty else { return }
+                    self.actions.close()
+                }
+            },
+            // Nothing is drawn for a hidden window.
+            center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isPaused = self?.window?.occlusionState.contains(.visible) != true }
+            },
+        ]
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func draw(in view: MTKView) {
+        let now = CACurrentMediaTime()
+        motion.advance(min(0.05, now - last), voice: motion.mode == .open ? 0 : actions.level())
+        last = now
+        let shown = motion.mode == .open ? max(0, min(1, (motion.open.value - 0.72) / 0.26)) : 0
+        for v in [field, history, gear, send] as [NSView] {
+            let a = v === send && field.stringValue.isEmpty ? 0 : shown
+            v.alphaValue = a
+            // The field takes the keys from the start, before it can be seen.
+            v.isHidden = a == 0 && !(v === field && motion.mode == .open)
+        }
+        if motion.flat, !toldFlat {
+            toldFlat = true
+            actions.flat()
+        }
+        if motion.closed, !toldClosed {
+            toldClosed = true
+            preferredFramesPerSecond = motion.mode == .idle ? 30 : 60
+            actions.closed()
+        }
+        guard bounds.width > 0, let renderer = OrbRenderer.shared, let pass = currentRenderPassDescriptor, let target = currentDrawable,
+              let b = renderer.queue.makeCommandBuffer() else { return }
+        renderer.draw(motion.uniforms(view: bounds.size, scale: drawableSize.width / bounds.width), pass: pass, into: b)
+        b.present(target)
+        b.commit()
+    }
+
+    // MARK: Mouse
+
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        let u = motion.uniforms(view: bounds.size, scale: 1)
+        let middle = isFlipped ? Double(u.middle) : bounds.maxY - Double(u.middle)
+        let shape = CGRect(x: bounds.midX - Double(u.half.x), y: middle - Double(u.half.y),
+                           width: Double(u.half.x) * 2, height: Double(u.half.y) * 2)
+        return shape.contains(convert(p, from: superview)) ? super.hitTest(p) : nil
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override var needsPanelToBecomeKey: Bool { motion.mode == .open }
+
+    override func mouseDown(with event: NSEvent) {
+        pressedAt = event.locationInWindow
+        guard motion.mode != .open else { return focusField() }
+        guard event.clickCount < 2 else { single?.cancel(); return actions.open() }
+        motion.pressed = true
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let from = pressedAt, hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) > Self.dragSlop else { return }
+        pressedAt = nil
+        motion.pressed = false
+        window?.performDrag(with: event)
+        actions.moved()
+    }
+    override func mouseUp(with event: NSEvent) {
+        motion.pressed = false
+        guard pressedAt != nil, event.clickCount == 1, motion.mode != .open else { return }
+        let work = DispatchWorkItem { [weak self] in
+            if let self, self.motion.mode != .open { self.actions.press() }
+        }
+        single = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.doubleClick, execute: work)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        if let m = actions.menu() { NSMenu.popUpContextMenu(m, with: event, for: self) }
+    }
+    override func accessibilityPerformPress() -> Bool { actions.press(); return true }
+}

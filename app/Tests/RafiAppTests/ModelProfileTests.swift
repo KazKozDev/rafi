@@ -19,10 +19,6 @@ import Testing
     #expect(BrainLaunch.offered.compactMap(\.keyAccount) == ["DASHSCOPE_API_KEY"])
 }
 
-@Test func settingsHasNoSeparateKeysTab() {
-    #expect(SettingsView.Pane.allCases.map(\.rawValue) == ["Models", "Voice", "Controls", "System"])
-}
-
 @MainActor @Test func modelProfileSwitchNeverStartsAudio() throws {
     let state = onboardingState()
     let qwen = try #require(ModelProfile.options.first)

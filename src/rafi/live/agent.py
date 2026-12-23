@@ -80,7 +80,7 @@ CHECK_PROMPT = """
 # Sent when the model stops, with the screen as it is now: it tends to stop
 # after a step or two, or to announce the next step instead of taking it.
 REVIEW = (
-    "[Rafi note, not the user] You stopped. The request was: \"{request}\". {record}This is the screen now. "
+    '[Rafi note, not the user] You stopped. The request was: "{request}". {record}This is the screen now. '
     "Go through every part of the request. If a part that needs an action is not done yet, or the screen does not "
     "show its effect, call act now for the next step, without text. Never repeat a part that is done, and add "
     "nothing that was not asked. If you told the user something that did not happen or that the screen does not show "
@@ -106,6 +106,8 @@ OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
 # Agent voice counts as still playing this long after its estimated end:
 # the client starts playing a little after the audio arrives here.
 PLAYBACK_SLACK_S = 1.0
+# The room is quiet again this long after the agent's voice ended.
+ECHO_TAIL_S = 0.5
 NOT_PLAYING = float("-inf")
 BARGED_IN = "stopped: the user started talking over you"
 HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
@@ -320,7 +322,7 @@ class LiveAgent:
         self.idle_gap_s = idle_gap_s
         self.busy_hold_s = busy_hold_s
         # For `burst_s` after an act line ran, changed frames go out at the
-        # backend's `burst_fps` (public #71): the next step usually depends
+        # backend's `burst_fps`: the next step usually depends
         # on what the action just changed on screen.
         self.burst_s = burst_s
         # Spoken replies are opt-in: the model's voice goes to the client only
@@ -353,6 +355,12 @@ class LiveAgent:
         # cancel no tool calls: the agent does both when the user talks.
         self.duplex = getattr(backend, "full_duplex", False) is True
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
+        # Such a model gets silence from the microphone from its first action or
+        # word until the request is done (`_deaf`): it would hear itself, or the
+        # room, and break off its own work.
+        self.half_duplex = getattr(backend, "half_duplex", False) is True
+        self.review_voice = b""  # of the reply to a review: heard only if it corrects something
+        self.at_work = False
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
@@ -377,13 +385,17 @@ class LiveAgent:
         if configure:
             configure(False, extra, early_navigation=self.early_navigation)
         elif self.duplex:
-            extra += ("\nUse the live screen while listening. You may start a clear scroll or app launch "
-                      "while the user speaks. Wait for the full instruction before other actions. "
-                      "Never repeat an action when the transcript finishes.")
+            extra += (
+                "\nUse the live screen while listening. You may start a clear scroll or app launch "
+                "while the user speaks. Wait for the full instruction before other actions. "
+                "Never repeat an action when the transcript finishes."
+            )
         # The offline decider cannot see: it would answer yes to everything.
         sees = getattr(self.decider, "name", "") != "local"
         tools = TOOLS if sees else [t for t in TOOLS if t.name != "check"]
-        await self.backend.connect(LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT) + extra, tools)
+        await self.backend.connect(
+            LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT) + extra, tools
+        )
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -413,7 +425,7 @@ class LiveAgent:
         self.failures = 0
         self.acted = True  # something to review: an action, or the first reply
         self.reviews = 0
-        self.reviewing = False
+        self.reviewing, self.review_voice = False, b""
 
     def _turn_ended(self) -> None:
         """The model finished a response. One with a tool call goes on when
@@ -424,7 +436,9 @@ class LiveAgent:
             return
         self.reply_due = self.reviewing = False
         if (
-            self.request and self.acted and self.reviews < MAX_REVIEWS
+            self.request
+            and self.acted
+            and self.reviews < MAX_REVIEWS
             and getattr(self.backend, "reviews", False)
             and not (self.heard_stop or self.user_speaking or self.tasks)
         ):
@@ -443,8 +457,11 @@ class LiveAgent:
         self.failures = self.failures + 1 if error else 0
         if self.failures < PLAIN_AFTER_FAILURES:
             return result
-        return {**result, "error": f"{error}. {self.failures} actions failed in a row. Do not repeat them: do something "
-                                   "different, or tell the user what is in the way."}
+        return {
+            **result,
+            "error": f"{error}. {self.failures} actions failed in a row. Do not repeat them: do something "
+            "different, or tell the user what is in the way.",
+        }
 
     @staticmethod
     def _unshown(text: str) -> bool:
@@ -525,8 +542,13 @@ class LiveAgent:
         """The request is finished and nobody is talking."""
         now = self.s.clock.now()
         return is_idle(
-            rules, now, last_event=self.last_event_t, last_work=self.last_work_t, used=self.used,
-            waiting=self.reply_due or self.user_speaking, busy=now < self.playing_until + PLAYBACK_SLACK_S,
+            rules,
+            now,
+            last_event=self.last_event_t,
+            last_work=self.last_work_t,
+            used=self.used,
+            waiting=self.reply_due or self.user_speaking,
+            busy=now < self.playing_until + PLAYBACK_SLACK_S,
         )
 
     async def _watch_idle(self) -> None:
@@ -561,6 +583,13 @@ class LiveAgent:
             t.cancel()
         return cancelled
 
+    def _deaf(self) -> bool:
+        """Working or speaking, on a model that must not listen meanwhile."""
+        going_on = self.reply_due or self.tasks or self.s.turn_busy()
+        if self.at_work and not going_on and self.s.clock.now() >= self.playing_until + ECHO_TAIL_S:
+            self.at_work = False
+        return self.half_duplex and self.at_work
+
     def feed_audio(self, pcm: bytes) -> None:
         """Client mic PCM16 24 kHz. Never blocks the receive loop. A full
         queue drops the oldest chunk, not the newest: realtime audio must
@@ -584,6 +613,8 @@ class LiveAgent:
             if pcm is None:
                 return
             self.metrics.audio_s += len(pcm) / 2 / 24000
+            if self._deaf():
+                pcm = bytes(len(pcm))  # not nothing: the server ends a sentence on silence
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()
             await self.backend.send_audio(pcm, 24000)
@@ -690,7 +721,8 @@ class LiveAgent:
                 await self._reply(ev, {"ok": False, "error": HEARD_STOP})
                 return
             self.turn_tools += 1
-            self.reviewing = False  # it goes on working
+            self.at_work = True
+            self.reviewing, self.review_voice = False, b""  # it goes on working
             self.acted = self.acted or ev.name == "act"
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)
@@ -736,10 +768,10 @@ class LiveAgent:
             if not self.reviewing and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
-            if self.speak and not self.heard_stop and not self.reviewing:
-                now = s.clock.now()
-                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
-                await s.emit_media(3, ev.audio)
+            if self.reviewing:
+                self.review_voice += ev.audio
+            else:
+                await self._play(ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.user_speaking = ev.active
@@ -762,13 +794,16 @@ class LiveAgent:
                     self.metrics.frames_sent += 1
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
-            self.agent_text = ""
+            self.agent_text, self.review_voice = "", b""
             self.playing_until = NOT_PLAYING
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
             if self.agent_text.strip(" \n.!*").upper() == ALL_DONE:
                 self.agent_text = ""
+            voice, self.review_voice = self.review_voice, b""
+            if voice and self.agent_text.strip() and not self._unshown(self.agent_text):
+                await self._play(voice)
             self._turn_ended()
             if self.agent_text.strip():
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
@@ -784,6 +819,14 @@ class LiveAgent:
             self.metrics.errors.append(ev.text[:200])
             # stderr is the app's brain.log: without this a broken session leaves no trace.
             print(f"live {self.backend.name}: {redact(ev.text)[:200]}", file=sys.stderr, flush=True)
+
+    async def _play(self, audio: bytes) -> None:
+        """The model's voice, to the client."""
+        if not self.speak or self.heard_stop:
+            return
+        self.at_work = True
+        self.playing_until = max(self.s.clock.now(), self.playing_until) + len(audio) / 2 / OUT_RATE
+        await self.s.emit_media(3, audio)
 
     async def _barge_in(self) -> None:
         """The user started talking on a full-duplex backend, which sends no
@@ -939,7 +982,7 @@ class LiveAgent:
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         if verb in POINTER and not REF.search(line):
-            line = BARE_TARGET.sub(r'\1@\2', line)  # click "Search": the @ was forgotten
+            line = BARE_TARGET.sub(r"\1@\2", line)  # click "Search": the @ was forgotten
         resolved = line
         if verb in REF_VERBS and REF.search(resolved):
             parts: list[str] = []

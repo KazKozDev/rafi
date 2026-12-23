@@ -413,7 +413,7 @@ def test_replay_resolves_its_first_step_on_a_frame_from_after_the_hold(tmp_path,
     asyncio.run(run())
 
 
-# A stop that lands during one of the replay's waits (public #1218, #1219).
+# A stop that lands during one of the replay's waits.
 # Each ends the replay as stopped: no planner takes over (`app` fails on one),
 # nothing more is sent, and the task is reported as stopped, never done or failed.
 

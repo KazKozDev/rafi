@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func childEnvironmentCarriesKeychainKeysAndStripsInheritedOnes() {
-        // public #1220 (with #1250): only keys saved in the app reach its brain.
+        // Only keys saved in the app reach its brain.
         let base = ["PATH": "/usr/bin", "OPENAI_API_KEY": "inherited", "openai_api_key": "lower",
                     "ANTHROPIC_API_KEY": "inherited-a", "TYPESAFE_API_KEY": "inherited-t",
                     "RAFI_DEXTER_KEY": "own-server", "RAFI_PROVIDER": "ollama:m"]

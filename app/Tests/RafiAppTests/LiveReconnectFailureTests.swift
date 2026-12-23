@@ -4,7 +4,7 @@ import RafiCore
 import Testing
 @testable import RafiApp
 
-/// Follow-up to the #435 port: a mode change reconnects Live, and if the
+/// A mode change reconnects Live, and if the
 /// brain then fails to start, Live must turn off and close the mic instead of
 /// staying on and showing Listening with audio going nowhere.
 @MainActor

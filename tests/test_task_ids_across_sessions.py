@@ -1,5 +1,5 @@
-"""MCP status polling across an app reconnect (public #1039) and a brain
-process restart (public #1159).
+"""MCP status polling across an app reconnect and a brain
+process restart.
 
 `rafi_run_task` returns a task id and the caller polls
 `rafi_task_status` with it. Task ids used to start again at 1 in every app

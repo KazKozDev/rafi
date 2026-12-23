@@ -406,7 +406,7 @@ class Resolver:
     async def _wait_for_retry(self, target: str, previous: ElementTable | None, delay: float, seq: int) -> None:
         """Wait up to `delay` for a reason to query AX again: a pushed table
         that matches (never act on its coordinates) or a changed screen frame
-        after `seq` (public #71: the control usually appears with the frame,
+        after `seq` (the control usually appears with the frame,
         so the retry runs then instead of at the end of a fixed delay)."""
         waits = []
         if self.elements is not None:

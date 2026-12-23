@@ -111,7 +111,7 @@ def test_steering_withdraws_a_pending_confirmation():
         interrupted = asyncio.Event()
         gate = _wire_gate(interrupted, answer=None)
         cmd = parse_line('quit "Safari"')
-        verdict = SimpleNamespace(reason="quits an app: quit \"Safari\"")
+        verdict = SimpleNamespace(reason='quits an app: quit "Safari"')
         ask = asyncio.ensure_future(gate.ask(cmd, verdict))
         await asyncio.sleep(0.05)
         interrupted.set()
@@ -126,7 +126,7 @@ def test_an_answer_still_approves_when_nothing_interrupts():
     async def run():
         gate = _wire_gate(asyncio.Event(), answer=True)
         cmd = parse_line('quit "Safari"')
-        verdict = SimpleNamespace(reason="quits an app: quit \"Safari\"")
+        verdict = SimpleNamespace(reason='quits an app: quit "Safari"')
         assert await asyncio.wait_for(gate.ask(cmd, verdict), timeout=2) is True
 
     asyncio.run(run())

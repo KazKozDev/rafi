@@ -80,8 +80,8 @@ pub fn main() -> i32 {
     runner::exit_code(result)
 }
 
-/// A real run, with the bundled brain started first when none listens
-/// (public #1213), before anything is shared.
+/// A real run, with the bundled brain started first when none listens,
+/// before anything is shared.
 fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
     let exe = std::env::current_exe().unwrap_or_default();
     let ensured = brain::ensure(&a.brain, &exe, brain::START_WAIT)?;

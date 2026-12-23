@@ -57,7 +57,6 @@ struct HistoryView: View {
                 Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
             }
         }
-        .tint(.gray)
         .font(T.body)
         .background(P.surface)
         .frame(width: 840, height: 536)

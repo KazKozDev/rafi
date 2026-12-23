@@ -45,7 +45,11 @@ public struct SessionConfig {
     /// Use the real mouse and keyboard, like a person. Touching them while
     /// Rafi is acting takes control back.
     public var usesMouse = false
-    /// How much pointer motion counts as a takeover (Settings > Safety).
+    /// How slowly the pointer travels; 1 is normal.
+    public var pace = 1.0
+    /// How loud the Live model's voice is, 0...1.
+    public var voiceVolume = 1.0
+    /// How much pointer motion counts as a takeover (Settings > Behavior).
     /// Background keeps Standard (see PointerTolerance.effective).
     public var pointerTolerance: PointerTolerance = .standard
     public var takeoverTolerance: PointerTolerance { pointerTolerance.effective(for: mode) }
@@ -53,7 +57,7 @@ public struct SessionConfig {
     public var speakLive = false
     /// This client streams the microphone (the app). The command-line client
     /// streams none, so its overlay never shows Listening: Live sees the
-    /// screen there but hears nothing (public #1182).
+    /// screen there but hears nothing.
     public var sendsMicrophone = true
     /// Spoken `say` lines (Settings > Voice). nil = silent (rafi-client default).
     public var speech: SpeechSettings?
@@ -68,7 +72,7 @@ public struct SessionConfig {
     /// fixed script (which never looks at the frame), so the test proves the
     /// brain and the session without recording anything.
     public var blankFrames = false
-    /// The model sees its own drawings in the frames (Settings > Drawings,
+    /// The model sees its own drawings in the frames (Settings > General,
     /// on by default). Full-screen capture only: Private mode frames never
     /// hold the drawing layer.
     public var drawingsVisible = true
@@ -173,7 +177,9 @@ public final class ClientSession {
     /// held, or Live on). The app owns the microphone, so it answers; nil
     /// counts Live alone. Read on the main thread, where brain events land.
     public var microphoneOpen: (() -> Bool)?
-    lazy var voice = VoicePlayer()
+    lazy var voice = VoicePlayer(volume: config.voiceVolume)
+    public func setVoiceVolume(_ volume: Double) { voice.volume = volume }
+    public func setPace(_ pace: Double) { work.async { [executor] in executor.pace = pace } }
     var lastState: ClientState?
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
@@ -212,6 +218,7 @@ public final class ClientSession {
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
         executor.usesMouse = config.usesMouse
+        executor.pace = config.pace
         simulation.simulated = true
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
         executor.bringsOpenedAppForward = config.captureMode == .screen
@@ -252,6 +259,12 @@ public final class ClientSession {
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() { speaker?.stop() }
+    /// Rafi's voice can be heard, from Live or from this Mac.
+    public var isSpeaking: Bool { voice.isPlaying || speaker?.isSpeaking == true }
+    public func stopAllSpeech() {
+        voice.flush()
+        stopSpeaking()
+    }
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
@@ -567,11 +580,12 @@ public final class ClientSession {
 
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
-    public func startLive(provider: String? = nil, earlyNavigation: Bool = false, qwenAudio: Bool = false, autoClose: Bool = false) {
+    public func startLive(provider: String? = nil, earlyNavigation: Bool = false, qwenAudio: Bool = false, autoClose: Bool = false,
+                          voice: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
         send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive, earlyNavigation: earlyNavigation, qwenAudio: qwenAudio ? true : nil,
-                                            autoClose: autoClose ? true : nil))
+                                            autoClose: autoClose ? true : nil, voice: voice))
     }
 
     public func stopLive() {
@@ -709,8 +723,8 @@ public final class ClientSession {
     /// The label the overlay shows for the brain's `label`. "Listening" is
     /// the brain's resting label: it sends it between tasks whether or not
     /// anything is heard. It shows only while this client's microphone is
-    /// capturing, and as idle otherwise (public #1242). A client that
-    /// streams no microphone never shows it (public #1182).
+    /// capturing, and as idle otherwise. A client that
+    /// streams no microphone never shows it.
     static func shownLabel(_ label: String, microphoneOpen: Bool) -> String {
         !microphoneOpen && label == AgentLabel.listening.rawValue ? AgentLabel.idle.rawValue : label
     }
@@ -883,7 +897,7 @@ public final class ClientSession {
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
                 live = l.on ? l : nil
-                if !l.on { voice.flush(); stopSpeaking() }
+                if !l.on, l.reason != LiveState.finished { stopAllSpeech() }  // a finished answer is heard to its end
                 overlay?.model.set(state: l.on && config.sendsMicrophone ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
@@ -892,15 +906,11 @@ public final class ClientSession {
             if let t = try? env.payload(LiveTopicAnswer.self) { events.liveTopic(t) }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
-                if t.role != "user" { overlay?.model.say(t.text) }  // the user's own words are not shown
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
-                if a.interrupted == true || (a.who == "user" && a.active) {
-                    voice.flush()
-                    stopSpeaking()
-                }
+                if a.interrupted == true || (a.who == "user" && a.active) { stopAllSpeech() }
                 if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
@@ -968,9 +978,8 @@ public final class ClientSession {
                            clip: inkClip(m)))
     }
 
-    /// A `say` line: the bubble, and the voice unless Live is talking itself.
+    /// A `say` line: the app shows it, and the voice says it unless Live is talking itself.
     func say(_ text: String) {
-        overlay?.model.say(text)
         if !stopped, live == nil {
             speaker?.speak(text)
         }
@@ -1172,8 +1181,8 @@ public final class ClientSession {
             return
         }
         // inspect posts no input, and the brain cuts its zoom from the turn's
-        // own frame: a screen that changed since is not a reason to fail it
-        // (public #938).
+        // own frame: a screen that changed since is not a reason to fail it.
+        //
         let readsItsFrame: Bool = { if case .inspect = command { return true } else { return false } }()
         if !readsItsFrame, let pt = command.point, history.isStale(seq: cmd.frame_seq, now: clock.now(), point: pt) {
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))

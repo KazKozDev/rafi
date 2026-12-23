@@ -158,7 +158,7 @@ fn runner_distinguishes_a_connection_check_from_an_unfinished_request() {
 
 #[test]
 fn a_bare_run_says_it_was_a_connection_check() {
-    // No --text used to print only the session line and exit 0 (#793).
+    // No --text used to print only the session line and exit 0.
     let Some(b) = brain() else { return };
     let args: Vec<String> = ["--fake", "--brain", &b.url].iter().map(|s| s.to_string()).collect();
     let a = rafi_client_core::runner::parse_args(&args).unwrap();
@@ -178,7 +178,7 @@ fn a_bare_run_says_it_was_a_connection_check() {
 fn a_refused_first_capture_leaves_a_line() {
     let _turn = ACTING.lock().unwrap_or_else(|e| e.into_inner());
     // Private mode with no window of the bound app: the run used to exit 0
-    // and say nothing (#793).
+    // and say nothing.
     let Some(b) = brain() else { return };
     let args: Vec<String> = [
         "--fake",

@@ -477,7 +477,7 @@ def test_cache_dates_are_utc():
     assert cat.date == "1970-01-01 00:00 UTC"
 
 
-# ---- reasoning_effort (public #623 by jjakemaness) ----
+# ---- reasoning_effort (by jjakemaness) ----
 
 
 def test_reasoning_effort_is_off_unless_configured():

@@ -135,7 +135,7 @@ public final class SecureFieldMask: @unchecked Sendable {
                         + "password fields past it are not hidden")
                 }
             }
-            // Public #1280: walking our own SwiftUI children from a worker can
+            // Walking our own SwiftUI children from a worker can
             // wait for main while holding the Accessibility lock the next focus
             // check needs, so capture stalled on "may be a password field".
             // Our own windows are scanned on main; other apps stay in the
@@ -292,7 +292,7 @@ public final class SecureFieldMask: @unchecked Sendable {
     /// the application element gets the messaging timeout first, so a hung
     /// app answers within it (the system-wide element keeps the default).
     ///
-    /// Fallback (public #1217): on some Macs the system-wide focused-application
+    /// Fallback: on some Macs the system-wide focused-application
     /// read fails with kAXErrorCannotComplete every time while each app answers
     /// for itself. Then the frontmost app is asked instead, but only when no
     /// other process has a window above that app's top window, at any level
@@ -753,7 +753,7 @@ public final class SecureFieldMask: @unchecked Sendable {
 
     static func scanSecure(pid: pid_t, maxNodes: Int = 1500, deadline: Double = 0.3) -> Scan {
         // Our native windows need no Chromium flag, and main (where our own
-        // scan runs, #1280) stays off the lock held while setting it.
+        // scan runs) stays off the lock held while setting it.
         if pid != getpid() { enableManualAccessibility(pid: pid) }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)

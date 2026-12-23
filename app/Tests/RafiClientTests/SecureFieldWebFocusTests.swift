@@ -96,7 +96,7 @@ import RafiCore
         }
     }
 
-    // MARK: public #1217: the system-wide read fails, the front app answers
+    // MARK: The system-wide read fails, the front app answers
 
     /// The reported Mac: the system-wide focused-application read fails with
     /// kAXErrorCannotComplete, the frontmost app (42) owns the top window.
@@ -211,7 +211,7 @@ import RafiCore
         33: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock",
         40: "/Applications/Dock.app/Contents/MacOS/Dock",
         // The writable data volume. Split so the public export does not read
-        // it as a machine path and drop this file (#393).
+        // it as a machine path and drop this file.
         43: "/System/Volumes/Data/Users/" + "x/Dock",
         44: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock2",
         45: "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer",

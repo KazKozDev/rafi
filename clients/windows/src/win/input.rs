@@ -29,7 +29,7 @@ use crate::winlist;
 #[derive(Default)]
 pub struct WinInput {
     held: Held,
-    /// The layout the keys in `held` went down with (public #1561).
+    /// The layout the keys in `held` went down with.
     held_layout: keys::HeldLayout<HKL>,
 }
 

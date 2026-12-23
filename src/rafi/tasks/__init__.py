@@ -44,8 +44,7 @@ class TaskStore:
     """`next_id`: where new task ids come from. The brain's Hub passes one
     counter to every app session, so a task id is never reused while the
     brain runs: an MCP client still polling an id from before a reconnect
-    gets "unknown task", never a newer task with the same number (public
-    #1039). Without it, ids count from 1 in this store (SQLite AUTOINCREMENT)."""
+    gets "unknown task", never a newer task with the same number. Without it, ids count from 1 in this store (SQLite AUTOINCREMENT)."""
 
     def __init__(self, path: str | Path = ":memory:", session: str = "", next_id: Callable[[], int] | None = None):
         in_memory = str(path) == ":memory:"
@@ -69,7 +68,7 @@ class TaskStore:
     def add(self, title: str, activate: bool = False) -> Task:
         now = time.time()
         # The id first: if asking for it fails, nothing has changed yet, and the
-        # active task stays active (public #1178 review: a failed id used to
+        # active task stays active (review: a failed id used to
         # leave the active task queued in an open transaction the next write
         # committed).
         new_id = self.next_id() if self.next_id else None  # None: AUTOINCREMENT

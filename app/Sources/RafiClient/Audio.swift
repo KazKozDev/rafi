@@ -183,7 +183,7 @@ public final class MicStreamer: MicrophoneStreaming {
     }
 
     /// The format the microphone tap is installed with: the input hardware's
-    /// own (public #1207). After a switch to the saved device, the node's
+    /// own. After a switch to the saved device, the node's
     /// output format can still carry the output device's rate (44.1 kHz with
     /// the input at 48 kHz), and installTap then raises "format mismatch" and
     /// the mic never starts. `PCMConverter` resamples either way. The node's

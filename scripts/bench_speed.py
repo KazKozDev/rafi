@@ -592,7 +592,6 @@ async def one_run(port: int, sc: Scenario, pcm: bytes, speech_end_s: float, args
 async def _run_all(args) -> dict:
     from rafi.config import load_config
     from rafi.server import Hub
-    from rafi.server import session as session_mod
     from websockets.asyncio.server import serve
 
     for k in [k for k in os.environ if k.endswith("_API_KEY")]:

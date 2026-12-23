@@ -1,4 +1,4 @@
-"""A reply the model server cannot read is planned once more (public #1060).
+"""A reply the model server cannot read is planned once more.
 
 Ollama runs its Qwen tool-call parser over every reply, even when Rafi
 sends no tools. When the model starts a line that looks like `<tool_call>`

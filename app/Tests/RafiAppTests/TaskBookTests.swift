@@ -104,3 +104,16 @@ private func step(_ id: String, _ line: String) -> Step {
     click.recordClickResponse(true)
     #expect(click.ok && click.status == .done && click.text == "Clicked")
 }
+
+@Test func aTaskCutOffByQuittingIsStoppedOnTheNextLaunch() {
+    let started = Date(timeIntervalSince1970: 100), ended = Date(timeIntervalSince1970: 160)
+    let done = TaskRecord(id: "c", title: "C", state: "done", started: started, ended: ended, mode: "drive")
+    let loaded = TaskBook.endingLeftovers([
+        TaskRecord(id: "a", title: "A", state: "active", started: started, mode: "drive"),
+        TaskRecord(id: "b", title: "B", state: "queued", started: started, mode: "drive"),
+        done,
+    ])
+    #expect(loaded.map(\.state) == ["stopped", "stopped", "done"])
+    #expect(loaded[0].duration == 0)
+    #expect(loaded[2] == done)
+}

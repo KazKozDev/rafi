@@ -21,6 +21,9 @@ import Testing
         #expect(s.stop == nil)  // Esc twice only
         #expect(s.microphoneUID == nil)  // system default
         #expect(s.memoryEnabled)
+        #expect(s.voice == nil && s.hide == nil)  // no key is taken before the user picks one
+        #expect(s.followUp == 120 && s.voiceVolume == 1 && s.stopsOnTouch)
+        #expect(s.appearance == .dark && s.showsMenuBarIcon)
     }
 
     @Test func settingsRoundTrip() {
@@ -30,11 +33,32 @@ import Testing
         s.stop = Shortcut("control+option+cmd+.")!
         s.microphoneUID = "BuiltInMicrophoneDevice"
         s.memoryEnabled = false
+        s.voice = Shortcut("option+cmd+l")!
+        s.hide = Shortcut("control+option+cmd+j")!
+        s.followUp = nil
+        (s.voiceVolume, s.stopsOnTouch, s.appearance, s.showsMenuBarIcon) = (0.4, false, .system, false)
         s.save(to: d)
         let back = CompanionSettings.load(from: d)
         #expect(back == s)
         #expect(back.talk.display == "⌥⌘K")
         #expect(back.stop?.display == "⌃⌥⌘.")
+    }
+
+    @Test func theUnusedTalkShortcutTakesNoOtherAway() {
+        let d = freshDefaults()
+        var s = CompanionSettings()
+        s.voice = s.talk
+        s.save(to: d)
+        #expect(CompanionSettings.load(from: d).voice == s.talk)
+    }
+
+    @Test func restoringShortcutsLeavesTheRest() {
+        var s = CompanionSettings()
+        (s.open, s.voice, s.stop) = (nil, Shortcut("option+cmd+l"), Shortcut("control+option+cmd+."))
+        (s.memoryEnabled, s.microphoneUID) = (false, "mic")
+        let back = s.withStandardShortcuts()
+        #expect(back.shortcuts == [Shortcut.defaultOpen, nil, nil, nil])
+        #expect(!back.memoryEnabled && back.microphoneUID == "mic")
     }
 
     @Test func unreadableOrUnsafeSavedSettingsFallBack() {

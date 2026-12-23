@@ -1,6 +1,6 @@
 """The Windows MSI bundles the python.org embeddable Python, signed by the PSF.
 
-Public #810: on Windows 11 with Smart App Control (only signed or reputable
+On Windows 11 with Smart App Control (only signed or reputable
 code runs), the unsigned _asyncio.pyd and _overlapped.pyd of the
 python-build-standalone CPython were blocked, so the brain could not start.
 The build script now pins the python.org embed-amd64 zip by version and

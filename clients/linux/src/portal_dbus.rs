@@ -378,8 +378,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     const GS: &str = "org.freedesktop.portal.GlobalShortcuts";
     let mut p = Portal::connect()?;
     // An unsandboxed client must name an app id on the bus before it can bind
-    // GlobalShortcuts; GNOME refuses with "An app id is required" (public
-    // #906). Registering must be the connection's first portal call, and it
+    // GlobalShortcuts; GNOME refuses with "An app id is required". Registering must be the connection's first portal call, and it
     // is best-effort: older portals have no Registry (monitor::bind_error).
     let app_id = monitor::app_id(std::env::var("RAFI_APP_ID").ok());
     let registered = p

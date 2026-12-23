@@ -141,7 +141,7 @@ import Testing
         #expect(BrainProcess.nextFreePort(after: 65535, count: 10) { _ in true } == nil)
         #expect(BrainProcess.fallbackPorts == 10)
         let why = BrainLaunch.portsTakenMessage(port: 8765, count: 10)
-        #expect(why.contains("Port 8765 and the next 10") && why.contains("lsof -nP -iTCP:8765") && why.contains("Settings > Brain"))
+        #expect(why.contains("Port 8765 and the next 10") && why.contains("lsof -nP -iTCP:8765") && why.contains("Settings > Advanced"))
     }
 
     @Test func aPlainListenerOrNothingIsNotARafiBrain() {
@@ -172,7 +172,7 @@ import Testing
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func aProgramOnThePortMovesOurBrainToTheNextPort() throws {
         let b = repoBrain("moved")
         let port = freePortPair()
-        let fd = foreignListener(port: port)  // Docker Desktop on the brain's port (public #1048)
+        let fd = foreignListener(port: port)  // Docker Desktop on the brain's port
         defer { close(fd) }
         var asked = 0
         let url = "ws://127.0.0.1:\(port)/v1/session"
@@ -196,7 +196,7 @@ import Testing
         #expect(b.listeningPort == nil && b.movedNote == nil)
     }
 
-    /// The user picks another port in Settings > Brain while our brain runs
+    /// The user picks another port in Settings > Advanced while our brain runs
     /// on the port it moved to: that brain is not the one for the new URL
     /// (no owner token there), so it stops and ours starts on the new port.
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func aNewBrainPortWhileOurMovedBrainRunsStartsItThere() throws {

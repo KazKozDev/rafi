@@ -2,7 +2,7 @@ import RafiCore
 import Testing
 @testable import RafiApp
 
-/// Onboarding offers the same providers as Settings, not its own copy (#759).
+/// Onboarding offers the same providers as Settings, not its own copy.
 @MainActor
 @Test func onboardingOffersTheSameProvidersAsSettings() {
     #expect(OnboardingView.manualProviders.map(\.value) == BrainLaunch.offered.map(\.name))

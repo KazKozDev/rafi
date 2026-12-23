@@ -181,7 +181,7 @@ def click_then_done_brain(captured):
 
 
 def test_frame_captured_after_the_click_but_before_the_ack_is_a_change_for_done():
-    # #231 refuses a done whose click changed nothing. The frame that shows the
+    # The brain refuses a done whose click changed nothing. The frame that shows the
     # click beat the ack, so it is not after the ack on the session clock; on
     # the client clock (captured 1.6 vs posted 1.5, as _settle judges it) it is.
     result, provider = click_then_done_brain(captured=1.6)
@@ -245,7 +245,7 @@ def test_ring_metadata_without_captured_or_no_metadata_keeps_the_ack_rule():
 
 
 def click_then_failed_type_brain(captured, failed_at):
-    """#263: `click; type; done`, where the click succeeds (posted at 1.5 on
+    """`click; type; done`, where the click succeeds (posted at 1.5 on
     the client clock) and the type is posted and then fails, its ack carrying
     `failed_at` (None: no `at`, as a client error reply has). The click's one
     changed frame, captured at `captured`, reaches the ring while the type is
@@ -276,7 +276,7 @@ def click_then_failed_type_brain(captured, failed_at):
 
 def test_a_later_failed_command_does_not_hide_the_clicks_change():
     # Captured at 1.7: after the click (1.5), before the failed type's post
-    # (2.0). Before #263 the failed type's time replaced the click's, so this
+    # (2.0). Before the fix the failed type's time replaced the click's, so this
     # frame did not count and the click was reported as no change.
     result, provider = click_then_failed_type_brain(captured=1.7, failed_at=2.0)
     assert result.status == "done" and result.summary == "submitted" and len(provider.calls) == 1
@@ -284,7 +284,7 @@ def test_a_later_failed_command_does_not_hide_the_clicks_change():
 
 def test_a_frame_captured_before_the_click_is_still_no_change_after_a_later_failure():
     # Captured at 1.4, before the click (1.5). The failed type's ack has no
-    # `at`; before #263 that dropped the click's post time, so any counted
+    # `at`; before the fix that dropped the click's post time, so any counted
     # change passed, this one included.
     result, provider = click_then_failed_type_brain(captured=1.4, failed_at=None)
     assert len(provider.calls) == 2, result

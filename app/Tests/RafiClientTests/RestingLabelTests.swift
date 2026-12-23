@@ -3,7 +3,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// Public #1242: the brain's resting label is "Listening" whether or not the
+/// The brain's resting label is "Listening" whether or not the
 /// microphone is open. The companion shows it only while the microphone is
 /// capturing. Offline: an overlay that is never shown, no microphone.
 @MainActor @Suite struct RestingLabelTests {

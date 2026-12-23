@@ -4,7 +4,7 @@ import Foundation
 /// macOS 27.3 moved it from Accessibility to "System & App Protection
 /// Override" (support.apple.com/149699), and the Accessibility link opens
 /// that page. Rafi names the page the user lands on, and says that it can
-/// be limited to chosen apps (public #1508).
+/// be limited to chosen apps.
 public enum ControlPermission {
     public static let overrideName = "System & App Protection Override"
 

@@ -294,7 +294,9 @@ def test_prompts_offer_drawing_only_to_clients_that_draw():
 
 # ----------------------------------------------------------------- server
 @asynccontextmanager
-async def client(mode="background", capabilities=("ax.query", "ax.elements", "draw", "draw.visible"), target="FixtureApp"):
+async def client(
+    mode="background", capabilities=("ax.query", "ax.elements", "draw", "draw.visible"), target="FixtureApp"
+):
     hub = Hub(Config(provider="fake", decider="fake"))
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -343,7 +345,7 @@ def test_background_answers_in_writing_and_draws(monkeypatch):
     planner = FakeProvider(
         script=[
             'answer "## Search\\n1. Type in the field\\n2. Click Search"\nstep 1 #1 "Type"\nbox #2 "Then this" @go\nclick 30 20\n'
-            "pen 10 40 30 0 speed=fast\ndone \"answered\"\n",
+            'pen 10 40 30 0 speed=fast\ndone "answered"\n',
         ]
     )
     monkeypatch.setattr("rafi.server.session.get_provider", lambda *_: planner)

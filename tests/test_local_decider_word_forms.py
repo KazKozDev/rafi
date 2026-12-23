@@ -1,8 +1,8 @@
-"""Word forms in the offline decider's risk check (issue #193).
+"""Word forms in the offline decider's risk check.
 
 The safety gate falls back to `risk_level` when the remote decider fails, so
 "deleting the file" must score like "delete the file". Only the risky words
-gain forms, and not the past tense ("Deleted Items" is a folder name, #73):
+gain forms, and not the past tense ("Deleted Items" is a folder name):
 everyday text that merely starts the same way still scores 0.
 """
 

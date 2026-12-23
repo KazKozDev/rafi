@@ -33,7 +33,7 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "vercel": ["AI_GATEWAY_API_KEY"],
     "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
     # Optional Bearer key for authenticated Ollama-compatible gateways (stock
-    # local Ollama runs without one; public #1276, #1283). Only Ollama's own
+    # local Ollama runs without one). Only Ollama's own
     # variable: a key meant for another OpenAI-compatible server never goes
     # to Ollama's address ([keys] ollama = "NAME" picks another variable).
     "ollama": ["OLLAMA_API_KEY"],
@@ -78,9 +78,6 @@ RAFI_ENVS = {
 MAX_CONFIG_BYTES = 1024 * 1024
 CWD_CONFIG = Path("rafi.toml")
 CONFIG_PATHS = [
-    # Before the Rafi -> Rafi rename: read-only fallback so an existing
-    # hand-written config keeps working. The Rafi path below wins over it.
-    Path.home() / ".config" / "rafi" / "config.toml",
     Path.home() / ".config" / "rafi" / "config.toml",
     CWD_CONFIG,
 ]
@@ -257,7 +254,9 @@ class Config:
 
     # live mode (README: Live mode)
     live_provider: str = "gemini-duplex:gemini-live-duplex-1"
-    grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = the Live model's company or AX only; "none" = AX only
+    grounder: str = (
+        "gemini-computer-use:gemini-3.5-flash-lite"  # "" = the Live model's company or AX only; "none" = AX only
+    )
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
@@ -292,8 +291,7 @@ class Config:
     # Set by load_config only (INTERNAL_FIELDS): never from a config file or
     # the environment. `named`: the settings the user chose (a config file,
     # an RAFI_/RAFI_ variable or a flag). A planner on this
-    # computer keeps every job it did not name on this computer (public
-    # #1220, safety/egress.keep_local); `kept_local` says what that changed.
+    # computer keeps every job it did not name on this computer (safety/egress.keep_local); `kept_local` says what that changed.
     named: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
     kept_local: list[str] = field(default_factory=list, repr=False, compare=False)
     # How the app's planner choice and the user's config met (`_app_provider`).
@@ -508,7 +506,7 @@ def _service(spec: str) -> tuple[str, ...]:
 
 
 def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
-    """The app's planner choice against the one the user wrote (public #1276).
+    """The app's planner choice against the one the user wrote.
     The user's model wins on the service the app chose: the app's Local
     default must not replace the model a config file names for that server.
     On another service the app's choice stays: the app told the user which
@@ -521,7 +519,7 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
     if user_named and cfg.provider != app:
         cfg.provider_note = (
             f"your config file or environment names planner {cfg.provider}, but the app chose {app} on another "
-            "service, so the app's choice is used (change it in Settings > Models)"
+            "service, so the app's choice is used (change it in Settings > Intelligence)"
         )
     cfg.provider = app
 
@@ -530,7 +528,7 @@ _LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}$")
 
 
 def normalize_language(code: str | None) -> str:
-    """"es", "ES", "pt-BR", "pt_BR" -> "es", "es", "pt", "pt". "" or "auto" -> ""."""
+    """ "es", "ES", "pt-BR", "pt_BR" -> "es", "es", "pt", "pt". "" or "auto" -> ""."""
     raw = (code or "").strip().lower().replace("_", "-")
     if raw in {"", "auto", "detect"}:
         return ""
@@ -622,30 +620,18 @@ def load_config(
     # there if the user chose it explicitly (e.g. ".").
     if not cfg.data_dir.strip():
         raise ConfigError("data_dir cannot be blank (check RAFI_DATA_DIR or the config file)")
-    # Before the rename the default data folder was ~/.rafi: move it
-    # once, on first load, when the user kept the default and the new folder
-    # does not exist yet. An explicit data_dir is never touched.
-    _legacy_data = Path.home() / ".rafi"
-    if cfg.data_dir == str(Path.home() / ".rafi") and _legacy_data.is_dir() and not Path(cfg.data_dir).exists():
-        try:
-            os.rename(_legacy_data, cfg.data_dir)
-        except OSError:
-            pass
     if not cfg.runs_dir.strip():
         raise ConfigError("runs_dir cannot be blank (check --runs-dir, RAFI_RUNS_DIR or the config file)")
     # A zero-length deque silently drops every frame. A turn needs at least one.
     if not 1 <= cfg.ring_size <= sys.maxsize:
-        raise ConfigError(
-            f"ring_size must be between 1 and {sys.maxsize} (check RAFI_RING_SIZE or the config file)"
-        )
+        raise ConfigError(f"ring_size must be between 1 and {sys.maxsize} (check RAFI_RING_SIZE or the config file)")
     if cfg.max_turns < 0:
         raise ConfigError(
-            "max_turns must be 0 (the mode's default) or more "
-            "(check --max-turns, RAFI_MAX_TURNS or the config file)"
+            "max_turns must be 0 (the mode's default) or more (check --max-turns, RAFI_MAX_TURNS or the config file)"
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check RAFI_FRAMES_PER_TURN or the config file)")
-    # public #1220: a planner on this computer keeps the safety check and
+    # A planner on this computer keeps the safety check and
     # speech-to-text on it too, unless the user named a hosted one.
     from .safety.egress import keep_local
 

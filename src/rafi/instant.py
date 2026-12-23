@@ -63,9 +63,7 @@ _APP_VERBS = {"open"} | _OPEN_VERBS_RU | _QUIT_VERBS | _QUIT_VERBS_RU
 _APP_STOP_RU = {"окно", "окна", "вкладку", "вкладка", "это", "то", "его", "её", "поиск", "меню"}
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(
-    r"^(?:please\s+|hey\s+rafi[,\s]+|rafi[,\s]+|can you\s+|could you\s+|пожалуйста[,\s]+)+", re.I
-)
+_POLITE = re.compile(r"^(?:please\s+|hey\s+rafi[,\s]+|rafi[,\s]+|can you\s+|could you\s+|пожалуйста[,\s]+)+", re.I)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\s(?:please|пожалуйста)[.!]*$", re.I)
@@ -287,7 +285,7 @@ def match(
     low = s.lower()
     # Split the verb on any whitespace run, not just a literal space: pasted
     # or dictated text may carry a tab or nonbreaking space after the verb
-    # ("press\tcmd+t"), which must not send the command to the model (#422).
+    # ("press\tcmd+t"), which must not send the command to the model.
     verb_match = re.match(r"^(\S+)(?:\s+(.*))?$", s, re.S)
     if verb_match is None:
         return None

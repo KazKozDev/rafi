@@ -13,8 +13,8 @@ from rafi.server.session import Session
 
 
 def app_fields(mcp):
-    """An MCP task record (or list) as the app sees it: MCP adds `outcome`
-    (public #1164), task.updated does not."""
+    """An MCP task record (or list) as the app sees it: MCP adds `outcome`,
+    task.updated does not."""
     if isinstance(mcp, list):
         return [app_fields(t) for t in mcp]
     return {k: v for k, v in mcp.items() if k != "outcome"}
@@ -148,7 +148,7 @@ def test_live_status_reads_notes_only_for_the_last_eight_in_task_order():
 
 
 def test_routine_payload_goes_out_even_after_done_was_sent():
-    # Dev keeps a routine candidate on the completed task's update (#539 port):
+    # Dev keeps a routine candidate on the completed task's update (port):
     # the delta must not swallow it because "done" was already published.
     from types import SimpleNamespace
 

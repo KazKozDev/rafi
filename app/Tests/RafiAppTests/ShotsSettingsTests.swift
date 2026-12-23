@@ -14,8 +14,8 @@ private final class MemoryDefaults: UserDefaults {
 /// Regression: `--shot onboarding-try` set the Demo model in the user's own
 /// settings, so the real install kept planning without ever acting.
 @Test func shotsNeverWriteTheUsersSettings() {
-    let before = (AppState.store, HistoryStore.enabled)
-    defer { (AppState.store, HistoryStore.enabled) = before }
+    let before = AppState.store
+    defer { AppState.store = before }  // the history stays off: no test may write the user's own
     let marker = "shots-isolation-\(UUID().uuidString)"
 
     // A shot's own store is a named throwaway suite, never the standard settings.

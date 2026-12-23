@@ -1,6 +1,6 @@
 """Drawing with the mouse: never a signature, and a stroke limit in code.
 
-Follow-up to #252. Drawing a signature signs for the user, so the prompt no
+Drawing a signature signs for the user, so the prompt no
 longer offers a signature box as a place to draw and says a signature is never
 drawn without the user's explicit confirmation. And the prompt's "at most 6"
 lines per turn was only text, which a drawing may pass: the brain now enforces

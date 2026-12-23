@@ -6,7 +6,7 @@ import Testing
 @testable import RafiCore
 
 /// An approved pointer action runs as soon as its target checks out; the
-/// companion flies alongside instead of holding the action until it lands (#70).
+/// companion flies alongside instead of holding the action until it lands.
 /// Offline: the simulation executor records the click and posts nothing, and the overlay is never shown.
 @Suite(.serialized) struct FlightDispatchTests {
     static let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1512, heightPt: 982, scale: 1)

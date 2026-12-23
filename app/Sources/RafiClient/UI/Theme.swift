@@ -18,23 +18,25 @@ public enum Theme {
         public static let canopyDeep = dynamic(0x09090A, 0xCACACE)
         public static let canopySoft = dynamic(0x161617, 0xFAFAFA, la: 0.12, da: 0.16)
         public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
-        public static let hold = dynamic(0xF2A600, 0xFFBB2E)
+        public static let hold = dynamic(0xF2A600, 0xFF9F0A)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
-        public static let cutaway = dynamic(0xE3365A, 0xFF5577)
-        public static let landed = dynamic(0x1FA971, 0x38C98B)
-        public static let ink = dynamic(0x15171C, 0xFAFAFA)
-        public static let ink2 = dynamic(0x5A606C, 0xBFBFC5)
+        public static let cutaway = dynamic(0xE3365A, 0xFF453A)
+        public static let landed = dynamic(0x1FA971, 0x30D158)
+        /// What the user picked in macOS: switches that are on, the chosen page.
+        public static let accent = Color(nsColor: .controlAccentColor)
+        public static let ink = dynamic(0x15171C, 0xF5F5F7)
+        public static let ink2 = dynamic(0x5A606C, 0xA1A1A6)
         public static let ink3 = dynamic(0x8C919C, 0xA3A3AB)
         public static let hairline = dynamic(0x15171C, 0xFFFFFF, la: 0.10, da: 0.09)
         public static let hairlineStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.16, da: 0.16)
-        public static let surface = dynamic(0xFFFFFF, 0x101011)
+        public static let surface = dynamic(0xFFFFFF, 0x18181A)
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x1D1D20)
-        public static let sidebar = dynamic(0xF2F3F5, 0x0E0E0F)
+        public static let sidebar = dynamic(0xF2F3F5, 0x202022)
         /// A page's card, and a quiet fill under a button or the chosen tab.
-        public static let card = dynamic(0xF6F7F9, 0x161618)
+        public static let card = dynamic(0xF6F7F9, 0x242426)
         public static let fill = dynamic(0x15171C, 0xFFFFFF, la: 0.06, da: 0.08)
         public static let fillStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.11, da: 0.14)
-        public static let materialTint = dynamic(0xFFFFFF, 0x101011, la: 0.72, da: 0.96)
+        public static let materialTint = dynamic(0xFFFFFF, 0x18181A, la: 0.72, da: 0.96)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
     }
 
@@ -60,7 +62,7 @@ public enum Theme {
     /// for rows, buttons and text, `caption` for notes, `prompt` for the
     /// command bar.
     public enum Typography {
-        public static let title = Font.system(size: 15, weight: .semibold)
+        public static let title = Font.system(size: 20, weight: .semibold)
         public static let prompt = Font.system(size: 15)
         public static let headline = Font.system(size: 13, weight: .semibold)
         public static let body = Font.system(size: 13)
@@ -70,7 +72,7 @@ public enum Theme {
     }
 
     public enum Radius {
-        public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
+        public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 12
         public static let field: CGFloat = 8, button: CGFloat = 6, segment: CGFloat = 7, keycap: CGFloat = 8
     }
 
@@ -103,7 +105,7 @@ public enum Theme {
         public static let breathPeriod: Double = 3.6
         public static func flightDuration(_ d: CGFloat) -> Double { min(max(Double(d) / 900, 0.55), 1.2) / speed.factor }
 
-        /// How fast the companion glides to a target (Settings > Drawings).
+        /// How fast the companion glides to a target (Settings > General).
         public enum Speed: String, CaseIterable, Sendable {
             case slow, normal, fast
             public var factor: Double { self == .slow ? 0.65 : self == .fast ? 1.6 : 1 }

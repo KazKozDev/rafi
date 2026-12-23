@@ -126,7 +126,7 @@ private func restingUpdate(_ suite: String) -> (AppState, UpdateController)? {
     return (state, u)
 }
 
-/// Every resting state #1179 lets Restart through: connected and Listening
+/// Every resting state that lets Restart through: connected and Listening
 /// or Paused, and disconnected.
 private let restingStates: [(ConnectionStatus, BuddyState)] = [
     (.connected, .listening), (.connected, .paused), (.unreachable("brain exited"), .working),

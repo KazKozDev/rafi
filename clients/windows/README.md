@@ -113,11 +113,11 @@ script), the brain and its dependencies next to it, `rafi-brain.cmd`
 to start it on loopback, and `rafi.cmd`, the Start menu entry. Only
 `bin\` goes on PATH, so `bin\rafi-brain.cmd` runs the brain launcher one
 folder up: `rafi-brain.cmd` (arguments pass through, e.g. `--port 8799`)
-and `rafi-windows` both work by name in a new terminal (public #1105).
+and `rafi-windows` both work by name in a new terminal.
 
 - **Started by hand.** `rafi-windows` run from a terminal, without
   `--fake`, starts the bundled brain itself when nothing listens at `--brain`
-  (public #1213: it used to stop at "connection refused"). It finds the brain
+  (it used to stop at "connection refused"). It finds the brain
   one folder above its own `bin\` (`brain\python\python.exe`), runs it the
   way `rafi-brain.cmd` does on the `--brain` port, waits up to a minute
   for it to listen, prints its notes (a missing model key, for one), and
@@ -160,7 +160,7 @@ and `rafi-windows` both work by name in a new terminal (public #1105).
   `RAFI_STT`, or `--decider` / `--stt` to `rafi-brain.cmd`).
   Otherwise the safety check is the offline `local` checker and push to talk
   is off, even with `OPENAI_API_KEY` set, and the brain prints a `note:`
-  saying so (public #1250). Every run then prints which hosted services the
+  saying so. Every run then prints which hosted services the
   brain sends the screen, text or audio to, from its `session.created`, for
   example `hosted services the brain sends screen, text or audio to:
   Anthropic (planner)`. A self-hosted server is named when its
@@ -187,7 +187,7 @@ and `rafi-windows` both work by name in a new terminal (public #1105).
   `rafi-brain.cmd` copies, the client, the brain's `python.exe` and
   `LICENSE.txt`, the Start menu entry running `rafi.cmd`, the PATH entry,
   the setup pages and the upgrade code. The v0.2.0 MSI had no launchers, no
-  Start menu entry and no setup pages (public #1440, #1462). The same script
+  Start menu entry and no setup pages. The same script
   runs locally with msitools: `python3 scripts/ci/check_msi.py tables <msi>`.
 - **No Visual C++ runtime needed.** The client links the C runtime in
   (`+crt-static`): a clean Windows has no Visual C++ runtime, and the
@@ -204,7 +204,7 @@ and `rafi-windows` both work by name in a new terminal (public #1105).
 
 - **Signed Python.** Windows Smart App Control, which runs only signed or
   reputable code, blocked the unsigned `_asyncio.pyd` and `_overlapped.pyd` of
-  the earlier standalone CPython, so the brain could not start (public #810).
+  the earlier standalone CPython, so the brain could not start.
   python.org's embeddable Python is signed, and the build fails unless every
   `.exe`, `.dll` and `.pyd` in it has a valid signature from an exact,
   expected signer, matched by certificate thumbprint and common name: the

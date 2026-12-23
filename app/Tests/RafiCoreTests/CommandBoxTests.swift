@@ -37,11 +37,11 @@ private let right = CGRect(x: 832, y: 950, width: 680, height: 32)
     #expect(o == CGPoint(x: 586, y: 518))
 }
 
-// Public #1007 and #854: the box must land fully inside the visible frame
+// The box must land fully inside the visible frame
 // (NSScreen.visibleFrame: no menu bar, no notch strip, no Dock) of the screen
 // it opens on. All rects in AppKit screen coordinates.
 
-/// A 1920x1080 display (#1007): 25-point menu bar, Dock at the bottom.
+/// A 1920x1080 display: 25-point menu bar, Dock at the bottom.
 private let fullHD = (frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
                       visible: CGRect(x: 0, y: 70, width: 1920, height: 985))
 /// The notched 14-inch MacBook Pro above: menu bar as tall as the notch, Dock at the bottom.
@@ -63,7 +63,7 @@ private func floating(_ size: CGSize, on visible: CGRect) -> CGRect {
     let tallest = floating(CGSize(width: 360, height: CommandBox.maxHeight(visibleFrame: v)), on: v)
     #expect(CommandBox.fits(tallest, in: v))
     #expect(tallest.maxY == v.maxY - 12)
-    // #1007: the box with its top in the menu bar does not fit, and is moved
+    // The box with its top in the menu bar does not fit, and is moved
     // down just enough; nothing else changes.
     let underMenuBar = CGRect(x: 1500, y: 1080 - 700, width: 360, height: 700)
     #expect(!CommandBox.fits(underMenuBar, in: v))
@@ -88,7 +88,7 @@ private func floating(_ size: CGSize, on visible: CGRect) -> CGRect {
     let tall = CommandBox.clamped(CGRect(x: 1200, y: 950 - 1100, width: 360, height: 1100), to: v)
     #expect(tall == CGRect(x: 1152, y: 60, width: 360, height: 890))
     #expect(!tall.intersects(notch))
-    // The #854 report: a short popover whose header went behind the menu bar.
+    // A short popover whose header went behind the menu bar.
     let short = CGRect(x: 1100, y: 982 - 420, width: 360, height: 420)
     #expect(!CommandBox.fits(short, in: v))
     #expect(CommandBox.clamped(short, to: v).maxY == 950)

@@ -32,7 +32,7 @@ app:
 app-debug:
 	RAFI_SIGNING=stable scripts/install.sh --debug
 
-# The old name: make app is stable now (public #831).
+# The old name: make app is stable now.
 app-stable: app
 
 app-adhoc:
@@ -250,12 +250,12 @@ ci-rust: venv
 	$(CARGO) test --locked --release --manifest-path $(CLIENTS) -p rafi-gate --test backtracking
 
 # A bare @State attribute fails to build with the macOS 27 SDK under Command
-# Line Tools (it is a macro there whose plugin ships only with Xcode, #386).
+# Line Tools (it is a macro there whose plugin ships only with Xcode).
 # Views use @ViewState (app/Sources/*/ViewState.swift) instead. Catches
 # @State, @SwiftUI.State and @State<...>; comment lines are skipped.
 ci-swift-lint:
 	@if grep -rnE '@(SwiftUI\.)?State([^A-Za-z0-9_]|$$)' app/Sources app/Tests | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then \
-		echo "bare @State found: use @ViewState instead (#386)"; exit 1; fi
+		echo "bare @State found: use @ViewState instead"; exit 1; fi
 
 ci-swift: ci-swift-lint
 	@if [ "$$(uname -s)" = Darwin ]; then \

@@ -257,7 +257,14 @@ def test_demo_runs_end_to_end():
         hub = Hub(Config(provider="fake:demo", decider="local"))
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
-                await _send(ws, "session.create", mode="background", modes=["background"], target_app="FixtureApp", capture="screen")
+                await _send(
+                    ws,
+                    "session.create",
+                    mode="background",
+                    modes=["background"],
+                    target_app="FixtureApp",
+                    capture="screen",
+                )
                 await ws.send(_frame())
                 await _send(ws, "input.text.append", text="show me a dry run")
                 lines, said = [], []
@@ -448,4 +455,3 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
     monkeypatch.setattr("rafi.cli._run_async", fail_run)
     assert main(["run", "--live", "--provider", "openai:gpt-test", "--text", "hi"]) == 2
     assert "no terminal" in capsys.readouterr().out
-

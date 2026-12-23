@@ -61,6 +61,9 @@ private func lines(_ widths: [CGFloat]) -> some View {
 
 struct ShareArt: View {
     let recipients: [String]
+    /// The page's own scheme: the arrow lies on its band, the rest on dark cards.
+    @Environment(\.colorScheme) private var scheme
+    private var arrow: Color { scheme == .dark ? .white : Color(nsColor: NSColor(hex: OB.heroInkHex.light)) }
     var body: some View {
         HStack(spacing: 22) {
             ZStack {
@@ -78,8 +81,8 @@ struct ShareArt: View {
                     .offset(y: 64)
             }
             HStack(spacing: 6) {
-                ForEach(0..<5) { _ in Circle().fill(Color.white.opacity(0.9)).frame(width: 5, height: 5) }
-                Image(systemName: "arrowtriangle.right.fill").font(.system(size: 12)).foregroundStyle(.white)
+                ForEach(0..<5) { _ in Circle().fill(arrow.opacity(0.9)).frame(width: 5, height: 5) }
+                Image(systemName: "arrowtriangle.right.fill").font(.system(size: 12)).foregroundStyle(arrow)
             }
             VStack(alignment: .leading, spacing: 8) {
                 if recipients.isEmpty {

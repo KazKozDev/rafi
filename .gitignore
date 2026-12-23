@@ -18,3 +18,4 @@ app/.build/
 dist/
 .pytest_cache/
 *.sqlite
+.serena/

@@ -1,4 +1,4 @@
-"""The app's model choice against the user's config (public #1276): with a
+"""The app's model choice against the user's config: with a
 minimal config.toml that names a model for the same local server, that model
 is used, not the app's Local default. A model on another service does not
 replace the app's choice, which decides the company the app names to the
@@ -59,7 +59,7 @@ def test_a_config_model_on_another_service_does_not_replace_the_app_choice(tmp_p
     cfg = load_config(path, app_provider=APP_DEFAULT)
     assert cfg.provider == APP_DEFAULT
     assert "app chose ollama:qwen2.5vl:7b on another service" in cfg.provider_note
-    assert "Settings > Models" in cfg.provider_note
+    assert "Settings > Intelligence" in cfg.provider_note
     # The Demo model in the app stays the Demo model.
     assert load_config(path, app_provider="fake:demo").provider == "fake:demo"
 
@@ -101,7 +101,7 @@ def test_a_404_names_the_model_and_where_it_is_set(monkeypatch):
     text = str(caught.value)
     assert text.startswith("HTTP 404 from 127.0.0.1: Model 'qwen2.5vl:7b' not found. Available models:")
     assert 'asked this server for the model "ollama:qwen2.5vl:7b", from the `provider` setting' in text
-    assert 'provider = "ollama:<model name>"' in text and "Settings > Models" in text
+    assert 'provider = "ollama:<model name>"' in text and "Settings > Intelligence" in text
 
 
 def test_other_errors_get_no_model_hint(monkeypatch):

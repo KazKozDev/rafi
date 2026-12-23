@@ -1,4 +1,4 @@
-//! The bundled brain (public #1213).
+//! The bundled brain.
 //!
 //! The MSI puts the client in `bin\` (on PATH) and the brain's Python one
 //! folder up, in `brain\python\`. A client started by hand connected to a

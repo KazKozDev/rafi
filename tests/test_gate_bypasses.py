@@ -1,4 +1,4 @@
-"""Bypasses of the safety gate's name floor found in review of #69, worst
+"""Bypasses of the safety gate's name floor found in review, worst
 first, each replayed with the fake planner writing the lines a model could
 write and a fake decider scoring every action low (0.1), as the live decider
 did for the delete that went through. No real model is called.
@@ -128,7 +128,7 @@ def test_return_on_the_focused_send_button_asks(monkeypatch):
 
 def test_return_in_a_search_field_still_runs(monkeypatch):
     # A real search field: the Mac client reports the AXSearchField subrole
-    # as the role. A text field only labelled "Search" asks (dev #353).
+    # as the role. A text field only labelled "Search" asks.
     search = dict(FIELD, role="AXSearchField")
     ran, asked = run(monkeypatch, [search, SEND], 'type #1 "Jev"\npress return\ndone "searched"\n')
     assert asked == [] and "press return" in ran

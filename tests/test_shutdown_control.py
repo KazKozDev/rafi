@@ -1,5 +1,5 @@
-"""Brain shutdown never waits for a control request in flight (public #974,
-from the intent of public PR #1006).
+"""Brain shutdown never waits for a control request in flight, and a
+brain that is told to quit leaves no socket file behind.
 
 An MCP control request that waits on the app (an `observe` before the first
 frame) kept running when the brain was cancelled: closing the control server
@@ -15,6 +15,9 @@ model, capture or input.
 
 import asyncio
 import json
+import os
+import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,6 +28,13 @@ import rafi.server as server
 from rafi.config import Config
 
 from ws_test_server import socket_dir
+
+BRAIN = """
+import asyncio
+from rafi.config import Config
+from rafi.server import serve
+asyncio.run(serve("127.0.0.1", 0, Config(provider="fake", decider="fake")))
+"""
 
 
 class HangingSession:
@@ -103,3 +113,23 @@ def test_cancel_control_with_nothing_in_flight_returns_at_once():
             await hub.cancel_control()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no socket file and no SIGTERM")
+def test_a_brain_told_to_quit_removes_its_socket():
+    with socket_dir() as home:
+        env = {**os.environ, "HOME": str(home)}
+        command = [sys.executable, "-c", BRAIN]
+        brain = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            path = Path(home) / ".rafi" / "control-0.sock"
+            deadline = time.monotonic() + 10
+            while not path.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert path.exists()
+            brain.terminate()
+            assert brain.wait(5) == -signal.SIGTERM  # it still ends as before
+            assert not path.exists()
+        finally:
+            brain.kill()
+            brain.wait()

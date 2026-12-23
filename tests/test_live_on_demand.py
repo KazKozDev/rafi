@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from test_live import jpeg, local_session
 
-from rafi.live import IdleRules, LiveLog, make_grounder, takes_text
+from rafi.config import load_config
+from rafi.live import IdleRules, LiveLog, make_backend, make_grounder, takes_text
 from rafi.live.agent import ALL_DONE
 from rafi.live.base import LiveEvent
 from rafi.live.conversation import is_idle, on_topic
 from rafi.live.fake import FakeLiveBackend
 from rafi.live.qwen import QwenOmniBackend
+from rafi.server.session import voice_name
 from rafi.types import Frame
 
 FAST = IdleRules(after_reply_s=0.3, unused_s=0.6, stuck_s=5)
@@ -63,7 +65,9 @@ def test_live_is_over_only_when_nothing_is_going_on(state, quiet, over):
     assert is_idle(IdleRules(), 1000.0, last_event=1000.0 - quiet, last_work=1000.0 - min(quiet, 50), **state) is over
 
 
-@pytest.mark.parametrize("no_work, waiting, over", [(59, False, False), (61, False, True), (61, True, False), (121, True, True)])
+@pytest.mark.parametrize(
+    "no_work, waiting, over", [(59, False, False), (61, False, True), (61, True, False), (121, True, True)]
+)
 def test_talk_nearby_does_not_keep_live_open(no_work, waiting, over):
     state = dict(last_event=1000.0, last_work=1000.0 - no_work, used=True, waiting=waiting)
     assert is_idle(IdleRules(), 1000.0, busy=False, **state) is over
@@ -193,7 +197,9 @@ def test_a_screen_that_arrives_after_the_request_still_goes_with_it(monkeypatch)
     async def run():
         s = watched_session(monkeypatch)
         sent = []
-        monkeypatch.setattr(FakeLiveBackend, "send_typed", AsyncMock(side_effect=lambda t, f: sent.append(f)), raising=False)
+        monkeypatch.setattr(
+            FakeLiveBackend, "send_typed", AsyncMock(side_effect=lambda t, f: sent.append(f)), raising=False
+        )
         try:
             await asyncio.wait_for(s.receive(typed("what is this")), 1)  # the receive loop is free again
             s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
@@ -374,8 +380,6 @@ def test_a_follow_up_is_judged_as_text_only(monkeypatch, judge, meant):
 def test_topic_needs_an_answer():
     decider = Mock(decide=AsyncMock(return_value=[]))
     assert asyncio.run(on_topic(decider, "hello", [])) is False
-
-
 
 
 # ---------------------------------------------------------------- finishing the whole request
@@ -739,3 +743,100 @@ def test_a_report_on_finished_work_is_kept_in_history_but_not_shown(monkeypatch)
             await s.close()
 
     asyncio.run(run())
+
+
+def test_a_request_it_gave_up_on_is_reported_as_stopped(monkeypatch):
+    """The app listens for the name again only once no task is active."""
+
+    async def run():
+        s, agent, _ = await working_agent(monkeypatch)
+        try:
+            await agent.typed("open mail")
+            await agent._keep("trying")
+            assert events(s, "task.updated")[-1]["state"] == "active"
+            await agent._give_up()
+            assert events(s, "task.updated")[-1]["state"] == "stopped"
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------- it does not hear itself
+@pytest.mark.parametrize("half_duplex", [True, False])
+def test_the_microphone_is_silent_while_it_works_or_speaks(monkeypatch, half_duplex):
+    loud = b"\x00\x20" * 960
+
+    async def run():
+        monkeypatch.setattr(FakeLiveBackend, "half_duplex", half_duplex, raising=False)
+        s, agent, _ = await working_agent(monkeypatch)
+        agent.speak = True
+        agent.backend.send_audio = AsyncMock()
+
+        async def heard():
+            agent.backend.send_audio.reset_mock()
+            agent.feed_audio(loud)
+            await until(lambda: agent.backend.send_audio.await_count)
+            return any(agent.backend.send_audio.await_args.args[0])
+
+        try:
+            assert await heard()
+            await agent.typed("open mail")
+            assert await heard()  # it only thinks: the user may still finish the sentence
+            await act(agent, "1", "press enter")
+            assert await heard() is not half_duplex  # between an action and the next
+            monkeypatch.setattr(agent, "reviews", 99)
+            await agent._on_event(LiveEvent("audio_out", audio=bytes(2 * 24_000)))
+            await reply(agent, "Opened.")
+            assert not agent.reply_due
+            assert await heard() is not half_duplex  # one second of voice still plays
+            agent.playing_until = s.clock.now() - 1
+            assert await heard()  # done and quiet: it listens again
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"), [("The mail was not sent.", True), (ALL_DONE, False), ("[done] Sent.", False)]
+)
+def test_a_correction_after_the_review_is_spoken_and_the_mark_is_not(monkeypatch, text, spoken):
+    async def run():
+        s, agent, _ = await working_agent(monkeypatch)
+        agent.speak, s.emit_media = True, AsyncMock()
+        try:
+            agent.reviewing = agent.reply_due = True
+            for audio in (b"ab", b"cd"):
+                await agent._on_event(LiveEvent("audio_out", audio=audio))
+            s.emit_media.assert_not_awaited()
+            await reply(agent, text)
+            assert [c.args for c in s.emit_media.await_args_list] == ([(3, b"abcd")] if spoken else [])
+            assert agent.review_voice == b""
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_qwen_never_listens_to_itself():
+    assert QwenOmniBackend.half_duplex
+
+
+def test_the_chosen_voice_reaches_qwen_only_when_it_speaks(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
+
+    def session(**kw):
+        backend = make_backend("qwen:qwen3.8-omni-flash-realtime", load_config(), **kw)
+        return backend.session_update("s", [])["session"]
+
+    assert session(speak=True, voice="Andre")["voice"] == "Andre"
+    assert "voice" not in session(speak=True)
+    assert "voice" not in session(speak=False, voice="Andre")
+
+
+@pytest.mark.parametrize("bad", [7, "", "x" * 41, "a\nb", "../x"])
+def test_a_strange_voice_name_is_refused(bad):
+    with pytest.raises(ValueError):
+        voice_name(bad)
+    assert voice_name(None) is None and voice_name("Andre") == "Andre"

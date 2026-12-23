@@ -1,4 +1,4 @@
-"""Bring the target app back to the front before keyboard input (issue #236).
+"""Bring the target app back to the front before keyboard input.
 
 The CLI posts keys to whichever app has focus. To answer a terminal
 confirmation the user brings the terminal forward (cmd-tab or a click), so

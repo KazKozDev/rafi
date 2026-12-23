@@ -48,7 +48,7 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("zoom in", "press", dict(keys=("cmd", "="))),
         ("zoom out", "press", dict(keys=("cmd", "-"))),
         ("press cmd+t", "press", dict(keys=("cmd", "t"))),
-        # Any whitespace after the verb, not just a literal space (#422):
+        # Any whitespace after the verb, not just a literal space:
         # pasted text with a tab or nonbreaking space is still this command.
         ("press\tcmd+t", "press", dict(keys=("cmd", "t"))),
         ("press\u00a0cmd+t", "press", dict(keys=("cmd", "t"))),
@@ -60,7 +60,7 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("right-click here", "click", dict(button="right")),
         ("right\u00a0click", "click", dict(button="right")),
         # A run of whitespace between the modifier and "click" is still that
-        # click (#422): pasted text often carries tabs, double spaces or
+        # click: pasted text often carries tabs, double spaces or
         # nonbreaking spaces, and none of them may downgrade the action.
         ("double  click", "click", dict(count=2)),
         ("right  click", "click", dict(button="right")),
@@ -574,7 +574,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     "request_text, expected_line, refusal, expected_err",
     [
         ("open example.com", 'open "https://example.com"', "open_not_found", "no app or folder"),
-        # Public #923: a host with a spoken full stop keeps its https link.
+        # A host with a spoken full stop keeps its https link.
         ("Open Amazon.com.", 'open "https://Amazon.com"', "open_not_found", "no app or folder"),
         ("open YouTube", 'open "YouTube"', "off_target_app", "only acts in its target app"),
     ],
@@ -715,4 +715,3 @@ def test_repeated_app_command_preserves_target_and_separates_distinct_requests()
     assert instant.match("Закрой Safari. Закрой Chrome.") is None
     assert instant.match("Открой Safari. Закрой Safari.") is None
     assert instant.match('type "Hello. Hello."') == instant.Intent("type", text="Hello. Hello.")
-

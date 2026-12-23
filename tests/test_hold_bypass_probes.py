@@ -1,7 +1,7 @@
 """A delete shortcut split across hold and press lines must still ask.
 
-Ports public #332 (chenyangsu) as dev's gate takes it. The probes follow
-the categories of Adel Dahani's (Platform) review of #332: reverse order,
+Ported from chenyangsu's work. The probes follow
+the categories of Adel Dahani's review: reverse order,
 modifier orders and right-hand keys, mixed chords, splits across other
 actions, every sequence again with concurrent assess() and in-order
 finalize() (the way the brain streams lines), Windows and Linux key names,
@@ -23,7 +23,7 @@ from rafi.server.dispatch import WireGate
 from rafi.server.session import Session
 
 MAC_SPLITS = [
-    # public #332's own cases
+    # chenyangsu's own cases
     ["hold cmd", "press delete"],
     ["hold rightcmd", "press delete"],
     ["hold cmd", "hold shift", "press delete"],

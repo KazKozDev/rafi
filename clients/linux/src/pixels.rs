@@ -192,8 +192,8 @@ pub fn to_canvas(rect: [f64; 4], region: [f64; 4], size: [u32; 2]) -> [i64; 4] {
 pub const MAX_FRAME_WIDTH: u32 = 1920;
 
 /// The width cap this run uses: MAX_FRAME_WIDTH, or `--max-width N`. A slow
-/// model on this computer answers much sooner with smaller screenshots
-/// (public #1225). `Canvas::fit_width` scales by a whole factor, so 1280 on a
+/// model on this computer answers much sooner with smaller screenshots.
+/// `Canvas::fit_width` scales by a whole factor, so 1280 on a
 /// 1920-wide screen sends 960 px.
 static FRAME_WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(MAX_FRAME_WIDTH);
 

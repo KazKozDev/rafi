@@ -28,11 +28,10 @@ from rafi.capture.ring import FrameRing
 from rafi.providers.fake import FakeProvider
 from rafi.safety.gate import SafetyGate
 from rafi.safety.killswitch import KillSwitch
-from rafi.server.dispatch import WireSink
 from rafi.types import Frame
 
-from test_elements import FIELD, RESULT, SEARCH, SEND, W, H, client, payload, table
-from test_server import frame, send, until
+from test_elements import FIELD, SEARCH, SEND, W, H, table
+from test_server import frame
 from brain_host import as_brain_host
 
 

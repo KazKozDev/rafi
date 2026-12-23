@@ -1,4 +1,4 @@
-"""The deny check is never laxer than main's reading of $'...' before #340
+"""The deny check is never laxer than the older reading of $'...'
 (review). normalize_for_deny keeps that reading (ansi_c_strings_v1)
 first among its readings; this checks the joined result still denies every
 text the old pipeline (normalize_for_deny_v1) denies, over the parity

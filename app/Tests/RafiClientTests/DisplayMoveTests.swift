@@ -4,7 +4,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// Private mode follows the shared app to another display (public #844).
+/// Private mode follows the shared app to another display.
 /// Synthetic windows, displays and a fake filter switch: no real capture,
 /// display, window or permission is used.
 @Suite struct DisplayMoveTests {

@@ -313,7 +313,7 @@ def test_windows_prompt_preserves_coordinate_space_and_pointer():
 
 
 def test_windows_prompt_teaches_paths_that_type_as_written():
-    # From public #1537 (fiodorov9): a single backslash in type "C:\new\temp"
+    # By fiodorov9: a single backslash in type "C:\new\temp"
     # is a new line and a tab, so the path would press return halfway. The
     # prompt's own example parses back to the path.
     text = prompt.system_prompt("norm1000")

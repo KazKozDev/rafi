@@ -9,7 +9,7 @@
 #   RAFI_SIGNING=stable scripts/bundle.sh
 #                                      a stable identity, so macOS keeps the app's
 #                                      privacy permissions across rebuilds (this Mac
-#                                      only). `make app` uses this (public #831).
+#                                      only). `make app` uses this.
 #                                      Which identity: the local one if this Mac
 #                                      already has it (from an earlier build), else
 #                                      your Apple Development identity when there is
@@ -118,6 +118,8 @@ make_app() {
     # The benchmark's model picks (best overall, best value, best local per
     # provider), read by the app for its defaults and the Models page.
     cp ../src/rafi/model_picks.json "$app/Contents/Resources/model_picks.json"
+    # The logo and icons of Settings, and the voice samples it plays.
+    cp -R Resources/Orb.png Resources/Icons Resources/Voices "$app/Contents/Resources/"
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then

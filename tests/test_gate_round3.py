@@ -1,4 +1,4 @@
-"""Third review of the safety gate (on #73 at 360b03ab), F1 to
+"""Third review of the safety gate, F1 to
 F9, each reproduced with the fake planner and a fake decider scoring every
 action low. No real model is called.
 
@@ -12,7 +12,7 @@ F7 a slow focus read could look fresh.
 F8 web dialogs (role="dialog") were not dialogs (Swift: ElementContextTests).
 F9 lookalike letters, fullwidth and math letters, decomposed accents, ß and
    zero-width characters dodged the risk words.
-Plus the words from Platform's #211.
+Plus the words from the platform review
 """
 
 import asyncio
@@ -284,7 +284,7 @@ def test_zero_width_characters_are_dropped_not_spaced_in_tables():
     assert t.get(7)["title"] == "Delete"
 
 
-# ------------------------------------------------ words from Platform's #211
+# ------------------------------------------------ words from the platform review
 @pytest.mark.parametrize(
     "text", ["Resend code", "resending", "Passphrase", "API key", "Secret key", "Private keys", "Place the orders"]
 )

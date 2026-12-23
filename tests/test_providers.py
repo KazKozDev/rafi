@@ -116,7 +116,6 @@ def test_openrouter_and_compatible(mock, monkeypatch):
 
 
 def test_ollama_uses_ollama_api_key_when_set(mock, monkeypatch):
-    # public #1276, #1283.
     seen = mock(lambda r: sse([{"choices": [{"delta": {"content": "wait 1\n"}}]}]))
     # Unrelated OPENAI_COMPATIBLE_API_KEY does not leak to ollama; keyless local Ollama stays keyless.
     cfg = cfg_with(monkeypatch, OLLAMA_API_KEY="", OPENAI_COMPATIBLE_API_KEY="other-gateway")
@@ -204,7 +203,7 @@ def test_registry_and_config(monkeypatch, tmp_path):
 
 
 def test_ollama_gateway_uses_a_separate_key_env(mock, monkeypatch, tmp_path):
-    # public #1276, #1285: an Ollama gateway and an OpenAI-compatible server
+    # An Ollama gateway and an OpenAI-compatible server
     # each get their own key, at their own address.
     seen = mock(lambda _: sse([{"choices": [{"delta": {"content": "ok"}}]}]))
     monkeypatch.setenv("OLLAMA_API_KEY", "fixture-ollama")
@@ -262,9 +261,7 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
     monkeypatch.chdir(tmp_path)
     for var in ("RAFI_PROVIDER",):
         monkeypatch.delenv(var, raising=False)
-    (tmp_path / "rafi.toml").write_text(
-        'max_turns = 3\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8"
-    )
+    (tmp_path / "rafi.toml").write_text('max_turns = 3\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8")
     cfg = load_config()
     defaults = Config()
     assert cfg.max_turns == 3  # harmless settings still apply

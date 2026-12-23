@@ -1,5 +1,5 @@
 """An MCP `decide` sends the newest frames to the decider's model, so the menu
-bar must not read idle meanwhile (#108 review note): the session shows
+bar must not read idle meanwhile (review note): the session shows
 Thinking for the call and goes back to Listening, and a running task keeps
 its own label."""
 

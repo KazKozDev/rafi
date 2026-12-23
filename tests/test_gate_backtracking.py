@@ -1,4 +1,4 @@
-"""The deny patterns stay linear on adversarial input (review of #321).
+"""The deny patterns stay linear on adversarial input.
 
 Every prefix with every unit of clients/brain/gate/tests/fixtures/backtracking.json
 (pieces of each alternative of the deny patterns) is repeated n times and to

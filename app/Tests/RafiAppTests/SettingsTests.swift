@@ -1,0 +1,68 @@
+import AppKit
+import RafiClient
+import RafiCore
+import Testing
+@testable import RafiApp
+
+private let granted = InputReadiness.Permissions(screenRecording: true, accessibility: true, microphone: .allowed)
+
+private func status(_ connection: ConnectionStatus = .connected, keyMissing: Bool = false,
+                    _ permissions: InputReadiness.Permissions = granted, needsMicrophone: Bool = true) -> SettingsStatus {
+    .of(connection, keyMissing: keyMissing, permissions: permissions, needsMicrophone: needsMicrophone, model: "Qwen Omni")
+}
+
+@Test func settingsPagesAreInOrder() {
+    #expect(SettingsView.Pane.main.map(\.title)
+        == ["General", "Intelligence", "Voice", "Behavior", "Shortcuts", "Privacy & Security"])
+    #expect(SettingsView.Pane.last.map(\.title) == ["Advanced", "About Rafi"])
+}
+
+@Test func settingsStatusNamesWhatIsInTheWayAndWhereToFixIt() {
+    #expect(status().title == "Rafi is ready" && status().detail == "Qwen Omni" && status().level == .ready)
+    let mic = InputReadiness.Permissions(screenRecording: true, accessibility: true, microphone: .denied)
+    #expect(status(.connected, mic).detail == "Microphone access missing" && status(.connected, mic).pane == .privacy)
+    #expect(status(.connected, mic, needsMicrophone: false).level == .ready, "typing needs no microphone")
+    #expect(status(.unreachable("x")).title == "Server offline" && status(.unreachable("x")).pane == .advanced)
+    #expect(status(.unreachable("x"), keyMissing: true).pane == .intelligence, "the key comes first")
+    #expect(status(.connecting).level == .busy)
+}
+
+@Test func keyStandingTellsSavedVerifiedAndConnectedApart() {
+    typealias S = SettingsKeyRow.Standing
+    #expect(S.of(saved: false, verified: true, inUse: true) == .missing)
+    #expect(S.of(saved: true, verified: false, inUse: false) == .saved)
+    #expect(S.of(saved: true, verified: true, inUse: false) == .verified)
+    #expect(S.of(saved: true, verified: true, inUse: true) == .connected)
+    #expect(SettingsKeyRow.masked(.init(tail: "4f2a", isOwn: true)) == "••••••••4f2a")
+    #expect(SettingsKeyRow.masked(.init(tail: "4f2a", isOwn: false)).contains("~/.pi"))
+}
+
+@Test func dataRoutesNameTheCompanyEvenWhileLiveIsOff() {
+    let cloud = Dictionary(uniqueKeysWithValues: SettingsPrivacy.routes(recipients: ["Alibaba Cloud"], voice: "Alibaba Cloud", memoryOn: true).map { ($0.what, $0.goes) })
+    #expect(cloud["Wake word"] == "This Mac only" && cloud["Task history"] == "This Mac only")
+    #expect(cloud["Screen and app text"] == "Alibaba Cloud" && cloud["Remembered tasks"] == "Alibaba Cloud")
+    let off = SettingsPrivacy.routes(recipients: [], voice: nil, memoryOn: false)
+    #expect(off.contains { $0.what == "Remembered tasks" && $0.goes == "Not used" })
+    #expect(!off.contains { $0.goes.isEmpty })
+}
+
+@MainActor @Test func clearingHistoryKeepsTheRunningTaskAndTheMemory() {
+    let state = onboardingState()
+    let now = Date()
+    state.tasks = [TaskRecord(id: "2", title: "now", state: "active", started: now, mode: "background"),
+                   TaskRecord(id: "1", title: "old", state: "done", started: now, ended: now, mode: "background")]
+    state.clearHistory()
+    #expect(state.tasks.map(\.title) == ["now"])
+}
+
+@Test func threePointerSpeedsAreDifferent() {
+    #expect([0, 0.5, 1].map(AppState.pace(speed:)) == [2, 1, 0.5])
+}
+
+@Test func everySettingsPageHasItsIcon() {
+    let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Icons")
+    for pane in SettingsView.Pane.allCases {
+        #expect(NSImage(contentsOf: icons.appendingPathComponent("\(pane.rawValue.capitalized).svg")) != nil, "\(pane)")
+    }
+}

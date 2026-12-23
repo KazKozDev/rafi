@@ -53,6 +53,19 @@ struct PendingText: Equatable, ExpressibleByStringLiteral {
 enum TaskBook {
     static func run(session: String?, task: String) -> String { "\(session ?? "")/\(task)" }
 
+    /// Tasks from an earlier launch cannot still be running: one the app quit
+    /// in the middle of is stopped, so nothing shows it as going on. When it
+    /// really ended is unknown, so it gets no running time.
+    static func endingLeftovers(_ tasks: [TaskRecord]) -> [TaskRecord] {
+        tasks.map { task in
+            guard task.state == "active" || task.state == "queued" else { return task }
+            var ended = task
+            ended.state = "stopped"
+            ended.ended = task.ended ?? task.started
+            return ended
+        }
+    }
+
     /// Applies a task update; a task first seen gets a new record (fresh
     /// UUID, start time and mode) even when an older run had the same task id.
     static func update(_ t: TaskUpdated, session: String?, mode: String, in tasks: inout [TaskRecord], now: Date = Date()) {
@@ -189,7 +202,9 @@ final class AppState: ObservableObject {
     }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
-    @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
+    /// How fast the pointer travels: 0 careful, 0.5 normal, 1 fast.
+    @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed"); session?.setPace(Self.pace(speed: speed)) } }
+    static func pace(speed: Double) -> Double { speed < 0.25 ? 2 : speed > 0.75 ? 0.5 : 1 }
     @Published var letModelSeeRafi: Bool { didSet { defaults.set(letModelSeeRafi, forKey: "seeRafi") } }
     /// Drawings (Settings > General): the model may draw on screen, sees its
     /// own drawings in the frames (on by default, so it can check them), and
@@ -239,10 +254,14 @@ final class AppState: ObservableObject {
     var followUp = FollowUp()
     /// A typed request asked the brain to open Live.
     var typedLiveAsked = false
+    /// Rafi's voice can be heard; replaced in tests.
+    lazy var isSpeaking: () -> Bool = { [weak self] in self?.session?.isSpeaking == true || self?.testVoice?.isSpeaking == true }
     /// Live is open for a typed request; it does not hear the microphone.
     @Published var typedLive = false
     let voiceRouter = VoiceRouter()
     var micRunning = false
+    /// Settings > Voice shows how loud the microphone hears; nil = no test.
+    @Published var micTestLevel: Double?
     /// Permission and recogniser for standby; replaced in tests.
     var authorizeListening: (@escaping (String?) -> Void) -> Void = AppState.askToListen
     var makeRecognizer: (String, [String]) -> UtteranceRecognizing? = { AppleUtteranceRecognizer(language: $0, hints: $1) }
@@ -257,7 +276,7 @@ final class AppState: ObservableObject {
     var showDisclosure: () -> Void = {}
 
     @Published var autoStartBrain: Bool { didSet { defaults.set(autoStartBrain, forKey: "autoStartBrain") } }
-    /// Settings > Startup: check GitHub for a signed newer release once a day.
+    /// Settings > General: check GitHub for a signed newer release once a day.
     /// Off by default: until it is on, or the user clicks "Check for Updates...",
     /// Rafi makes no update request. It only tells; it never downloads by itself.
     @Published var updateDaily: Bool { didSet { defaults.set(updateDaily, forKey: "updateDailyCheck") } }
@@ -286,6 +305,8 @@ final class AppState: ObservableObject {
     @Published var voiceOn: Bool { didSet { defaults.set(voiceOn, forKey: "voiceOn"); speechChanged() } }
     @Published var voiceEngine: SpeechSettings.Engine { didSet { defaults.set(voiceEngine.rawValue, forKey: "voiceEngine"); speechChanged() } }
     @Published var voiceName: String { didSet { defaults.set(voiceName, forKey: "voiceName"); speechChanged() } }
+    /// Who speaks in Live; heard from the next request on.
+    @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: "liveVoiceName") } }
     @Published var voiceRate: Double { didSet { defaults.set(voiceRate, forKey: "voiceRate"); speechChanged() } }
 
     /// The Live model's voice plays only with Speak replies on (opt-in, off by
@@ -323,10 +344,13 @@ final class AppState: ObservableObject {
     @Published var companion: CompanionSettings {
         didSet {
             companion.save(to: defaults)
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open {
+            if companion.talk != oldValue.talk || companion.shortcuts != oldValue.shortcuts {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
+            if companion.followUp == nil { followUp.close() }  // what is said nearby stops being sent at once
+            if companion.voiceVolume != oldValue.voiceVolume { session?.setVoiceVolume(companion.voiceVolume) }
+            if companion.stopsOnTouch != oldValue.stopsOnTouch, session != nil { connect() }  // read at session start
         }
     }
     /// Set by the app delegate: re-register the global shortcuts.
@@ -357,8 +381,10 @@ final class AppState: ObservableObject {
 
     @Published var status: ConnectionStatus = .off
     @Published var label: BuddyState = .idle
-    @Published var tasks: [TaskRecord] = []
+    @Published var tasks: [TaskRecord] = [] { didSet { updateListening() } }
     @Published var draft = ""
+    /// The orb is stretched into the text field.
+    @Published var commandOpen = false
     @Published var live = false
     @Published var earlyNavigation = true {
         didSet { defaults.set(earlyNavigation, forKey: "earlyNavigation") }
@@ -412,6 +438,8 @@ final class AppState: ObservableObject {
     var savedKeyAccounts: () -> [String] = { KeychainStore.accounts() }
     /// Is a key saved for this account (existence only); `--shot` answers without the Keychain.
     var keyIsSaved: (String) -> Bool = { AppState.keyPresence.has($0) }
+    /// The end of a saved key, for Settings; `--shot` answers with a sample.
+    var keyGlimpse: (String) -> KeychainStore.Glimpse? = { KeychainStore.glimpse(account: $0) }
     /// Remembered for a few seconds: the popover's model card asks on every redraw.
     static let keyPresence = KeyPresence(lookup: { KeychainStore.has(account: $0) })
     /// This app's own grants, read without prompting; replaced in tests.
@@ -470,18 +498,6 @@ final class AppState: ObservableObject {
     /// The brain session task and command ids belong to (set on connect).
     var brainSession: String?
 
-    /// Before the Rafi -> Rafi rename the support folder was named
-    /// "Rafi": move it once so history, the brain install record and
-    /// the local key file carry over. Only called for the real app.
-    static func migrateSupportDirectory() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let old = base.appendingPathComponent("Rafi")
-        let new = base.appendingPathComponent("Rafi")
-        guard !FileManager.default.fileExists(atPath: new.path),
-              FileManager.default.fileExists(atPath: old.path) else { return }
-        try? FileManager.default.moveItem(at: old, to: new)
-    }
-
     /// `store`: where settings persist (default: `AppState.store`, read once here).
     init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs(),
@@ -492,7 +508,6 @@ final class AppState: ObservableObject {
         self.microphones = microphones
         self.mic = mic
         let d = store
-        if d === UserDefaults.standard { Self.migrateSupportDirectory() }
         if d === UserDefaults.standard {
             companion = CompanionSettings.load(from: d, symbolicHotKeys: AppState.symbolicHotKeys,
                                                keyboardSources: AppState.keyboardSources).settings
@@ -557,9 +572,10 @@ final class AppState: ObservableObject {
         voiceOn = d.object(forKey: "voiceOn") as? Bool ?? false
         voiceEngine = SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system  // cloud is opt-in
         voiceName = d.string(forKey: "voiceName") ?? ""
+        liveVoiceName = LiveVoice.known(d.string(forKey: "liveVoiceName"))
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
-        tasks = HistoryStore.load()
+        tasks = TaskBook.endingLeftovers(HistoryStore.load())
         // Before the set existed a plain flag was stored. An old `true`
         // counts as accepted for the current recipients (Live off): turning
         // Live on, or a new company, asks again.
@@ -591,8 +607,8 @@ final class AppState: ObservableObject {
 
     /// The planner and safety check the connected brain reported
     /// (`session.created`). A brain the app did not start can use other
-    /// companies than the settings say, so the disclosure names these too
-    /// (public #1250).
+    /// companies than the settings say, so the disclosure names these too.
+    ///
     @Published var brainReportsSpecs: [String] = []
 
     // MARK: - What leaves the Mac
@@ -746,7 +762,7 @@ final class AppState: ObservableObject {
     var missingKey: String? {
         let p = BrainLaunch.provider(named: provider)
         guard let account = p.keyAccount, !KeychainStore.has(account: account) else { return nil }
-        return "\(p.name) needs a key. Paste it in Settings > Models."
+        return "\(p.name) needs a key. Paste it in Settings > Intelligence."
     }
 
     var current: TaskRecord? { tasks.first { $0.state == "active" } }
@@ -776,7 +792,7 @@ final class AppState: ObservableObject {
             return
         }
         guard let url = BrainLaunch.sessionURL(brainURL) else {
-            let why = "Enter a valid ws:// or wss:// address in Settings > Brain."
+            let why = "Enter a valid ws:// or wss:// address in Settings > Advanced."
             status = .unreachable(why)
             brainNote = why
             failPending(why)
@@ -786,7 +802,7 @@ final class AppState: ObservableObject {
         if firstLook, !OnboardingFlow.firstLookAllowed(autoStartBrain: autoStartBrain, brainURL: url.absoluteString,
                                                        sessionOpen: false) {
             status = .off
-            failPending("The first look needs Rafi to start its own brain on this Mac (Settings > Brain).")
+            failPending("The first look needs Rafi to start its own brain on this Mac (Settings > Advanced).")
             return
         }
         status = .connecting
@@ -808,7 +824,7 @@ final class AppState: ObservableObject {
                 // Something this app did not start holds the brain's port: it
                 // could be another user's process or a sandboxed app, so it
                 // gets no session. A brain the user runs
-                // on purpose works with "Start the brain automatically" off.
+                // on purpose works with "Start automatically" off.
                 let why = BrainLaunch.foreignListenerNote(url: url.absoluteString)
                 self.brainNote = why
                 self.status = .unreachable(why)
@@ -861,10 +877,15 @@ final class AppState: ObservableObject {
         case .reconnect:
             connect()  // a new session picks up the change
         case .restart:
-            DispatchQueue.global().async { [self] in
-                brain.stop()
-                DispatchQueue.main.async { self.connect() }
-            }
+            restartServer()
+        }
+    }
+
+    /// Stops the brain this app started and starts it again.
+    func restartServer() {
+        DispatchQueue.global().async { [self] in
+            brain.stop()
+            DispatchQueue.main.async { self.connect() }
         }
     }
 
@@ -938,6 +959,9 @@ final class AppState: ObservableObject {
         cfg.rehearsal = sessionRehearses
         cfg.captureMode = .screen
         cfg.usesMouse = true
+        cfg.pace = Self.pace(speed: speed)
+        cfg.voiceVolume = companion.voiceVolume
+        cfg.interruptOnUserInput = companion.stopsOnTouch ? nil : false
         cfg.confirmations = confirmRisky
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
@@ -1219,7 +1243,10 @@ final class AppState: ObservableObject {
         audioWatchLock.unlock()
         mic.onLevel = { [weak self] lv in
             DispatchQueue.main.async {
-                guard let self, self.audioGeneration == gen, self.live else { return }
+                guard let self, self.audioGeneration == gen else { return }
+                self.updateListening()  // the only regular tick while the microphone is open
+                if self.micTestLevel != nil { self.micTestLevel = lv }
+                guard self.live else { return }
                 self.overlay.model.setMicLevel(lv)
             }
         }
@@ -1333,10 +1360,9 @@ final class AppState: ObservableObject {
     }
 
     /// The companion says it in a few words (40 characters at most), the
-    /// bubble next to it and the card say it in full.
+    /// answer under the orb says it in full.
     func notify(_ n: CompanionNotice, state: BuddyState) {
         overlay.model.set(state: state, text: n.short)
-        overlay.model.say(n.full)
         showProblem(n.full)
     }
 
@@ -1424,6 +1450,12 @@ final class AppState: ObservableObject {
         try? memory.clear()
         sendMemory()
         objectWillChange.send()
+    }
+
+    /// Finished tasks go; the one that runs now stays until it ends.
+    func clearHistory() {
+        tasks = tasks.filter { $0.state == "active" || $0.state == "queued" }
+        HistoryStore.save(tasks, session: brainSession)
     }
 
     // MARK: - Task bookkeeping

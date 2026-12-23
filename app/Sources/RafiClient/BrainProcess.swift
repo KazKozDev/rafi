@@ -25,11 +25,11 @@ public final class BrainProcess {
     private(set) var keysPrint: Int?
     private var stdinPipe: Pipe?
     /// The owner token of the brain this object started, and where it
-    /// listens (public #958). Behind a lock: start() runs on `queue` and can
+    /// listens. Behind a lock: start() runs on `queue` and can
     /// take seconds, while sessions read the token on the main thread.
     private let tokenLock = NSLock()
     /// `port`: where the brain listens. `requested`: the port of the brain
-    /// URL; they differ when another program held it (public #1048).
+    /// URL; they differ when another program held it.
     private var owner: (token: String, host: String, port: Int, requested: Int)?
     /// Is the program on host:port a Rafi brain? Replaced in tests.
     public var isRafiBrain: (String, Int) -> Bool = { BrainProcess.probe(host: $0, port: $1) }
@@ -109,7 +109,7 @@ public final class BrainProcess {
     }
 
     /// The brain URL's port is held by another program and our brain listens
-    /// on the next free one: one sentence for Settings > Brain, else nil.
+    /// on the next free one: one sentence for Settings > Advanced, else nil.
     public var movedNote: String? {
         tokenLock.lock()
         defer { tokenLock.unlock() }
@@ -173,7 +173,7 @@ public final class BrainProcess {
                     DispatchQueue.main.async { done(.alreadyRunning) }
                     return
                 }
-                // Another program holds the port (Docker Desktop, public #1048):
+                // Another program holds the port (Docker Desktop):
                 // never used as the brain. Ours starts on the next free port.
                 let next = Self.nextFreePort(after: ep.port, count: Self.fallbackPorts) {
                     !Self.listening(host: ep.host, port: $0)

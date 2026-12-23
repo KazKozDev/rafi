@@ -24,12 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var statusItem: NSStatusItem?
     let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
-    var hotkey: Hotkey?
-    var stopHotkey: Hotkey?
+    var hotkeys: [Hotkey] = []
     var openHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     private var indicatorObserver: AnyCancellable?
+    private var looksObserver: AnyCancellable?
     /// Built-in updates (design: src/rafi/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
@@ -96,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
             }
+        looksObserver = state.$companion.sink { [weak self] c in
+            self?.statusItem?.isVisible = c.showsMenuBarIcon
+            self?.windows.values.forEach { $0.appearance = c.appearance.window }
+        }
         state.showDisclosure = { [weak self] in
             guard let self, self.windows["onboarding"]?.isVisible != true else { return }
             self.show("disclosure")
@@ -142,22 +146,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// on screen and clear of the notch, else a floating window (CommandBox).
     func openCommandBox() {
         NSApp.activate(ignoringOtherApps: true)
+        state.commandOpen = true
         showCommandBox()
     }
 
-    /// Always open the top-center Rafi-style black floating HUD pill.
+    /// Shows the orb, or the field when `commandOpen`.
     func showCommandBox() {
-        if let p = commandPanel, p.isVisible {
-            p.makeKeyAndOrderFront(nil)
-            return
-        }
+        if let p = commandPanel, p.isVisible { return present(p) }
         showCommandPanel()
+    }
+
+    /// The orb alone never takes the keyboard from the app in front.
+    private func present(_ p: NSPanel) {
+        if state.commandOpen { p.makeKeyAndOrderFront(nil) } else { p.orderFrontRegardless() }
     }
 
     func commandView(on screen: NSScreen) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
                     openHistory: { [weak self] in self?.show("history") },
-                    closePanel: { [weak self] in self?.commandPanel?.close() },
+                    moved: { [weak self] in
+                        guard let self, let f = self.commandPanel?.frame else { return }
+                        self.panelAnchor = NSPoint(x: f.midX, y: f.maxY)
+                    },
+                    menu: { [weak self] in self?.statusMenu() },
                     maximumHeight: CommandBox.maxHeight(visibleFrame: screen.visibleFrame))
     }
 
@@ -213,15 +224,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// when the window closes.
     private var panelWatch: [NSObjectProtocol] = []
 
-    /// Borderless top-center black HUD pill (Rafi-style), anchored at the
-    /// top center of the active screen and draggable by its background.
+    /// Top centre of the panel, where the user dragged the orb; nil is the
+    /// top centre of the screen.
+    private var panelAnchor: NSPoint?
+    /// The light around the orb may lie under the menu bar.
+    private static let orbOverhang = 14.0
+
+    private func panelOrigin(_ size: NSSize, on screen: NSScreen) -> NSPoint {
+        let vis = screen.visibleFrame
+        let anchor = panelAnchor.flatMap { screen.frame.contains($0) ? $0 : nil } ?? NSPoint(x: vis.midX, y: vis.maxY + Self.orbOverhang)
+        return NSPoint(x: round(min(max(anchor.x - size.width / 2, vis.minX), vis.maxX - size.width)),
+                       y: round(min(max(anchor.y - size.height, vis.minY), vis.maxY + Self.orbOverhang - size.height)))
+    }
+
+    /// The orb's borderless window.
     func showCommandPanel(on screen: NSScreen? = nil) {
-        NSApp.activate(ignoringOtherApps: true)
         popover.performClose(nil)
-        if let p = commandPanel, p.isVisible, screen == nil || p.screen == screen {
-            p.makeKeyAndOrderFront(nil)
-            return
-        }
+        if let p = commandPanel, p.isVisible, screen == nil || p.screen == screen { return present(p) }
         commandPanel?.close()
         let screens = NSScreen.screens
         let pointer = CommandBox.visibleFrame(at: NSEvent.mouseLocation, screens: screens.map { ($0.frame, $0.visibleFrame) })
@@ -234,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
-        p.isMovableByWindowBackground = true
+        p.becomesKeyOnlyIfNeeded = true
         p.level = .floating
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
@@ -242,26 +261,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.appearance = NSAppearance(named: .darkAqua)
         p.setAccessibilityLabel("Rafi command bar")
-        let topPinY = screen.visibleFrame.maxY - 14
-        let origin = NSPoint(
-            x: round(screen.visibleFrame.midX - p.frame.width / 2),
-            y: round(topPinY - p.frame.height)
-        )
-        p.setFrameOrigin(origin)
+        p.setFrameOrigin(panelOrigin(p.frame.size, on: screen))
         stopPanelWatch()
         let center = NotificationCenter.default
         panelWatch = [
-            center.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak p] _ in
+            center.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak self, weak p] _ in
                 MainActor.assumeIsolated {
-                    guard let p else { return }
-                    let vis = (p.screen ?? screen).visibleFrame
-                    let pinned = NSPoint(
-                        x: round(vis.midX - p.frame.width / 2),
-                        y: round(vis.maxY - 14 - p.frame.height)
-                    )
-                    if abs(p.frame.origin.y - pinned.y) > 1 {
-                        p.setFrameOrigin(pinned)
-                    }
+                    guard let self, let p else { return }
+                    let pinned = self.panelOrigin(p.frame.size, on: p.screen ?? screen)
+                    if hypot(p.frame.origin.x - pinned.x, p.frame.origin.y - pinned.y) > 1 { p.setFrameOrigin(pinned) }
                 }
             },
             center.addObserver(forName: NSWindow.willCloseNotification, object: p, queue: .main) { [weak self] note in
@@ -272,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             },
         ]
         commandPanel = p
-        p.makeKeyAndOrderFront(nil)
+        present(p)
     }
 
     func stopPanelWatch() {
@@ -280,22 +288,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panelWatch = []
     }
 
-    /// Talk (hold), open the command box, and the optional extra stop
-    /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
+    /// The shortcuts from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
-        hotkey = nil
-        stopHotkey = nil
+        hotkeys = []
         openHotkey = nil
-        var taken: [String] = []
         refreshIndicator()
-        if let stop = state.companion.stop {
-            let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
-                           down: { [weak self] in self?.state.stop() }, up: {})
-            if s.registered { stopHotkey = s } else { taken.append(stop.display) }
+        let c = state.companion
+        let extras: [(id: UInt32, shortcut: Shortcut?, action: () -> Void)] = [
+            (1, c.voice, { [weak self] in self?.toggleLiveFromMenu() }),
+            (2, c.stop, { [weak self] in self?.state.stop() }),
+            (4, c.hide, { [weak self] in self?.hideCommandPanel() }),
+        ]
+        var taken: [String] = []
+        for case let (id, shortcut?, action) in extras {
+            let h = Hotkey(id: id, keyCode: UInt32(shortcut.keyCode), modifiers: shortcut.carbonModifiers, down: action, up: {})
+            if h.registered { hotkeys.append(h) } else { taken.append(shortcut.display) }
         }
         // The open shortcut: refused when it is the talk or stop shortcut, or
         // one macOS holds itself; said so in Settings and onboarding.
-        let c = state.companion
         var openProblem = CommandBox.openShortcutProblem(open: c.open, talk: c.talk, stop: c.stop,
                                                          systemHeld: c.open.map(systemHolds) ?? false)
         if let open = c.open, openProblem == nil {
@@ -350,13 +360,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else if let p = commandPanel, p.isVisible {
-            p.close()
+            hideCommandPanel()
         } else {
             showCommandBox()
         }
     }
 
-    /// Right-click (or Control-click) on the menu-bar icon.
+    @objc func hideCommandPanel() {
+        state.commandOpen = false
+        commandPanel?.close()
+    }
+
+    /// Right-click (or Control-click) on the menu-bar icon or the orb.
     func statusMenu() -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
@@ -387,6 +402,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         settings.target = self
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         m.addItem(settings)
+        if commandPanel?.isVisible == true {
+            let hide = m.addItem(withTitle: "Hide", action: #selector(hideCommandPanel), keyEquivalent: "")
+            hide.target = self
+            hide.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
+        }
         m.addItem(.separator())
         m.addItem(withTitle: "Quit Rafi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         return m
@@ -430,6 +450,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 }
 
+extension CompanionSettings.Appearance {
+    /// nil follows macOS.
+    var window: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 enum AppWindows {
     static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
@@ -447,7 +478,7 @@ enum AppWindows {
             style.insert(.fullSizeContentView)
         case "settings":
             view = AnyView(SettingsView(state: state))
-            title = "Settings"
+            title = SettingsView.windowTitle
             style.insert(.fullSizeContentView)
         case "history":
             view = AnyView(HistoryView(state: state))
@@ -464,8 +495,8 @@ enum AppWindows {
         let w = NSWindow(contentViewController: host)
         w.styleMask = style
         w.title = title
-        w.appearance = NSAppearance(named: .darkAqua)
-        w.backgroundColor = NSColor(hex: 0x101011)
+        w.appearance = state.companion.appearance.window
+        w.backgroundColor = NSColor(P.surface)
         if name == "disclosure" { host.sizingOptions = [.preferredContentSize, .minSize] }
         if name == "onboarding" || name == "disclosure" {
             w.titlebarAppearsTransparent = true
@@ -490,12 +521,13 @@ enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let p = NSBezierPath()
-            p.move(to: NSPoint(x: 4.5, y: 4.5))
-            p.line(to: NSPoint(x: 13.5, y: 13.5))
-            p.move(to: NSPoint(x: 13.5, y: 4.5))
-            p.line(to: NSPoint(x: 4.5, y: 13.5))
-            p.lineWidth = 2.8
+            // Rafi's face, as on the About page of Settings.
+            let p = NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 14, height: 14))
+            for x in [6.6, 9.8] {
+                p.move(to: NSPoint(x: x, y: 6.6))
+                p.line(to: NSPoint(x: x, y: 8.6))
+            }
+            p.lineWidth = 1.5
             p.lineCapStyle = .round
             (running ? NSColor.labelColor : NSColor.black).setStroke()
             p.stroke()

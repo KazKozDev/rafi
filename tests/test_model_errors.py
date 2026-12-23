@@ -1,4 +1,4 @@
-"""A failed model call reaches the user with its real cause (#96): the
+"""A failed model call reaches the user with its real cause: the
 brain names the model, the adapter keeps the server's reason, and nothing
 on the way shows a key or a full URL. Every key here is synthetic."""
 
@@ -133,7 +133,7 @@ def test_error_text_names_the_host_and_hides_urls():
 
 
 def test_error_text_scrubs_before_cutting(monkeypatch):
-    # From public #276 (5aranx): a key at the cut-off is never half visible.
+    # By 5aranx: a key at the cut-off is never half visible.
     monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
     text = error_text(RuntimeError("401 " + "x" * 280 + FAKE_KEY))
     assert "synthetic" not in text and FAKE_KEY[:8] not in text and len(text) <= 300

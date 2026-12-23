@@ -165,7 +165,7 @@ def test_a_denied_shortcut_posts_nothing(monkeypatch):
 )
 def test_decomposed_accent_forms_match_too(text, name):
     """Dictation and some keyboards emit NFD (a + combining accent); the
-    NFC-only phrase regexes must still match it (public #1170, Jackzigen)."""
+    NFC-only phrase regexes must still match it (Jackzigen)."""
     import unicodedata
 
     decomposed = unicodedata.normalize("NFD", text)

@@ -203,8 +203,17 @@ public final class VoicePlayer {
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     var started = false
     public var onLevel: ((Double) -> Void)?
+    private let lock = NSLock()
+    private var endsAt = 0.0
+    public var volume: Double { didSet { node.volume = Float(volume) } }
 
-    public init() {}
+    public init(volume: Double = 1) {
+        self.volume = volume
+        node.volume = Float(volume)
+    }
+
+    /// What was given to it is still being heard.
+    public var isPlaying: Bool { lock.withLock { ProcessInfo.processInfo.systemUptime < endsAt } }
 
     public func play(_ pcm: Data) {
         let n = pcm.count / 2
@@ -222,18 +231,27 @@ public final class VoicePlayer {
             node.play()
             started = true
         }
+        // macOS stops the engine when the sound device changes.
+        if !engine.isRunning {
+            do { try engine.start() } catch { return NSLog("Rafi: the voice cannot be played: \(error)") }
+            node.play()
+        }
         node.scheduleBuffer(buf)
+        lock.withLock { endsAt = max(endsAt, ProcessInfo.processInfo.systemUptime) + Double(n) / format.sampleRate }
     }
 
     /// Barge-in: drop whatever is still queued.
     public func flush() {
         guard started else { return }
+        lock.withLock { endsAt = 0 }
         node.stop()
-        node.play()
+        // On a stopped engine this would raise; `play` starts both again.
+        if engine.isRunning { node.play() }
     }
 
     public func stop() {
         guard started else { return }
+        lock.withLock { endsAt = 0 }
         node.stop()
         engine.stop()
         started = false

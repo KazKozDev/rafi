@@ -14,6 +14,8 @@ public protocol SpeechEngine: AnyObject {
     func speak(_ text: String)
     /// Stop now and drop everything queued.
     func stop()
+    /// Something is being said, or is about to be.
+    var isSpeaking: Bool { get }
 }
 
 /// What the user picked in Settings > Voice.
@@ -87,6 +89,7 @@ public final class SystemSpeech: SpeechEngine {
     }
 
     public func stop() { synth.stopSpeaking(at: .immediate) }
+    public var isSpeaking: Bool { synth.isSpeaking }
 
     /// Installed voices for the Settings picker: (identifier, "Name (language)").
     public static var voices: [(id: String, name: String)] {
@@ -100,6 +103,7 @@ public final class SystemSpeech: SpeechEngine {
 
 /// Where streamed PCM16 24 kHz mono audio goes. `VoicePlayer` plays it.
 public protocol PCMSink: AnyObject {
+    var isPlaying: Bool { get }
     func play(_ pcm: Data)
     func flush()
 }
@@ -173,6 +177,10 @@ public final class OpenAISpeech: SpeechEngine {
         lock.unlock()
         sink.flush()
         fallback?.stop()
+    }
+
+    public var isSpeaking: Bool {
+        lock.withLock { worker != nil } || sink.isPlaying || fallback?.isSpeaking == true
     }
 
     func next(_ gen: Int) -> String? {

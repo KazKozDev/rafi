@@ -1,13 +1,13 @@
-"""MCP task status: how a task ended (public #1164), and task ids that never
-answer for another task (public #1159).
+"""MCP task status: how a task ended, and task ids that never
+answer for another task.
 
-#1164: a run that ends on a question to the user ("asked", #94) leaves the
+A run that ends on a question to the user ("asked") leaves the
 task "done", like a finished one, so an MCP client could not tell "Rafi
 needs your answer" from "Rafi finished". The MCP read paths now add an
 `outcome`; state, notes and ids are unchanged, and the app's task.updated
 schema stays as it is.
 
-#1159 / public #1178 review (Theskr142): TaskStore.add made the active task
+From Theskr142's review: TaskStore.add made the active task
 queued before asking for the new id, so an id that failed left it queued in
 an open transaction the next write committed. The id now comes first, and
 both changes go in one transaction.

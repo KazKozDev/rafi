@@ -170,12 +170,15 @@ public struct LiveStart: Codable, Equatable, Sendable {
     /// Play the live model's voice. Spoken replies are opt-in: the brain sends
     /// no voice unless this is true.
     public var speak: Bool?
+    /// The voice for spoken replies (Qwen Omni); nil = the model's own.
+    public var voice: String?
     public var qwenAudio: Bool?
     public var earlyNavigation: Bool?
     /// Close Live by itself once the request is done.
     public var autoClose: Bool?
     public init(provider: String? = nil, speak: Bool? = nil, earlyNavigation: Bool? = nil, qwenAudio: Bool? = nil,
-                autoClose: Bool? = nil) {
+                autoClose: Bool? = nil, voice: String? = nil) {
+        self.voice = voice
         self.autoClose = autoClose
         self.qwenAudio = qwenAudio
         self.earlyNavigation = earlyNavigation
@@ -185,11 +188,13 @@ public struct LiveStart: Codable, Equatable, Sendable {
 }
 
 public struct LiveState: Codable, Equatable, Sendable {
+    /// `reason` when the request is done and Live closed by itself.
+    public static let finished = "idle"
     public var on: Bool
     public var provider: String?
     public var fps: Double?
     public var error: String?
-    /// "idle": the request is done and Live closed by itself.
+    /// `finished`, or nil for Stop and errors.
     public var reason: String?
     public init(on: Bool, provider: String? = nil, fps: Double? = nil, error: String? = nil, reason: String? = nil) {
         self.on = on

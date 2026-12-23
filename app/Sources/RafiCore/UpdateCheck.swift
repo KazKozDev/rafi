@@ -137,7 +137,7 @@ public enum UpdateCheck {
 
     public enum Trigger: Equatable, Sendable {
         case user  // "Check for Updates..."
-        case daily  // Settings > Startup, off by default
+        case daily  // Settings > General, off by default
     }
 
     /// Whether the daily check should ask GitHub now. Off (the default):

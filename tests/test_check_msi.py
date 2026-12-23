@@ -1,6 +1,6 @@
 """scripts/ci/check_msi.py: the built MSI must ship its launchers, Start menu
 entry, PATH entry and setup pages, and the client must not need the Visual
-C++ runtime (public #1440, #1462). The tables here have the shape msiinfo and
+C++ runtime. The tables here have the shape msiinfo and
 msi.dll return; the CI and release msi jobs run the check on the real MSI."""
 
 from __future__ import annotations

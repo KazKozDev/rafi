@@ -101,7 +101,6 @@ def test_insert_types_through_the_gate():
     assert job == [line + " (ok)"]
 
 
-
 def test_insert_dangerous_text_is_blocked_by_the_gate():
     # `until` fails if any computer.commands arrives: nothing reaches the client.
     async def run():
@@ -244,7 +243,6 @@ def test_private_mode_insert_types_only_into_the_shared_app():
             assert await s.job == [c["line"] + " (ok)"]
 
     asyncio.run(run())
-
 
 
 async def updates_until(ws, title, state):

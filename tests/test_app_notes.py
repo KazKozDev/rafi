@@ -1,4 +1,4 @@
-"""Per-app notes (#143): the user's notes for one app reach the model only in
+"""Per-app notes: the user's notes for one app reach the model only in
 that app, stay capped, can be turned off, and never weaken safety."""
 
 import asyncio
@@ -320,7 +320,7 @@ def test_a_working_folder_config_cannot_turn_notes_back_on(tmp_path, monkeypatch
     assert config.load_config(tmp_path / "rafi.toml").app_notes is True
 
 
-# ------------------------------------------------------- review hardening (#110)
+# ------------------------------------------------------- review hardening
 def test_an_exact_duplicate_note_is_refused_but_other_case_is_a_new_note(store):
     store.add("Mail", MAIL_NOTE)
     with pytest.raises(AppNotesError, match="already has that note"):

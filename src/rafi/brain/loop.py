@@ -79,7 +79,7 @@ RETURN_KEYCODES = frozenset({0x0D}) if sys.platform == "win32" else frozenset({3
 # line was never sent (server/dispatch.py WireSink.execute).
 STOPPED_BEFORE_SEND = "stopped_before_send"
 # A keyboard line after a terminal confirmation whose target app could not be
-# brought back to the front (issue #236): refused, nothing typed.
+# brought back to the front: refused, nothing typed.
 TARGET_NOT_IN_FRONT = "target app is not in front; nothing was typed"
 # After an approved click while a refocus is due: how long to wait for the
 # app it brings forward to read back as frontmost (_retarget).
@@ -98,8 +98,8 @@ ADOPT_NEVER = frozenset(
     }
 )
 RETARGET_POLL_S = 0.05
-# Turns in a row whose every line was refused before a run stops as stuck
-# (public #1226): a refused line never reaches the client, so the screen
+# Turns in a row whose every line was refused before a run stops as stuck:
+# a refused line never reaches the client, so the screen
 # cannot change and more turns only repeat the refusal.
 REFUSED_TURNS_LIMIT = 3
 REFUSED_STUCK = "every line was refused"
@@ -373,7 +373,7 @@ class CommandSink(Protocol):
 
 class Brain:
     # A mutating line, or a line a `point` returns, that is denied, declined
-    # or fails stops the run (public #296): the lines after it were planned
+    # or fails stops the run: the lines after it were planned
     # on it having run, and a failed `open` would leave queued typing aimed
     # at the previous app. The server's brain stops or recovers on each line
     # in its own _dispatch.
@@ -413,7 +413,7 @@ class Brain:
         # Reads and activates the frontmost app (act/focus.py); the CLI sets
         # it in live mode. None: keyboard lines are never refocused.
         self.front_app = front_app
-        # Issue #236. When a terminal confirmation opens, the app in front
+        # When a terminal confirmation opens, the app in front
         # (the target) is recorded; when it closes, the app the user answered
         # in. An approved click after it records the app it brought forward
         # (`_retarget`). Until a keyboard line has been refocused,
@@ -561,7 +561,7 @@ class Brain:
         if reason.startswith("user"):
             self.takeovers += 1
             if self._target_pending:
-                # Issue #236: after the user takes over, the app a pending
+                # After the user takes over, the app a pending
                 # click may bring is never adopted, and the old target is not
                 # typed into either: no target until the next prompt records
                 # one, so a keyboard line before it is refused (log only).
@@ -697,7 +697,7 @@ class Brain:
 
     def _type_too_long(self, cmd: Command) -> str | None:
         """The refusal for a `type` line longer than the backend types in one
-        line (Windows: `max_type_chars`, public #1260), else None. Refused here,
+        line (Windows: `max_type_chars`), else None. Refused here,
         not by the executor, so the run goes on and the model splits the text."""
         limit = getattr(getattr(self.executor, "backend", None), "max_type_chars", None)
         if cmd.verb != "type" or limit is None:
@@ -1216,7 +1216,7 @@ class Brain:
                 self._log("refocus", line=cmd.verb, result="adopt_target_dropped")
 
     async def _refocus(self, cmd: Command) -> str | None:
-        """Issue #236: before the first keyboard line after a terminal
+        """Before the first keyboard line after a terminal
         confirmation, bring the target app back to the front and check it is
         frontmost. Returns TARGET_NOT_IN_FRONT when it cannot (the line must
         not be sent), else None. Also refused: no target (the frontmost app
@@ -1273,7 +1273,7 @@ class Brain:
         return None
 
     async def _still_in_front(self, cmd: Command) -> str | None:
-        """Issue #236: right before a refocused keyboard line is sent, read
+        """Right before a refocused keyboard line is sent, read
         the front app once more. Another app may have come forward during or
         after the activation (a late window from an earlier click): refused,
         TARGET_NOT_IN_FRONT. No refocus for this line: None."""
@@ -1293,7 +1293,7 @@ class Brain:
         return TARGET_NOT_IN_FRONT
 
     async def _retarget(self, cmd: Command) -> None:
-        """Issue #236: an approved line that may bring another app forward (a
+        """An approved line that may bring another app forward (a
         click, `open`) ran after a prompt and before any keyboard line. Wait
         briefly for the front app to change from the one the user answered
         in, and record it as the target, so a keyboard line after the user
@@ -1503,7 +1503,7 @@ class Brain:
             self._held_at = None
         if cmd.verb in MUTATING:
             # The settle wait is for the last line sent, failed or not; the
-            # no-change check is for the last line that succeeded (#263): its
+            # no-change check is for the last line that succeeded: its
             # post time, seq and change count always describe that one line.
             self._last_dispatch_t = timing.dispatched_t
             self._last_dispatch_client_t = res.posted_client_t
@@ -2064,7 +2064,7 @@ class Brain:
         if not acts:
             # A refused line is never recorded as an action, so a planner that
             # keeps writing one (`press win+r` in Background mode) used to burn
-            # every turn and end as max_turns with nothing sent (public #1226).
+            # every turn and end as max_turns with nothing sent.
             if self._refused_turn and not self.cfg.guide:
                 self._refused_streak += 1
                 if self._refused_streak >= REFUSED_TURNS_LIMIT:
@@ -2185,7 +2185,7 @@ class Brain:
     async def _settle(self) -> bool:
         """Wait (bounded) until the screen shows a reaction to our last action.
         True when a click or a Return since the last settle changed nothing on
-        screen (public #624): the model is told, and a done written after it
+        screen: the model is told, and a done written after it
         is not taken as done.
 
         A client's frame can reach the brain before the action's
@@ -2402,7 +2402,7 @@ class Brain:
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
         turn = 0
-        reread = False  # this turn was already planned again after an unreadable reply (#1060)
+        reread = False  # this turn was already planned again after an unreadable reply
         blip_retried = False  # this turn was already planned again after a model blip
         while turn < self.cfg.max_turns:
             if self.killswitch.stopped:
@@ -2476,7 +2476,7 @@ class Brain:
             except Exception as exc:
                 unreadable = self._model_failed and unreadable_reply(exc)
                 if unreadable and not reread and self._turn_commands == 0 and not self.killswitch.stopped:
-                    # Public #1060: the model server could not read the
+                    # The model server could not read the
                     # reply (Ollama's Qwen tool-call parser) and nothing of
                     # this turn ran, so planning it once more is safe. Once
                     # per turn; a second failure ends the run below.
@@ -2546,8 +2546,8 @@ class Brain:
                 summary = self._done_summary
                 acted = self._last_mutating_cmd is not None
                 if (self.cfg.verify_done or acted) and await self._settle():
-                    # The done turn's own action changed nothing on screen
-                    # (public #624): that is not done, whatever the summary says.
+                    # The done turn's own action changed nothing on screen:
+                    # that is not done, whatever the summary says.
                     self.print("done refused: the last action changed nothing on screen")
                     self._log("done_check", ok=False, reason="no visible change after the last action")
                     self.feedback.append(

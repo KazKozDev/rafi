@@ -71,10 +71,12 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
     vendor = "qwen"
     function_call_event = "response.function_call_arguments.done"
     screen_after_act = True
+    half_duplex = True  # it takes its own voice from the loudspeaker for the user's
     reviews = True  # stops early: ask it to compare the request with the screen
 
-    def __init__(self, *args, **kw):
+    def __init__(self, *args, voice: str | None = None, **kw):
         super().__init__(*args, **kw)
+        self.voice = voice  # None: the model's default
         # With a shorter pause it cuts a sentence at every comma and acts on the pieces.
         self.silence_ms = max(self.silence_ms, SENTENCE_PAUSE_MS)
         self._audio_lock = asyncio.Lock()
@@ -117,6 +119,8 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
             "turn_detection": self._vad(),
             "input_audio_transcription": {"model": "gummy-realtime-v1"},
         }
+        if self.speak and self.voice:
+            session["voice"] = self.voice
         if tools:
             session["tools"] = [
                 {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
@@ -131,7 +135,7 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
             if voiced(pcm):
                 self._voice_t = time.monotonic()
             heard = resample_pcm16(pcm, rate, self.audio_rate)
-            self._heard = (self._heard + heard)[-2 * int(REPLAY_S * self.audio_rate):]
+            self._heard = (self._heard + heard)[-2 * int(REPLAY_S * self.audio_rate) :]
             await self._append_audio(heard)
 
     async def _append_audio(self, pcm: bytes) -> None:

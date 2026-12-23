@@ -12,7 +12,6 @@ import socket
 import sys
 import textwrap
 import time
-from contextlib import aclosing
 from pathlib import Path
 from typing import TextIO
 
@@ -348,7 +347,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
                 out.append((vendor, f"misconfigured: {exc}"))
                 continue
             c = local_c if _is_loopback(url) else remote_c
-            # A gateway that asks for a key (public #1283): the vendor's own key,
+            # A gateway that asks for a key: the vendor's own key,
             # to that vendor's configured address only.
             key = cfg.api_key(vendor)
             headers = {"authorization": f"Bearer {key}"} if key else None
@@ -458,7 +457,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
         elif app_key_saved is False:
             lines.append(
                 f"FAIL: Rafi.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in Rafi > Settings > Models."
+                "request in the app fails. Paste it in Rafi > Settings > Intelligence."
             )
         else:
             lines.append(f"Rafi.app uses {app_provider}; could not check the Keychain for {account}.")
@@ -574,7 +573,7 @@ def _model_fixes(
             "No model is reachable: no API key in the environment and no local server running. Pick one: "
             "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
             "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
-            "Using the app instead? Paste the key in Rafi.app > Settings > Models; the app hands it "
+            "Using the app instead? Paste the key in Rafi.app > Settings > Intelligence; the app hands it "
             "only to the brain it starts, not to this terminal. To try it with no model at all: "
             "rafi run --provider fake:demo --text hi"
         )
@@ -610,7 +609,7 @@ def _model_fixes(
     if app_name and app_account and app_key_saved is False:
         fixes.append(
             f"Rafi.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Rafi > Settings > Models, or pick "
+            f"every request in the app fails. Paste the key in Rafi > Settings > Intelligence, or pick "
             "Local there to use Ollama on this Mac with no key."
         )
 
@@ -653,7 +652,6 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     if cleartext_remote(url):
         line += " (WARNING: ws:// to another host sends app frames unencrypted; use wss:// or an SSH tunnel)"
     return line + ". Frames flow only from a client with a target app.", None
-
 
 
 def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | None]:
@@ -939,7 +937,7 @@ async def _run_async(args, cfg: Config) -> int:
         cursor=cursor_position,
         ax_chain=None if sys.platform == "win32" else element_chain,
         # Keyboard lines after a terminal confirmation go back to the target
-        # app first (issue #236). Live only: dry-run never asks.
+        # app first. Live only: dry-run never asks.
         front_app=make_front_app() if live else None,
         config=BrainConfig(
             max_turns=cfg.turns_for("background"),
@@ -1037,7 +1035,6 @@ async def _run_async(args, cfg: Config) -> int:
     tasks.close()
     ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
     return 0 if result.status in ok else 1
-
 
 
 def cmd_run(args) -> int:
@@ -1235,7 +1232,7 @@ STT_LANGUAGE_HELP = (
 
 class _ExactArgs(argparse.ArgumentParser):
     """No flag abbreviations: `--yes` is not `--yes-live` and `--no-c` is not
-    `--no-confirm` (public #63: a shortened flag could turn a run's checks off
+    `--no-confirm` (a shortened flag could turn a run's checks off
     past a rule that looks for the full name). Subcommands inherit it, since
     argparse builds them from the parent's class."""
 
@@ -1480,7 +1477,7 @@ def _notes_json(args, cfg, store) -> int:
 
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
-    notes = list(cfg.kept_local)  # public #1220, applied by load_config
+    notes = list(cfg.kept_local)  # applied by load_config
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
@@ -1491,7 +1488,7 @@ def serve_notes(cfg: Config) -> list[str]:
         if from_app is not None:
             notes.append(
                 f"model {cfg.provider} needs {env}, which is not saved in Rafi.app: tasks will fail "
-                "until you paste it in Settings > Models or pick another model"
+                "until you paste it in Settings > Intelligence or pick another model"
             )
         elif sys.platform == "win32":
             notes.append(
@@ -1614,7 +1611,6 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
-
 
 
 def cmd_mcp(args):

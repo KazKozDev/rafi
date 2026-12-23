@@ -100,7 +100,7 @@ pub fn require_monitor(rehearsal: bool, monitor: Option<ChannelMonitor>) -> Resu
     }
 }
 
-/// The refusal with why the stop monitor did not start (public #906): the
+/// The refusal with why the stop monitor did not start: the
 /// portal's own words, such as "An app id is required", instead of only
 /// "none is available".
 pub fn with_cause(why: String, cause: Option<String>) -> String {
@@ -112,7 +112,7 @@ pub fn with_cause(why: String, cause: Option<String>) -> String {
 
 /// The Linux client's own flag, after the shared ones in `--help`.
 pub const MAX_WIDTH_USAGE: &str = "       [--max-width N]  scale screenshots down to at most N px wide (default 1920; \
-     1280 helps a slow model on this computer, public #1225)";
+     1280 helps a slow model on this computer)";
 
 /// Smallest and largest `--max-width`.
 pub const MAX_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 320..=7680;
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn max_width_is_taken_out_before_the_shared_parser() {
-        // public #1225: a slow local model answers with smaller screenshots.
+        // A slow local model answers with smaller screenshots.
         let (rest, width) =
             take_max_width(s(&["--mode", "background", "--max-width", "1280", "--text", "hi"])).unwrap();
         assert_eq!(rest, s(&["--mode", "background", "--text", "hi"]));
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(platform_of(CLIENT_NAME), Some("linux"));
         assert!(require_monitor(false, None).unwrap_err().contains("stop the agent"));
         assert!(require_monitor(false, Some(ChannelMonitor::new().0)).is_ok());
-        // public #906: the portal's reason reaches the refusal.
+        // The portal's reason reaches the refusal.
         let why = require_monitor(false, None).unwrap_err();
         let full = with_cause(why.clone(), Some("An app id is required".into()));
         assert!(

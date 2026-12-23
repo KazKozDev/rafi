@@ -13,7 +13,7 @@ import RafiCore
 ///
 /// In standby the microphone reaches only the recogniser on this Mac.
 extension AppState {
-    static let idleReason = "idle"
+    static let idleReason = LiveState.finished
 
     // MARK: - Live
 
@@ -40,15 +40,19 @@ extension AppState {
             return
         }
         voiceRouter.hold(from: from ?? voiceRouter.mark)
+        session?.stopAllSpeech()  // the user talks now
         live = true
         standby = false
         if let session, status == .connected { startLive(over: session) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 
+    /// Only Qwen Omni knows these names.
+    private var chosenVoice: String? { liveVoice && usesQwenLive ? liveVoiceName : nil }
+
     func startLive(over session: ClientSession) {
         session.startLive(provider: LiveProviders.forApp(liveProvider), earlyNavigation: earlyNavigation,
-                          qwenAudio: qwenAudio, autoClose: true)
+                          qwenAudio: qwenAudio, autoClose: true, voice: chosenVoice)
     }
 
     func liveStateChanged(_ l: LiveState) {
@@ -59,7 +63,7 @@ extension AppState {
                 // A typed request's Live ended just as the voice asked for its own.
             } else {
                 endLive(notify: false)
-                if l.reason == Self.idleReason { followUp.open(now: audioClock()) }
+                if l.reason == Self.idleReason { followUp.open(now: audioClock(), window: companion.followUp) }
             }
         } else {
             // Asked no more: stopped while it was connecting. Already on: the brain reconnected.
@@ -67,6 +71,7 @@ extension AppState {
             if l.on { overlay.model.set(state: .idle) }  // it works, it does not listen
         }
         typedLiveAsked = false
+        updateListening()
     }
 
     func liveTranscript(_ t: LiveTranscript) {
@@ -101,7 +106,7 @@ extension AppState {
         }
         typedLiveAsked = !live
         session.sendText(text, live: LiveStart(provider: LiveProviders.forApp(liveProvider),
-                                               earlyNavigation: earlyNavigation, autoClose: true))
+                                               earlyNavigation: earlyNavigation, autoClose: true, voice: chosenVoice))
     }
 
     /// Esc twice or Stop: nothing starts again without the name.
@@ -143,6 +148,14 @@ extension AppState {
         listen()
     }
 
+    /// The name is listened for only when Rafi has nothing to do and says
+    /// nothing, so it never hears itself or breaks off its own work.
+    var atWork: Bool {
+        typedLive || TaskBook.activeIndex(session: brainSession, in: tasks) != nil || isSpeaking()
+    }
+
+    func updateListening() { voiceRouter.rest(atWork) }
+
     private func listen() {
         let language = ListenLocale.pick(setting: voiceLanguage, preferred: Locale.preferredLanguages)
         guard let recognizer = makeRecognizer(language, WakePhrase.forms(of: wakeName)) else {
@@ -153,6 +166,7 @@ extension AppState {
         voiceRouter.onUtterance = { [weak self] text, mark in self?.heard(text, from: mark) }
         voiceRouter.standBy(recognizer: recognizer, phrase: wakeName)
         standby = true
+        updateListening()
     }
 
     private func cannotListen(_ why: String) {
@@ -203,8 +217,21 @@ extension AppState {
         return true
     }
 
+    /// Shows the level of the chosen microphone; nothing is sent or recognised for it.
+    func startMicTest() {
+        guard openMicrophone() else { return }
+        micTestLevel = 0
+    }
+
+    func stopMicTest() {
+        guard micTestLevel != nil else { return }
+        micTestLevel = nil
+        if !live, !standby { closeMicrophone() }
+    }
+
     private func closeMicrophone() {
         standby = false
+        micTestLevel = nil
         voiceRouter.off()
         guard micRunning else { return }
         micRunning = false

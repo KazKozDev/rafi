@@ -2,7 +2,7 @@ import AVFoundation
 import Testing
 @testable import RafiClient
 
-/// Public #1207: a 48 kHz USB mic with a 44.1 kHz output device. The tap was
+/// A 48 kHz USB mic with a 44.1 kHz output device. The tap was
 /// installed with the node's output format (44.1 kHz), the hardware ran at
 /// 48 kHz, and installTap raised "format mismatch". Synthetic formats only:
 /// no audio device, tap or permission prompt.

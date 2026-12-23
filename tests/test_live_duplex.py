@@ -277,9 +277,7 @@ def test_tool_results_and_text_turns():
         assert bad["is_error"] is True
         # The duplex model takes no text turns; gemini-live-1 does.
         assert "input" not in duplex_sock.kinds() and duplex.dropped_text == 1
-        assert [e for e in live1_sock.sent if e["event_type"] == "input"][0]["content"][0]["text"].startswith(
-            "[Rafi"
-        )
+        assert [e for e in live1_sock.sent if e["event_type"] == "input"][0]["content"][0]["text"].startswith("[Rafi")
 
     asyncio.run(run())
 
@@ -613,7 +611,12 @@ def test_duplex_interleaves_screen_audio_and_action_before_end_of_speech():
         events = stream.events()
         for event in (
             {"event_type": "output.transcript.start", "source": "user", "transcript_id": "voice"},
-            {"event_type": "function_call", "name": "act", "call_id": "early", "arguments": {"lines": ["scroll 10 20 0 120"]}},
+            {
+                "event_type": "function_call",
+                "name": "act",
+                "call_id": "early",
+                "arguments": {"lines": ["scroll 10 20 0 120"]},
+            },
         ):
             socket.q.put_nowait(json.dumps(event))
         async with asyncio.timeout(2):

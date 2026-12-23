@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import struct
 import sys
 import time
@@ -52,6 +53,15 @@ WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+
+
+def voice_name(value) -> str | None:
+    """The voice a client asked for: a short plain name, or none."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z][A-Za-z ]{0,39}", value):
+        raise ValueError("invalid voice")
+    return value
 
 
 class LiveStartError(ValueError):
@@ -152,7 +162,7 @@ def log(line: str) -> None:
 
 
 def slow_local_hint(cfg, platform) -> str:
-    """What helps when a model on this computer timed out (public #1225): it is
+    """What helps when a model on this computer timed out: it is
     usually slow on a large screenshot. "" for a hosted model."""
     from ..safety.egress import is_local
 
@@ -197,7 +207,7 @@ def failure_message(result) -> str:
     elif result.status == "timeout":
         text = "Task exceeded its time limit"
     elif result.status == "stuck" and (result.error or "").startswith(REFUSED_STUCK):
-        # No model text in it: the reason only counts turns (public #1226).
+        # No model text in it: the reason only counts turns.
         text = (
             "Stopped: every planned line was refused for several turns, so nothing ran "
             "(for example a system shortcut, which Background and Private mode never send)"
@@ -233,7 +243,6 @@ def failure_note(result, message: str) -> str:
 LIVE_TOOL_STOP_WAIT_S = 2.0
 
 
-
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -244,7 +253,7 @@ class Session:
         self.ring = FrameRing(cfg.ring_size)
         self._validated_jpeg: tuple[bytes, int, int] | None = None
         # task_ids: the brain's counter, shared by every session (Hub), so an
-        # id is never reused after a reconnect (public #1039).
+        # id is never reused after a reconnect.
         self.tasks = TaskStore(next_id=task_ids)
         self.mode = "background"
         self.modes = {"background"}
@@ -264,7 +273,7 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
-        # Tasks whose last run ended on a question to the user (public #1164):
+        # Tasks whose last run ended on a question to the user:
         # MCP reports them as needing input, not completed.
         self.asked = set()
         self.state = {}
@@ -286,7 +295,7 @@ class Session:
         self.display = 0
         self.live = None
         # Live start attempts so far: a late stop of an older Live reports its
-        # end only when no newer attempt came since (live_stop, public #1374).
+        # end only when no newer attempt came since (live_stop).
         self.live_starts = 0
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
@@ -299,7 +308,7 @@ class Session:
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
         # True when this session presented the owner token of the app that
-        # started the brain (Hub.is_owner, public #958). Only the owner may
+        # started the brain (Hub.is_owner). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
         self.owner = False
         # (reason, brain time it was reported) while the client holds screen
@@ -639,7 +648,7 @@ class Session:
             case "computer.command.results":
                 for r in d["results"]:
                     # A result without a command id answers nothing this
-                    # session sent: skip it, keep the others (public #1226).
+                    # session sent: skip it, keep the others.
                     current = getattr(self, "cmd_id", None)
                     if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
                         self.resolve(current, r)
@@ -672,10 +681,14 @@ class Session:
                 # The client already has a live.state with the reason; keep the
                 # session open so it can retry. Direct callers (bench) still get it.
                 with suppress(LiveStartError):
-                    await self.live_start(d.get("provider"), speak=d.get("speak") is True,
-                                          early_navigation=d.get("earlyNavigation") is True,
-                                          qwen_audio=d.get("qwenAudio") is True,
-                                          auto_close=d.get("autoClose") is True)
+                    await self.live_start(
+                        d.get("provider"),
+                        speak=d.get("speak") is True,
+                        voice=voice_name(d.get("voice")),
+                        early_navigation=d.get("earlyNavigation") is True,
+                        qwen_audio=d.get("qwenAudio") is True,
+                        auto_close=d.get("autoClose") is True,
+                    )
             case "live.stop":
                 await self.live_stop()
             case "ax.result":
@@ -741,7 +754,7 @@ class Session:
         """`describe` plus `outcome`, for MCP clients only (the app's
         task.updated schema stays as it is): how a finished task ended.
         "needs_input" when its last run ended on a question to the user (a
-        say line, public #1164): the caller should bring the question back,
+        say line): the caller should bring the question back,
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
@@ -922,9 +935,7 @@ class Session:
         routine = None
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
-            if routine and (
-                not self.private_capture or routine.target != self.target_app
-            ):
+            if routine and (not self.private_capture or routine.target != self.target_app):
                 raise ValueError("share the routine's target app first")
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
@@ -1125,7 +1136,7 @@ class Session:
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
         message = f"Task failed: {error_text(exc)}"[:300]
-        if timed_out(type(exc).__name__):  # httpx ReadTimeout, ConnectTimeout... (public #1225)
+        if timed_out(type(exc).__name__):  # httpx ReadTimeout, ConnectTimeout...
             message = with_hint(message, slow_local_hint(self.cfg, getattr(self, "platform", None)))
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
@@ -1317,8 +1328,11 @@ class Session:
             return False
         front = self.state.get("frontmost_app")
         app = self.target_app or (front if isinstance(front, str) else None)
-        if self.planning is not None or self.rehearsal or routines.match(self.routines, text) or instant.match(
-            text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
+        if (
+            self.planning is not None
+            or self.rehearsal
+            or routines.match(self.routines, text)
+            or instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app)
         ):
             return False
         if self.live is None:
@@ -1326,9 +1340,13 @@ class Session:
             if not takes_text(provider if isinstance(provider, str) else self.cfg.live_provider):
                 return False
             try:
-                await self.live_start(provider, speak=options.get("speak") is True,
-                                      early_navigation=options.get("earlyNavigation") is True,
-                                      auto_close=options.get("autoClose") is True)
+                await self.live_start(
+                    provider,
+                    speak=options.get("speak") is True,
+                    voice=voice_name(options.get("voice")),
+                    early_navigation=options.get("earlyNavigation") is True,
+                    auto_close=options.get("autoClose") is True,
+                )
             except LiveStartError:
                 return False
             if self.live is not None:
@@ -1381,9 +1399,10 @@ class Session:
 
     async def end_typed(self):
         task, self.typed_task = self.typed_task, None
-        if task is None or task in self.stopped or self.tasks.get(task) is None:
+        if task is None or self.tasks.get(task) is None:
             return
-        self.tasks.done(task)
+        if task not in self.stopped:
+            self.tasks.done(task)
         if self.current == task:
             self.current = None
         await self.publish_tasks()
@@ -1411,7 +1430,15 @@ class Session:
                 log(f"topic check failed: {type(exc).__name__}")
         await self.emit("live.topic.answer", id=key, on_topic=meant)
 
-    async def live_start(self, provider=None, speak=False, early_navigation=False, qwen_audio=False, auto_close=False):
+    async def live_start(
+        self,
+        provider=None,
+        speak=False,
+        early_navigation=False,
+        qwen_audio=False,
+        auto_close=False,
+        voice=None,
+    ):
         from ..live import (
             IdleRules,
             LiveAgent,
@@ -1431,15 +1458,21 @@ class Session:
             return
         if self.live is not None or self.guard_tripped():
             return
-        self.live_options = {"provider": provider, "speak": speak, "early_navigation": early_navigation,
-                             "qwen_audio": qwen_audio, "auto_close": auto_close}
+        self.live_options = {
+            "provider": provider,
+            "speak": speak,
+            "early_navigation": early_navigation,
+            "qwen_audio": qwen_audio,
+            "auto_close": auto_close,
+            "voice": voice,
+        }
         self.live_starts += 1  # before any await or refusal: this attempt reports for itself
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
         spec = provider or cfg.live_provider
         # The app that started the brain sends the user's Live choice; any
-        # other client picks only what the brain's config allows (#957/#958).
+        # other client picks only what the brain's config allows.
         if provider and not self.owner:
             try:
                 spec = egress.check("live provider", provider, cfg)
@@ -1463,7 +1496,7 @@ class Session:
         for n, candidate in enumerate(candidates):
             backend = None
             try:
-                options = {"speak": speak} if candidate == spec and omni else {}
+                options = {"speak": speak, "voice": voice} if candidate == spec and omni else {}
                 backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms, **options)
                 grounder = make_grounder(cfg, candidate)
                 ax = self.ax_query if "ax.query" in self.capabilities else None
@@ -1510,7 +1543,7 @@ class Session:
             await self.end_typed()
         finally:
             # A replacement may have started while the old backend was closing,
-            # and may even have stopped or been refused already (public #1374):
+            # and may even have stopped or been refused already:
             # then `self.live` is None again, but this old end is not news.
             if notify and self.live is None and self.live_starts == starts:
                 detail = {"error": "live session closed"} if disconnected else {}
@@ -1621,6 +1654,7 @@ class Session:
             raise ValueError("invalid answer")
         self.idle()
         self.validate_mode(self.mode)
+
         # Private mode: background types into the shared app's process alone.
         async def run():
             result = []
@@ -1752,7 +1786,7 @@ class Session:
             case "run_task":
                 args.pop("user", None)
                 # The caller names where frames go only within what the user
-                # configured (public #957): anything else is refused, never
+                # configured: anything else is refused, never
                 # swapped for another backend.
                 for kind in ("provider", "decider"):
                     if args.get(kind) is not None:
@@ -1781,7 +1815,7 @@ class Session:
                     await self.label("Listening")
             case "decide":
                 # The newest frames go to the decider's model: the menu bar
-                # shows Thinking meanwhile, not idle (#108). A running task
+                # shows Thinking meanwhile, not idle. A running task
                 # keeps its own label.
                 before = self.status
                 thinking = before == "Listening"

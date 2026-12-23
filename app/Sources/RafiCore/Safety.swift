@@ -86,7 +86,7 @@ public struct ObservedInput: Equatable, Sendable {
 /// - A `flagsChanged` event whose modifier state equals the last known one
 ///   changes nothing and is ignored. Keyboard remappers such as
 ///   Karabiner-Elements post such untagged events when the frontmost app
-///   changes (#371). A real modifier press or release changes the state and
+///   changes. A real modifier press or release changes the state and
 ///   interrupts like any other key.
 /// - Plain mouse motion interrupts only past `moveThreshold` events inside
 ///   `moveWindow` seconds, so a bumped trackpad does not stop a task, and,
@@ -155,7 +155,7 @@ public struct InputArbiter: Sendable {
     public func idleFor(now: Double) -> Double { lastUserInput.map { now - $0 } ?? .infinity }
 }
 
-/// How much pointer motion counts as "you took control" (Settings > Safety).
+/// How much pointer motion counts as "you took control" (Settings > Behavior).
 /// Gamepad and assistive pointers (head pointers, joysticks, eye trackers)
 /// drift and jitter by themselves, which Standard can read as a takeover.
 ///

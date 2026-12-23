@@ -32,6 +32,8 @@ allow = [
   # Independent JPEG Group License, permissive (FSF free); jpeg-encoder, Linux client.
   "IJG",
 ]
+# Our own crates are never published and carry Rafi's license (LICENSE).
+private = { ignore = true }
 # r-efi is offered as MIT OR Apache-2.0 OR LGPL-2.1-or-later; we take MIT or Apache-2.0.
 
 [bans]

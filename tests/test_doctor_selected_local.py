@@ -1,4 +1,4 @@
-"""doctor must not say "All good" when the selected local provider cannot serve a model (#113)."""
+"""doctor must not say "All good" when the selected local provider cannot serve a model."""
 
 import httpx
 import pytest

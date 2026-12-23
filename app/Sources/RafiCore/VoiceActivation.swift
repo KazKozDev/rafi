@@ -112,7 +112,7 @@ public struct HeldAudio: Sendable {
 
 /// After a finished request the user can go on without the name for a while.
 public struct FollowUp: Equatable, Sendable {
-    public static let window: TimeInterval = 120
+    public static let standardWindow: TimeInterval = 120
     private var until: TimeInterval?
     private var asked: (id: String, mark: Int)?
 
@@ -122,7 +122,8 @@ public struct FollowUp: Equatable, Sendable {
         a.until == b.until && a.asked?.id == b.asked?.id && a.asked?.mark == b.asked?.mark
     }
 
-    public mutating func open(now: TimeInterval) { until = now + Self.window }
+    /// `window`: how long; nil = the name is always needed.
+    public mutating func open(now: TimeInterval, window: TimeInterval? = standardWindow) { until = window.map { now + $0 } }
     public mutating func close() { (until, asked) = (nil, nil) }
     public func isOpen(now: TimeInterval) -> Bool { until.map { now < $0 } ?? false }
 

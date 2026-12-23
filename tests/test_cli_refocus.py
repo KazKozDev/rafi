@@ -1,4 +1,4 @@
-"""Approved keyboard lines go to the target app, not the terminal (issue #236).
+"""Approved keyboard lines go to the target app, not the terminal.
 
 The CLI posts keys to whichever app has focus. To answer a terminal
 confirmation the user brings the terminal forward, so the brain records the
@@ -606,7 +606,7 @@ def test_no_target_refuses_the_line():
 def test_a_target_that_is_the_terminal_refuses_the_line():
     # The terminal was in front when the prompt opened (the run's start): the
     # recorded target is the app the user answered in. Typing "back" there is
-    # what #236 guards against, so the line is refused.
+    # what the focus check guards against, so the line is refused.
     front = FakeFront(front=TERMINAL)
     brain, sink, ks, sent_front = cli_brain(front)
     t = dispatch(brain, 'type "hello"')
@@ -704,7 +704,7 @@ def test_a_second_prompt_with_the_terminal_in_front_keeps_the_first_target():
 
 
 def test_a_mouse_takeover_during_the_prompt_still_skips_without_refocusing():
-    # #168: mouse input during the prompt skips the line. No app is activated.
+    # Mouse input during the prompt skips the line. No app is activated.
     front = FakeFront()
     brain, sink, ks, sent_front = cli_brain(front)
 

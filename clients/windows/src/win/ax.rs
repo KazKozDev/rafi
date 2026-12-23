@@ -67,7 +67,7 @@ unsafe fn cached_bool(e: &IUIAutomationElement, id: i32) -> bool {
 }
 
 pub struct WinAx {
-    /// Background mode (#747): focus-stealing UIA actions are refused.
+    /// Background mode: focus-stealing UIA actions are refused.
     background: bool,
     uia: IUIAutomation,
     cache: IUIAutomationCacheRequest,

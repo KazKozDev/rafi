@@ -1,4 +1,4 @@
-"""Nemotron 3.5 Decision (`--decider nemotron`), ported from public #583.
+"""Nemotron 3.5 Decision (`--decider nemotron`).
 
 The Rafi lead's conditions for the port:
 - it answers in the same shape as the other deciders (Answer rows, and the

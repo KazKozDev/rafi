@@ -84,7 +84,7 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
 
 
 def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatch):
-    # #747: the Windows and Linux clients refuse a focus line (or a press on a
+    # The Windows and Linux clients refuse a focus line (or a press on a
     # text field) in Background mode, since focusing would pull the app to the
     # front (clients/core/tests/session_fake.rs checks which lines). Nothing was
     # posted; the brain routes on the error, not the line, so the planner is
@@ -150,7 +150,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     seen = []
     # A different line each turn: the same line three times in a row is the
-    # repeat guard's to stop (#107), not the refusal cap's.
+    # repeat guard's to stop, not the refusal cap's.
     planner(monkeypatch, [[f"press cmd+{k}"] for k in "lkjhg"], seen)
 
     async def run():

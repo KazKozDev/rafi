@@ -4,7 +4,7 @@ Only `press #N` on, and `type #N` of one plain line into, a named, ordinary
 text field (text field or search field) skips the decider call. Pixel clicks
 and pixel typing never do. The deny and confirm rules (line breaks, control
 characters, send and delete chords under held keys), the name and dialog
-floors and the unknown-focus floor (#73) all still apply, and a field name
+floors and the unknown-focus floor all still apply, and a field name
 must pass `fast_name_ok`, which fails closed. No model calls, no network, no
 OS input.
 """

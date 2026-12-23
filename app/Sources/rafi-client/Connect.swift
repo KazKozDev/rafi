@@ -37,7 +37,7 @@ enum Connect {
             cfg.pointerTolerance = tol
         }
         cfg.speakLive = args.flags.contains("speak")
-        cfg.sendsMicrophone = false  // this client never opens the microphone (public #1182)
+        cfg.sendsMicrophone = false  // this client never opens the microphone
         // --tts system|openai|off: speak `say` lines (off by default here).
         switch args.options["tts"] {
         case nil, "off": break

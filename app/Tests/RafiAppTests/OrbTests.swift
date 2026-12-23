@@ -1,0 +1,102 @@
+import AppKit
+import RafiClient
+import RafiCore
+import Testing
+@testable import RafiApp
+
+private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMotion {
+    var m = m
+    m.mode = mode
+    for _ in 0..<180 { m.advance(1 / 60) }
+    return m
+}
+
+@Test func theOrbStretchesIntoTheFieldAndComesBackAsACircle() {
+    let size = CGSize(width: OrbView.openWidth, height: OrbView.height)
+    let open = settled(.open)
+    #expect(abs(open.uniforms(view: size, scale: 2).half.x - Float(OrbMotion.openWidth / 2)) < 2)
+    #expect(!open.closed)
+    let back = settled(.idle, from: open)
+    let u = back.uniforms(view: size, scale: 2)
+    #expect(back.closed && abs(u.half.x - u.half.y) < 2)
+}
+
+@Test func theOrbNeverOutgrowsItsWindowEvenWhenTheVoiceIsLoud() {
+    var m = OrbMotion()
+    m.mode = .listening
+    for _ in 0..<300 {
+        m.advance(1 / 60, voice: 5)
+        #expect(m.uniforms(view: .zero, scale: 1).half.y < Float(OrbView.height / 2 - 8))
+    }
+}
+
+@Test func theOrbGrowsDownIntoACardAndKeepsItsTopEdge() {
+    var m = OrbMotion()
+    m.card = 90
+    for _ in 0..<240 { m.advance(1 / 60) }
+    let u = m.uniforms(view: CGSize(width: OrbView.openWidth, height: OrbView.height + 90), scale: 2)
+    #expect(m.expanded && !m.closed && !m.flat)
+    #expect(abs(u.half.y * 2 - Float(OrbMotion.radius * 2 + 90)) < 2)
+    #expect(abs(u.middle - u.half.y - Float(OrbMotion.margin)) < 2)
+    m.card = nil
+    for _ in 0..<240 { m.advance(1 / 60) }
+    #expect(m.closed && m.flat)
+}
+
+@MainActor @Test func theShaderCompiles() throws { _ = try OrbRenderer() }
+
+@MainActor @Test func theOrbShowsWhatRafiDoes() {
+    let s = onboardingState()
+    #expect(s.orbMode == .idle)
+    s.live = true
+    #expect(s.orbMode == .listening)
+    s.tasks = [TaskRecord(id: "1", title: "Test", state: "active", started: Date(), mode: "background")]
+    #expect(s.orbMode == .working)
+    s.commandOpen = true
+    #expect(s.orbMode == .open)
+}
+
+@MainActor @Test func anEmptyRequestOnlyClosesTheField() {
+    let s = onboardingState()
+    let before = s.tasks.count
+    s.commandOpen = true
+    s.draft = "  "
+    s.submitDraft()
+    #expect(!s.commandOpen)
+    #expect(s.tasks.count == before)
+}
+
+/// Real mouse events in the real panel: one click talks, two open the field,
+/// typed text reaches the draft, Return sends it.
+@MainActor @Test func oneClickTalksAndADoubleClickTypes() async throws {
+    _ = NSApplication.shared
+    let v = OrbView(), size = CGSize(width: OrbView.openWidth, height: OrbView.height)
+    let w = RafiPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                         backing: .buffered, defer: false)
+    w.contentView = v
+    defer { w.orderOut(nil) }
+    var log: [String] = []
+    v.actions.press = { log.append("press") }
+    v.actions.open = { log.append("open"); v.show(mode: .open, text: "", hint: "", help: "") }
+    v.actions.type = { log.append($0) }
+    v.actions.submit = { log.append("submit") }
+    func click(_ n: Int) throws {
+        for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let e = try #require(NSEvent.mouseEvent(with: t, location: CGPoint(x: size.width / 2, y: size.height / 2), modifierFlags: [],
+                                                    timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0,
+                                                    clickCount: n, pressure: 1))
+            if t == .leftMouseDown { v.mouseDown(with: e) } else { v.mouseUp(with: e) }
+        }
+    }
+    try click(1)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(log == ["press"])
+    try click(1)
+    try click(2)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(log == ["press", "open"], "a double click never starts to listen")
+    let editor = try #require(v.field.currentEditor() as? NSTextView)
+    editor.insertText("привет", replacementRange: NSRange(location: 0, length: 0))
+    editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    #expect(log.suffix(2) == ["привет", "submit"])
+}

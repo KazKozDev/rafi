@@ -142,6 +142,7 @@ class FakeGitHub:
                 outer.requests.append(("GET", self.path, dict(self.headers.items()), n))
                 if outer.delay:
                     time.sleep(outer.delay)
+
                 # REPO is blank in local builds, so the client's paths carry
                 # a doubled slash (and http.server collapses a leading one):
                 # collapse every run of slashes on both sides before routing.

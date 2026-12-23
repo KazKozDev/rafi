@@ -1,4 +1,4 @@
-"""A Return checks the whole line typed before it (public #63 follow-up).
+"""A Return checks the whole line typed before it (follow-up).
 
 Each `type` line is checked on its own, so a command typed in pieces passed:
 `type "rafi run "`, `type "--live --yes-live"`, `press return` started a

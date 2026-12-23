@@ -1,7 +1,7 @@
 """The CLI planner stops when an action fails or the user declines it.
 
-Ports public #296 (Theskr142). A declined or failed line inside `point`
-already stops the run (#92); this covers every mutating line. The app's
+Ported from Theskr142's work. A declined or failed line inside `point`
+already stops the run; this covers every mutating line. The app's
 brain (SessionBrain) stops or recovers on each line itself and is
 unchanged.
 """
@@ -325,7 +325,7 @@ def test_release_all_after_a_stop_still_moves_back_first():
     async def go():
         for line in ("move 10 72", "hold mouse", "move 70 74"):
             await ex.execute(parse_line(line, width=frame.width, height=frame.height), frame)
-        brain.killswitch.trigger("screen capture failed")  # #337 calls release_all at once
+        brain.killswitch.trigger("screen capture failed")  # calls release_all at once
         return ex.release_all()
 
     released = asyncio.run(go())
@@ -343,7 +343,7 @@ def test_a_release_all_line_still_lets_go_where_the_pointer_is():
 
 
 def test_takeover_while_the_gate_decides_skips_the_typing_line():
-    # From dev #202 (Platform): the user takes over while the safety gate is
+    # The user takes over while the safety gate is
     # still judging a `type` line. Fake input and a fake decider only;
     # nothing reaches the OS.
     class TakeoverDuringRisk(FakeDecider):

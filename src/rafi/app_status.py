@@ -110,9 +110,7 @@ def report(status: dict | None, app: Path | None, now: float | None = None) -> t
             "turn on Rafi, or type your request instead."
         )
     if talk:
-        fixes.append(
-            f"Rafi.app's talk shortcut does not work: {talk} Pick another in Rafi > Settings > Shortcuts."
-        )
+        fixes.append(f"Rafi.app's talk shortcut does not work: {talk} Pick another in Rafi > Settings > Shortcuts.")
     return lines, fixes
 
 

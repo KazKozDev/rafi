@@ -11,6 +11,7 @@ final class FakeSpeech: SpeechEngine {
     var stops = 0
     func speak(_ text: String) { spoken.append(text) }
     func stop() { stops += 1 }
+    var isSpeaking = false
 }
 
 /// Records streamed PCM chunks; never makes a sound.
@@ -20,6 +21,7 @@ final class FakeSink: PCMSink {
     private var _flushes = 0
     var chunks: [Data] { lock.lock(); defer { lock.unlock() }; return _chunks }
     var flushes: Int { lock.lock(); defer { lock.unlock() }; return _flushes }
+    var isPlaying: Bool { false }
     func play(_ pcm: Data) { lock.lock(); _chunks.append(pcm); lock.unlock() }
     func flush() { lock.lock(); _flushes += 1; lock.unlock() }
 }

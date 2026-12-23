@@ -197,8 +197,7 @@ pub fn to_bgr24(src: &Bgra) -> (u32, Vec<u8>) {
     (stride as u32, out)
 }
 
-/// Why Windows.Graphics.Capture cannot start, or None when it can (public
-/// #1266, from public #1013). `session`: this process's Windows session id;
+/// Why Windows.Graphics.Capture cannot start, or None when it can. `session`: this process's Windows session id;
 /// `supported`: what `GraphicsCaptureSession::IsSupported` returned. The
 /// check's own error is kept: it used to read as "not supported", which on
 /// Windows 11 sent people looking at their Windows version. Session 0 (an

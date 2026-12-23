@@ -368,7 +368,7 @@ fn windows_extra_search(text: &str) -> Result<bool, fancy_regex::Error> {
     Ok(false)
 }
 
-/// Python `_windows_caret_reading(text)` (public #607): caret and backtick
+/// Python `_windows_caret_reading(text)`: caret and backtick
 /// line ends become a space, quotes around a bare word go, every cmd `^`
 /// goes as `_CARET` drops it, and a backtick before a letter, digit, `_`,
 /// `.` or `-` goes. `WINDOWS_DENY_TEXT` reads it as one more text.
@@ -449,7 +449,7 @@ pub fn windows_search(text: &str) -> Result<bool, fancy_regex::Error> {
     {
         return Ok(true);
     }
-    // Public #607's reading: every caret dropped, with backticks and quotes.
+    // Every caret dropped, with backticks and quotes.
     // A reading equal to the text, or to the text without ^ escapes, was
     // read above (windows_search_with); it is not read again.
     if has_escape_or_quote(text) {
@@ -510,7 +510,7 @@ struct Normalizer {
 fn normalizer() -> &'static Normalizer {
     static N: OnceLock<Normalizer> = OnceLock::new();
     N.get_or_init(|| Normalizer {
-        // Python _ANSI_C_V1 and _ANSI_C_V1_ESCAPE (main's reading before #340).
+        // Python _ANSI_C_V1 and _ANSI_C_V1_ESCAPE (the older reading).
         ansi_c_v1: Regex::new(&format!(
             r"\$'((?:[{WORD}./\-]|\\x[0-9a-fA-F]{{1,2}}|\\[0-7]{{1,3}})*)'"
         ))
@@ -529,7 +529,7 @@ fn normalizer() -> &'static Normalizer {
         // Python: \\(?=[A-Za-z0-9./-]). The kept character is never a
         // backslash, so consuming it finds the same matches.
         escape: Regex::new(r"\\([A-Za-z0-9./\-])").unwrap(),
-        // Python normalize_for_deny_v1: \\(?=[A-Za-z0-9]), main's before #340.
+        // Python normalize_for_deny_v1: \\(?=[A-Za-z0-9]), the older one.
         escape_v1: Regex::new(r"\\([A-Za-z0-9])").unwrap(),
         // Python: \^\r?\n (cmd joins the next line on after a caret) and
         // `\r?\n (a PowerShell backtick continues the command like a space).
@@ -861,7 +861,7 @@ fn arithmetic(pairs: &[usize], i: usize, limit: usize) -> bool {
 /// a stack of contexts (linear, no recursion): a command (the text, `$(...)`
 /// or `` `...` ``), arithmetic, `"..."`, `${...}` and a here-document body.
 /// With `legacy`, `case` and `esac` count wherever a word starts and `$((`
-/// and `((` are always arithmetic, as #340 read them.
+/// and `((` are always arithmetic, as the rewrite reads them.
 fn bash_reading(t: &[char], cut: bool, keep: &Regex, legacy: bool) -> String {
     let n = t.len();
     let mut out = String::with_capacity(n);
@@ -1095,7 +1095,7 @@ fn bash_reading(t: &[char], cut: bool, keep: &Regex, legacy: bool) -> String {
     out
 }
 
-/// Python `ansi_c_strings_v1`: main's `$'...'` reading before #340
+/// Python `ansi_c_strings_v1`: the older `$'...'` reading
 /// (`\xHH` and octal escapes in a body of word characters, `.`, `/` and
 /// `-`, cut at a NUL). [`normalize_for_deny`] checks it with the others, so
 /// the gate is never laxer than that reading.
@@ -1220,10 +1220,10 @@ pub fn normalize_for_deny(text: &str) -> String {
     // (following bash's quoting or not, with the NUL cut or not) is checked:
     // the result joins the distinct readings, so another reading can only
     // add a deny.
-    // main's reading before #340 (ansi_c_strings_v1) comes first and as it
+    // the older reading (ansi_c_strings_v1) comes first and as it
     // was, so this is never laxer than main.
     let mut readings: Vec<String> = vec![ansi_c_strings_v1(&out)];
-    // #340's reading of case, esac and $(( (legacy) is checked too, so the
+    // The rewrite's reading of case, esac and $(( (legacy) is checked too, so the
     // newer reading can only add a deny.
     for (quotes, cut, legacy) in [
         (true, true, false),
@@ -1254,7 +1254,7 @@ pub fn normalize_for_deny(text: &str) -> String {
 }
 
 /// Python `normalize_for_deny_v1`: [`normalize_for_deny`] as main had it
-/// before #340, with only main's `$'...'` reading; a test checks the gate
+/// before the rewrite, with only main's `$'...'` reading; a test checks the gate
 /// never denies less than this.
 pub fn normalize_for_deny_v1(text: &str) -> String {
     let n = normalizer();
@@ -1472,7 +1472,7 @@ mod tests {
             "powershell -c Set-MpPreference -DisableRealtimeMonitoring 1",
             "Set-MpPreference \u{2013}DisableRealtimeMonitoring $true",
             "x; Add-MpPreference -ExclusionExtension .exe",
-            // Public #607: every caret dropped, with backticks and quotes.
+            // Every caret dropped, with backticks and quotes.
             "`rd^ /s /q C:\\x",
             "^`del C:\\x",
             "d^el^`\nC:\\x",
@@ -1984,7 +1984,7 @@ mod tests {
         }
     }
 
-    /// normalize_for_deny also reads case, esac and $(( as #340 did.
+    /// normalize_for_deny also reads case, esac and $(( as the rewrite does.
     #[test]
     fn the_legacy_reading_keeps_340s_case_esac_and_arithmetic() {
         for (text, read) in [

@@ -1,4 +1,4 @@
-"""Live frame rate right after an act (public #71), on simulated time.
+"""Live frame rate right after an act, on simulated time.
 
 The fake backend counts the frames the Live agent sends while the client
 pushes a changed screen four times a second: a burst after an act, the slow

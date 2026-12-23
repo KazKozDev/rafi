@@ -129,7 +129,7 @@ def test_trace_runs_offline_through_the_real_wire(bench, tmp_path, monkeypatch, 
     # The bench drops API keys and sets the fake provider's timings for its
     # process: give it a copy so the rest of the suite sees the old values.
     monkeypatch.setattr(os, "environ", os.environ.copy())
-    from rafi.server import dispatch, session
+    from rafi.server import dispatch
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
     a = args(tmp_path, scenario="all")
@@ -154,7 +154,7 @@ def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path,
     """--planner codex-stub: the chatgpt: provider on tests/codex_stub.py, a
     fresh app-server per run that takes --codex-start-ms to answer."""
     monkeypatch.setattr(os, "environ", os.environ.copy())
-    from rafi.server import dispatch, session
+    from rafi.server import dispatch
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
     a = args(tmp_path, scenario="search", planner="codex-stub", codex_start_ms=400)
@@ -170,7 +170,7 @@ def test_a_busy_screen_counts_frames_and_skips_uploads_the_table_answers(bench, 
     monkeypatch.setattr(os, "environ", os.environ.copy())
     from rafi.decide.fake import FakeDecider
     from rafi.providers.fake import FakeProvider
-    from rafi.server import dispatch, session
+    from rafi.server import dispatch
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
     stream, decide = FakeProvider.stream, FakeDecider.decide

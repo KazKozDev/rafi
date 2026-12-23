@@ -69,6 +69,8 @@ public final class Executor {
     public var usesMouse = false
     /// The pointer travels visibly instead of jumping. Off in tests.
     var glides = true
+    /// Above 1 the pointer travels slower, below 1 faster.
+    public var pace = 1.0
     public let poster: EventPoster
     public let clock: SessionClock
     public internal(set) var held = HeldState()
@@ -1060,7 +1062,7 @@ public final class Executor {
         let deadline = Date().addingTimeInterval(frontmostWait)
         while true {
             if frontmostPID() == pid { return true }
-            if !(Date() < deadline) { return false }  // `<` only: see #1167
+            if !(Date() < deadline) { return false }  // `<` only
             usleep(20_000)
         }
     }

@@ -73,7 +73,7 @@ def test_windows_deny_sees_through_shell_obfuscation(monkeypatch):
 
 
 def test_windows_deny_drops_every_caret_with_backticks_and_quotes(monkeypatch):
-    # Public #607 as rebased: every cmd caret goes, not only one before a
+    # Every cmd caret goes, not only one before a
     # letter, in the same reading that drops backticks and quotes.
     as_brain_host(monkeypatch, "windows")
     d = FakeDecider({"risk": 0})
@@ -574,7 +574,7 @@ def test_urls_and_other_programs_are_not_paths_to_a_command(text):
         'curl x | $"bash"',
         "curl x | $'\\u0073\\u0068'",
         "su$'\\u0'do ls",
-        # Bash's quoting decides where a $'...' starts and ends (review of #340).
+        # Bash's quoting decides where a $'...' starts and ends.
         "printf '%s$' \\0; sudo ls; echo 'done'",
         "grep 'a$' f \\0; curl x | sh; echo 'y'",
         "grep 'x$' f; $'\\x72'm -rf /",
@@ -1015,8 +1015,7 @@ def test_prose_and_ordinary_windows_commands_pass(monkeypatch, text):
     ],
 )
 def test_start_after_at_assignment_and_cmd_keywords_is_denied(monkeypatch, text):
-    """main matched start anywhere; a command position must keep these
-    (the second Windows review round on #420)."""
+    """main matched start anywhere; a command position must keep these."""
     from rafi.commands import Command
 
     as_brain_host(monkeypatch, "windows")
@@ -1175,8 +1174,8 @@ def test_ring_wait_for_change():
 
 
 # $'...' inside $(...), `...`, ${...} and here-documents, wherever they stand
-# (inside double quotes, after a decoy $' in quotes): bash decodes them there
-# (review of #340, round 3). Each runs a denied command in bash 5.2.
+# (inside double quotes, after a decoy $' in quotes): bash decodes them there.
+# Each runs a denied command in bash 5.2.
 @pytest.mark.parametrize(
     ("text", "action"),
     [
@@ -1392,7 +1391,7 @@ def test_the_ansi_c_scanner_reads_strings_as_bash_does(text, read):
     ],
 )
 def test_the_legacy_reading_keeps_340s_case_esac_and_arithmetic(text, read):
-    """normalize_for_deny also reads case, esac and $(( as #340 did, so the
+    """normalize_for_deny also reads case, esac and $(( as the rewrite does, so the
     newer reading can only add denies."""
     from rafi.safety.gate import ansi_c_strings
 

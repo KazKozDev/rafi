@@ -1,5 +1,5 @@
 """A reply cut at the output token limit never runs its half-written last
-line (public #1483): `click 640 300` cut to `click 640 3` is a valid command
+line: `click 640 300` cut to `click 640 3` is a valid command
 the model never meant. The finished lines before the cut still run."""
 
 import asyncio

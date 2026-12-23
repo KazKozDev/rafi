@@ -322,9 +322,10 @@
         "qwenAudio": {"type": ["boolean", "null"], "description": "Owner explicitly permits microphone streaming for this Qwen Omni Live session only."},
         "earlyNavigation": {"type": ["boolean", "null"]},
         "speak": {"type": ["boolean", "null"], "description": "Play the live model's voice. Spoken replies are opt-in: anything but true keeps it silent (transcripts still arrive)."},
+        "voice": {"type": ["string", "null"], "maxLength": 40, "description": "Name of the voice for spoken replies; Qwen Omni only. Absent: the model's own default."},
         "autoClose": {"type": ["boolean", "null"], "description": "Close Live by itself once the request is done (live.state with reason idle)."}
       },
-      "examples": [{}, {"provider": "gemini-live", "speak": true}]
+      "examples": [{}, {"provider": "gemini-live", "speak": true}, {"speak": true, "voice": "Andre"}]
     },
     "LiveTopic": {
       "x-events": ["live.topic"], "x-direction": "client-to-brain", "x-swift": "LiveTopic",

@@ -11,12 +11,36 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     /// Opens the command box from any app (default ⇧⌘Space; nil = none). It
     /// is how the box opens when the menu-bar icon hides behind the notch.
     public var open: Shortcut? = Shortcut.defaultOpen
+    /// Starts and stops Live; nil = none.
+    public var voice: Shortcut?
+    /// Puts the orb away; nil = none.
+    public var hide: Shortcut?
     /// Core Audio device UID of the chosen microphone; nil = system default.
     public var microphoneUID: String?
     /// Remember recent tasks and stated preferences (~/.rafi/memory.json).
     public var memoryEnabled = true
+    /// Seconds after a spoken task in which the name is not needed; nil = always needed.
+    public var followUp: TimeInterval? = FollowUp.standardWindow
+    /// How loud the Live model's voice is, 0...1.
+    public var voiceVolume = 1.0
+    /// Touching the mouse or keyboard takes control back from Rafi.
+    public var stopsOnTouch = true
+    public var appearance = Appearance.dark
+    public var showsMenuBarIcon = true
+
+    public enum Appearance: String, Codable, CaseIterable, Sendable { case system, light, dark }
 
     public init() {}
+
+    /// Every shortcut the app registers, to compare a new one with.
+    public var shortcuts: [Shortcut?] { [open, voice, hide, stop] }
+
+    /// The shortcuts as they came; the microphone, memory and the rest stay.
+    public func withStandardShortcuts() -> CompanionSettings {
+        var s = self
+        (s.open, s.voice, s.hide, s.stop) = (Shortcut.defaultOpen, nil, nil, nil)
+        return s
+    }
 
     public static let defaultsKey = "companion"
 
@@ -53,7 +77,9 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         if let data = try? JSONEncoder().encode(self) { d.set(data, forKey: Self.defaultsKey) }
     }
 
-    enum CodingKeys: String, CodingKey { case talk, stop, open, microphoneUID, memoryEnabled }
+    enum CodingKeys: String, CodingKey {
+        case talk, stop, open, voice, hide, microphoneUID, memoryEnabled, followUp, voiceVolume, stopsOnTouch, appearance, showsMenuBarIcon
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,10 +90,20 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         open = c.contains(.open) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .open)) ?? nil : Shortcut.defaultOpen
         microphoneUID = try? c.decodeIfPresent(String.self, forKey: .microphoneUID)
         memoryEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .memoryEnabled)) ?? true
+        voice = try? c.decodeIfPresent(Shortcut.self, forKey: .voice)
+        hide = try? c.decodeIfPresent(Shortcut.self, forKey: .hide)
+        // Turned off is a saved null, like the open shortcut.
+        followUp = c.contains(.followUp) ? (try? c.decodeIfPresent(TimeInterval.self, forKey: .followUp)) ?? nil : FollowUp.standardWindow
+        voiceVolume = min(1, max(0, (try? c.decodeIfPresent(Double.self, forKey: .voiceVolume)) ?? 1))
+        stopsOnTouch = (try? c.decodeIfPresent(Bool.self, forKey: .stopsOnTouch)) ?? true
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .dark
+        showsMenuBarIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showsMenuBarIcon)) ?? true
         // A saved shortcut that became unsafe (rules tightened) falls back.
         if !ShortcutRules.allowed(talk) { talk = Shortcut.defaultTalk }
         if let s = stop, !ShortcutRules.allowed(s, other: talk) { stop = nil }
         if let o = open, !ShortcutRules.allowed(o, others: [talk, stop].compactMap { $0 }) { open = nil }
+        if let v = voice, !ShortcutRules.allowed(v, others: [stop, open].compactMap { $0 }) { voice = nil }
+        if let h = hide, !ShortcutRules.allowed(h, others: [stop, open, voice].compactMap { $0 }) { hide = nil }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -77,6 +113,13 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         try c.encode(open, forKey: .open)  // null when turned off, so it is not reset to the default
         try c.encodeIfPresent(microphoneUID, forKey: .microphoneUID)
         try c.encode(memoryEnabled, forKey: .memoryEnabled)
+        try c.encodeIfPresent(voice, forKey: .voice)
+        try c.encodeIfPresent(hide, forKey: .hide)
+        try c.encode(followUp, forKey: .followUp)
+        try c.encode(voiceVolume, forKey: .voiceVolume)
+        try c.encode(stopsOnTouch, forKey: .stopsOnTouch)
+        try c.encode(appearance, forKey: .appearance)
+        try c.encode(showsMenuBarIcon, forKey: .showsMenuBarIcon)
     }
 }
 

@@ -1,5 +1,5 @@
 """Drive consent, confirmations and the Live provider are the brain's own
-settings (public #958). Only the app that started the brain, which presents
+settings. Only the app that started the brain, which presents
 the owner token it handed the brain, may loosen them; any other client (rafi
 connect, the Rust clients, a remote client) can only make them stricter."""
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from websockets.exceptions import ConnectionClosed
-from test_server import client, send
+from test_server import client
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
 from rafi.config import Config
@@ -90,7 +90,9 @@ def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
                 control = await asyncio.start_unix_server(hub.control, str(path))
             monkeypatch.setattr(mcp, "socket_path", lambda _port: path)
             async with control, ws_connection(hub.websocket, tmp + "/ws") as app:
-                await app.send(json.dumps({"type": "session.create", "data": {"modes": ["background"], **owner_fields()}}))
+                await app.send(
+                    json.dumps({"type": "session.create", "data": {"modes": ["background"], **owner_fields()}})
+                )
                 async with asyncio.timeout(3):
                     assert json.loads(await app.recv())["type"] == "session.created"
                 assert (await _create(hub)).code == 1008  # a stranger is refused; the app stays the only session

@@ -795,7 +795,7 @@ mod tests {
     }
 
     /// $'...' inside $(...), `...`, ${...} and here-documents, wherever they
-    /// stand: denied, or asked as text spelled in escape codes (#340).
+    /// stand: denied, or asked as text spelled in escape codes.
     #[test]
     fn ansi_c_strings_in_substitutions_never_run_unseen() {
         let mac = Rules::new(Platform::Macos);

@@ -5,8 +5,8 @@
 
 The v0.2.0 MSI installed no launcher (no rafi.cmd, no bin\\rafi-brain.cmd),
 no Start menu entry, and showed no setup pages: a progress bar that closed
-with no last page, so to a new user the install looked like it had stopped
-(public #1440, #1462). Its client also needed the Visual C++ runtime, which a
+with no last page, so to a new user the install looked like it had stopped.
+Its client also needed the Visual C++ runtime, which a
 clean Windows does not have.
 
 `tables` reads the MSI's own database, so it sees what the package ships, not

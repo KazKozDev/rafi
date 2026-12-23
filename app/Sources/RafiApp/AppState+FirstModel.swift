@@ -90,7 +90,7 @@ extension AppState {
 
 /// The planner benchmark's picks for a provider, one line each: best
 /// overall, best value and best local, with the numbers and why; or "not
-/// measured yet". Settings > Models and onboarding's model page.
+/// measured yet". Settings > Intelligence and onboarding's model page.
 struct ModelPicksNote: View {
     let provider: String
     /// The model in use; a provider with no picks shows its measured result.

@@ -1,5 +1,5 @@
 """The agent must not start a second Rafi agent by typing its CLI into a
-terminal (public #63). On a real Windows run under `--live`, `open` failed and
+terminal. On a real Windows run under `--live`, `open` failed and
 the model typed the `rafi run --live --yes-live ...` command it saw on
 screen into a terminal, then pressed Return, at risk 0.
 
@@ -31,7 +31,7 @@ DENY = [
     "RAFI run --LIVE --YES-LIVE --text hi",
     "uvx rafi run --live --yes-live --text hi",
     "~/.local/bin/rafi run --live --yes-live --text hi",
-    "fr''eefall run --live --yes-live --text hi",
+    "ra''fiki run --live --yes-live --text hi",
     "cd ~; rafi run --live --yes-live --text hi",
     "true && rafi run --live --no-confirm --text hi",
     "rafi-client connect --mode drive --confirmations off",

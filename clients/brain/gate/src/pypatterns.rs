@@ -223,7 +223,7 @@ pub const WIN_COMMAND_WORD: &str = r#"del|erase|rd|rmdir|deltree|diskpart|shutdo
 pub const WIN_SHELL_WORD: &str = r#"cmd|comspec|powershell|pwsh"#;
 
 /// `rafi.safety.gate._RAFI_AGENT`, as written (re.I | re.X).
-pub const RAFI_AGENT: &str = "(?:\\A|(?<=[\\s;&|(`'\"\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]))\u{a}        (?:\u{a}            (?:[\\w.~:%$-]*[\\\\/])*(?:python[\\d.]*|py)(?:\\.exe)?['\"]?(?:\\s+-[\\w.]+)*\u{a}            \\s+-m\\s+(?:rafi|rafi)(?:\\.cli)?\u{a}          | (?:(?:uvx|pipx\\s+run|uv\\s+(?:tool\\s+)?run)\\s+)?\u{a}            (?:['\"][^'\"\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]*[\\\\/]|(?:[\\w.~:%$-]*[\\\\/])*)(?:rafi|rafi)(?:-client)?(?:\\.exe)?['\"]?\u{a}        )\u{a}        \\s+(?:run|serve|connect|mcp)\\b";
+pub const RAFI_AGENT: &str = "(?:\\A|(?<=[\\s;&|(`'\"\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]))\u{a}        (?:\u{a}            (?:[\\w.~:%$-]*[\\\\/])*(?:python[\\d.]*|py)(?:\\.exe)?['\"]?(?:\\s+-[\\w.]+)*\u{a}            \\s+-m\\s+rafi(?:\\.cli)?\u{a}          | (?:(?:uvx|pipx\\s+run|uv\\s+(?:tool\\s+)?run)\\s+)?\u{a}            (?:['\"][^'\"\u{3}\\\u{a}\\\u{b}\\\u{c}\\\u{d}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}]*[\\\\/]|(?:[\\w.~:%$-]*[\\\\/])*)rafi(?:-client)?(?:\\.exe)?['\"]?\u{a}        )\u{a}        \\s+(?:run|serve|connect|mcp)\\b";
 
 /// `rafi.safety.gate._CHECKS_OFF`, as written (re.I).
 pub const CHECKS_OFF: &str = "(?<!\\S)(?:--y[\\w-]*|--no-c[\\w-]*|--confirmations(?:\\s+|=)['\"]?off\\b|--confirm(?:\\s+|=)['\"]?yes\\b)";

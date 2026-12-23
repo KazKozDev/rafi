@@ -78,7 +78,7 @@ pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
 }
 
 /// The app id Rafi registers with the portal before binding the stop
-/// shortcut (public #906): GNOME refuses BindShortcuts from an unregistered
+/// shortcut: GNOME refuses BindShortcuts from an unregistered
 /// host app with "An app id is required". The portal accepts an id only when
 /// a `.desktop` file of that basename is installed, so RAFI_APP_ID names
 /// another one (for example the id a package manager gave the AppImage).
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_failed_registration_is_named_only_when_binding_fails() {
-        // public #906: GNOME refuses BindShortcuts with "An app id is required".
+        // GNOME refuses BindShortcuts with "An app id is required".
         let bind = "An app id is required".to_string();
         assert_eq!(bind_error(bind.clone(), DEFAULT_APP_ID, &Ok(())), bind);
         let e = bind_error(bind, "ai.rafi.app", &Err("App info not found".into()));

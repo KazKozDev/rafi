@@ -1,6 +1,6 @@
 """SafetyGate when the decider answers with nothing usable.
 
-Ported from public #245 (by 751836594): an empty answer list raised
+Ported from 751836594's work: an empty answer list raised
 IndexError, a missing or non-finite score was read as no risk, and NaN was
 clamped to 1.0. Then four fail-open holes Platform found, each now failing
 closed (the gate asks):
@@ -10,10 +10,10 @@ closed (the gate asks):
 7. a score outside 0..levels-1 (it was clamped: -1 became 0 and ran);
 8. no usable score at the end (assess() allowed).
 
-#245 fell back to the offline keyword check for an empty or unscored
+That version fell back to the offline keyword check for an empty or unscored
 answer, so a NaN on a neutral task ran. Holes 5, 6 and 8 make a decider
 that answers nonsense ask instead; the offline check stays for a decider
-that fails or times out. The first and third #245 tests below assert that.
+that fails or times out. The first and third ported tests below assert that.
 """
 
 from __future__ import annotations
@@ -54,9 +54,9 @@ def check(answers, line="click 500 300", task="Task: open the weather app"):
     return asyncio.run(SafetyGate(_StubDecider(answers), platform="macos").check(parse_line(line), None, task))
 
 
-# ------------------------------------------------ public #245, adapted to holes 5, 6 and 8
+# ------------------------------------------------ 751836594's tests, adapted to holes 5, 6 and 8
 def test_empty_decider_answers_ask():
-    # #245: no IndexError. Holes 6 and 8: no risk answer at all asks.
+    # No IndexError. Holes 6 and 8: no risk answer at all asks.
     v = check([], line='type "send the payment now"', task="")
     assert v.action == "confirm"
     assert v.backend == "stub (decider returned no risk answer)"
@@ -74,7 +74,7 @@ def test_non_finite_score_is_rejected():
     for text in ("2", "0", " 1 ", b"3"):  # nor is a string, even one float() reads
         assert normalized_score(risk(text), 5) is None, text
     assert check([risk("0")]).action == "confirm"
-    # #245 let this fall back to the offline check, which ran it on a neutral
+    # It once let this fall back to the offline check, which ran it on a neutral
     # task; hole 5 asks.
     v = check([risk(float("nan"))])
     assert v.action == "confirm" and v.risk is None

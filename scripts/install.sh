@@ -9,7 +9,7 @@
 #                                 ad-hoc signature (make app-adhoc)
 #
 # The app is signed with a stable identity by default, so macOS keeps its
-# permissions when you rebuild (public #831; see app/scripts/bundle.sh for
+# permissions when you rebuild (see app/scripts/bundle.sh for
 # which identity, and the build output for how to undo it).
 #
 # Needs macOS 14+, the Command Line Tools (Swift 6) and Python 3.11+ (or uv,

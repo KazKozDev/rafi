@@ -57,7 +57,7 @@ enum ButtonLook {
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.body).foregroundStyle(P.surface)
+        configuration.label.font(T.body).foregroundStyle(P.surface).fixedSize()
             .padding(.horizontal, ButtonLook.padding + 2).frame(minHeight: ButtonLook.height)
             .background(P.ink, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
             .contentShape(Rectangle())
@@ -69,7 +69,7 @@ struct SecondaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.body).foregroundStyle(P.ink)
+        configuration.label.font(T.body).foregroundStyle(P.ink).fixedSize()  // the text beside it wraps, never a button
             .padding(.horizontal, ButtonLook.padding).frame(minHeight: ButtonLook.height)
             .background(hovered && enabled ? P.fillStrong : P.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
             .contentShape(Rectangle())
@@ -113,9 +113,11 @@ struct GlyphButton: ButtonStyle {
 /// `headline` over one card of rows.
 enum PageLook {
     static let margin: CGFloat = 24
+    static let disabledOpacity = 0.45
     static let rowPadding: CGFloat = 12
-    static let rowHeight: CGFloat = 40
-    static let sectionGap: CGFloat = 22
+    static let rowHeight: CGFloat = 44
+    static let sectionGap: CGFloat = 26
+    static let controlWidth: CGFloat = 190
 }
 
 /// A section: its name, then its rows in one card.
@@ -144,6 +146,7 @@ struct PageRow<Control: View>: View {
     var icon: String?
     var note: String?
     @ViewBuilder var control: Control
+    @Environment(\.isEnabled) private var enabled
     init(_ title: String, icon: String? = nil, note: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
         self.icon = icon
@@ -165,6 +168,29 @@ struct PageRow<Control: View>: View {
             Spacer(minLength: 12)
             control.font(T.body)
         }
+        .opacity(enabled ? 1 : PageLook.disabledOpacity)
+        .pageRow()
+    }
+}
+
+/// An on/off row with a note under its name.
+struct PageToggle: View {
+    let title: String
+    var note: String?
+    @Binding var isOn: Bool
+    init(_ title: String, note: String? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.note = note
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(T.body)
+                if let note { Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
         .pageRow()
     }
 }
@@ -181,7 +207,13 @@ extension View {
 
     /// A choice in a row: the standard macOS pop-up button. The row carries its name.
     func rowPicker() -> some View {
-        labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).controlSize(.regular).fixedSize()
+        labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).controlSize(.regular)
+            .frame(width: PageLook.controlWidth, alignment: .trailing)
+    }
+
+    /// Two or three choices, all in sight.
+    func rowSegments() -> some View {
+        labelsHidden().pickerStyle(.segmented).fixedSize()
     }
 
     func pageCard() -> some View {
@@ -197,17 +229,18 @@ struct SwitchKnob: View {
     let isOn: Bool
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill(isOn ? P.canopy : P.ink.opacity(0.14)).frame(width: 32, height: 19)
-            Circle().fill(isOn ? P.surface : P.ink).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
+            Capsule().fill(isOn ? P.accent : P.ink.opacity(0.16)).frame(width: 32, height: 19)
+            Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
                 .frame(width: 17, height: 17).padding(1)
         }
         .animation(Theme.Motion.snappy, value: isOn)
     }
 }
 
-/// Switch tinted Canopy in every window state (the system switch greys out
+/// Switch in the accent colour in every window state (the system switch greys out
 /// in inactive windows, which reads as "off").
 struct CanopySwitch: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             configuration.label.foregroundStyle(P.ink)
@@ -217,6 +250,7 @@ struct CanopySwitch: ToggleStyle {
             }
             .buttonStyle(.plain)
         }
+        .opacity(enabled ? 1 : PageLook.disabledOpacity)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .toggleStyle(.switch)

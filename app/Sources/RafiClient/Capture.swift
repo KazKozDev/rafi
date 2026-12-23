@@ -122,7 +122,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             while true {
                 running = Self.targetProcess(target)
                 if let pid = running?.processIdentifier { targetApp = Self.capturableApp(pid: pid, in: content) }
-                if targetApp != nil || !(Date() < deadline) { break }  // `<` only: see #1167
+                if targetApp != nil || !(Date() < deadline) { break }  // `<` only
                 try await Task.sleep(nanoseconds: 250_000_000)
                 content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             }
@@ -236,7 +236,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// The display the shared app moved to, or nil. A move only when every
     /// normal window has left the original display and all of them fit on
     /// one other display: a hidden, straddling or split app is not a move.
-    /// (From public #852 by jiangjiangshishi123.)
+    /// (by jiangjiangshishi123.)
     static func movedDisplay(from original: UInt32, displays: [DisplayGeometry],
                              windows: [(x: Double, y: Double, w: Double, h: Double)]) -> UInt32? {
         let rects = windows.filter { $0.w >= 8 && $0.h >= 8 }.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) }
@@ -253,7 +253,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return destination
     }
 
-    // MARK: Display moves (public #844)
+    // MARK: Display moves
 
     /// A finished move: the new display, the area frames show, and the filter now on the stream.
     struct DisplayMove {
@@ -531,7 +531,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         process(pb, status: status, displayTime: displayTime, captured: captured)
     }
 
-    // MARK: Quiet streams (public #1307)
+    // MARK: Quiet streams
 
     /// When the stream last called back (session clock).
     var lastCallback: Double = -1

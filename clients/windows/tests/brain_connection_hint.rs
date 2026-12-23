@@ -1,4 +1,4 @@
-//! public #1213: the binary, with no brain listening and no bundled brain
+//! The binary, with no brain listening and no bundled brain
 //! next to it (a cargo build), says how to start one; a peer that accepts
 //! and fails the handshake keeps its own error. Loopback and --fake only.
 

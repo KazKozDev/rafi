@@ -8,8 +8,9 @@ extension Executor {
     /// How the pointer travels: slow enough to follow by eye, longer for a
     /// longer way, never long enough to wait for.
     static let glideStepMs = 12
-    static func glideSteps(over distance: Double) -> Int {
-        let ms = min(600, 250 + distance / 3)
+    /// `pace` stretches it: Settings > Behavior > Pointer speed.
+    static func glideSteps(over distance: Double, pace: Double = 1) -> Int {
+        let ms = min(600, 250 + distance / 3) * pace
         return Int(ms) / glideStepMs
     }
     /// A gap between pieces of typed text, so a web page keeps up.
@@ -46,7 +47,7 @@ extension Executor {
             keysWentTo = keysTo
         }
 
-        let events = Self.paced(planned, from: pointerLocation(), glide: glides)
+        let events = Self.paced(planned, from: pointerLocation(), glide: glides, pace: pace)
         let t = clock.now()
         do {
             try postAll(events, to: .system, keysTo: keysTo ?? (held.keys.isEmpty ? nil : keysWentTo), beforeKey: keyGuard)
@@ -61,11 +62,11 @@ extension Executor {
     }
 
     /// The pointer travels to where the action starts, and long text comes in pieces.
-    static func paced(_ planned: [OSEvent], from start: (x: Double, y: Double), glide: Bool) -> [OSEvent] {
+    static func paced(_ planned: [OSEvent], from start: (x: Double, y: Double), glide: Bool, pace: Double = 1) -> [OSEvent] {
         guard glide else { return planned }
         var out: [OSEvent] = []
         if let first = planned.first, first.kind == .mouseMove || first.kind == .mouseDrag, let x = first.x, let y = first.y {
-            let steps = glideSteps(over: hypot(x - start.x, y - start.y))
+            let steps = glideSteps(over: hypot(x - start.x, y - start.y), pace: pace)
             for step in 1..<steps {
                 let t = Double(step) / Double(steps)
                 let eased = t * t * (3 - 2 * t)

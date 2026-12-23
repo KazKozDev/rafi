@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn scroll_pixels_become_signed_lines_like_the_other_planners() {
-        // Public #322: the protocol's DX/DY are screenshot pixels (DY > 0
+        // The protocol's DX/DY are screenshot pixels (DY > 0
         // down), and every client wants wheel lines, positive up and left.
         for (dx, dy, lines_x, lines_y) in [
             (0, 360, 0, -9), // "scroll down": three notches of 120 px

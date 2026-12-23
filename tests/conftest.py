@@ -2,8 +2,8 @@
 
 Windows: the brain's tests below do not pass on Windows yet. Each one is
 skipped there by name, with the reason, so the Windows job stays required and
-blocks every other test (never the whole job). Tracked in issue #63 (Windows
-and Linux: help wanted) on the public repo. Fix the cause, then delete the line.
+blocks every other test (never the whole job).
+Fix the cause, then delete the line.
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from __future__ import annotations
 import sys
 
 import pytest
-
-ISSUE = "issue #63"
 
 POSIX_UID = "the ChatGPT plan provider calls os.getuid, so it cannot run on Windows"
 POSIX_MODES = "checks POSIX file modes (0700 folders, 0600 files); Windows uses ACLs"
@@ -63,7 +61,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         reason = WINDOWS_KNOWN_FAILURES.get(item.nodeid.split("[", 1)[0].replace("\\", "/"))
         if reason:
-            item.add_marker(pytest.mark.skip(reason=f"Windows: {reason} ({ISSUE})"))
+            item.add_marker(pytest.mark.skip(reason=f"Windows: {reason}"))
 
 
 # Tests may not depend on the OS that runs them through the brain's key names.

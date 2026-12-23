@@ -1,6 +1,6 @@
 """Windows background typing keeps its 15 ms pause at every length; the brain
 refuses a Windows background `type` line over 1,000 characters up front and
-tells the model to split it (public #939, #1129). Unit tests only: no Windows
+tells the model to split it. Unit tests only: no Windows
 machine and no real-app run."""
 
 import asyncio

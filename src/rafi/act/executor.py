@@ -81,8 +81,7 @@ class Executor:
             return res
         limit = getattr(self.backend, "max_type_chars", None)
         if cmd.verb == "type" and limit is not None:
-            # A backend that types one character at a time (Windows, public
-            # #1260) takes at most `limit` per line, as the Windows client.
+            # A backend that types one character at a time (Windows) takes at most `limit` per line, as the Windows client.
             # The brain refuses such a line first (Brain.refuses) and goes on;
             # this is the backstop for any other caller.
             res.error = type_refusal(len(cmd.args.get("text", "")), limit)

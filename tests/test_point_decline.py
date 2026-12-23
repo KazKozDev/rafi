@@ -52,7 +52,7 @@ def test_declined_point_line_then_return():
     result = asyncio.run(brain.run("clear it"))
     assert asked == ['type "delete all my files"'], asked
     assert backend.posted == [], "Return was posted after the user declined the point line"
-    # The declined `type` stops the run itself (public #296) before the point does.
+    # The declined `type` stops the run itself before the point does.
     assert result.status == "stopped" and "denied" in result.summary
 
 

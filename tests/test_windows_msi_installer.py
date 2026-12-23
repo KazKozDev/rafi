@@ -1,4 +1,4 @@
-"""What a Windows user sees after installing the MSI (public #920, #925).
+"""What a Windows user sees after installing the MSI.
 
 The v0.2.0 MSI had no setup screens and no Start menu entry: it copied files
 to Program Files and added bin\\ to PATH, so to a new user it looked like
@@ -166,13 +166,13 @@ def test_no_new_program_ships_for_the_start_menu():
 
 
 def test_rafi_brain_cmd_works_by_name_from_path():
-    """Public #1105: in a new CMD window, `rafi-brain.cmd` was "not
+    """In a new CMD window, `rafi-brain.cmd` was "not
     recognized". The installer puts only bin\\ on PATH, and the brain launcher
     sits one folder up. bin\\rafi-brain.cmd runs it, and the install check
     finds both commands on the new PATH and starts the brain by name."""
     envs = [e for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
     assert [e.get("Value") for e in envs] == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
-    # The machine PATH, taken away on uninstall (public #1131).
+    # The machine PATH, taken away on uninstall.
     assert envs[0].get("System") == "yes" and envs[0].get("Permanent") == "no"
     shim = (PKG / "bin" / "rafi-brain.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
@@ -190,7 +190,7 @@ def test_rafi_brain_cmd_works_by_name_from_path():
         '@("rafi-brain.cmd", "rafi-windows.exe")',
         'cmd.exe /d /c "rafi-brain.cmd --help"',
         "$env:Path = $OldPath",
-        # Public #1131: bin\ is on the machine PATH and gone after uninstall;
+        # bin\ is on the machine PATH and gone after uninstall;
         # by name, from a folder with no launcher, the installed copy answers.
         "machine PATH is missing $BinDir",
         "machine PATH still has $BinDir after uninstall",
@@ -258,7 +258,7 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     assert script.count('call "%CLIENT%" --fake') == 2 and "TASK-PROMPT" in script and 'start "' not in script
 
     def run(codes, default=0, *, client=True, brain=True, python=True, env=None):
-        here = tmp_path / f"case {len(list(tmp_path.iterdir()))}" / "Free fall (x86) & co"
+        here = tmp_path / f"case {len(list(tmp_path.iterdir()))}" / "My apps (x86) & co"
         (here / "bin").mkdir(parents=True)
         (here / "rafi.cmd").write_text(script, encoding="ascii")
         if client:
@@ -295,7 +295,7 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
         for text in named:
             assert text in out, (text, out)
 
-    client = "Free fall (x86) & co\\bin\\rafi-windows.cmd"
+    client = "My apps (x86) & co\\bin\\rafi-windows.cmd"
     stopped(run([], client=False), "client is missing", client)
     stopped(run([2]), "code 2:", client)
     stopped(run([-1073741515]), "code -1073741515:", client)
@@ -307,8 +307,8 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
     # A token left in the environment is cleared: only the fresh one reaches the brain.
     code, _, _, started = run([1, 0], env={"RAFI_OWNER_TOKEN": "stale" * 8})
     assert code == 0 and started
-    stopped(run([1], brain=False), "Free fall (x86) & co\\rafi-brain.cmd")
-    stopped(run([1], python=False), "Free fall (x86) & co\\brain\\python\\python.exe")
+    stopped(run([1], brain=False), "My apps (x86) & co\\rafi-brain.cmd")
+    stopped(run([1], python=False), "My apps (x86) & co\\brain\\python\\python.exe")
     # Unchanged: a brain that answers is reused without its files; one that
     # starts is waited for, through a crash on a retry; 61 probes then stop.
     code, out, probes, started = run([0], brain=False, python=False)

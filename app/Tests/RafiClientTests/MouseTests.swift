@@ -68,6 +68,8 @@ import Testing
         #expect(path == path.sorted() && path.last == 100)
         #expect(path.count * Executor.glideStepMs >= 250, "the eye can follow it")
         #expect(Executor.glideSteps(over: 5000) * Executor.glideStepMs <= 600)
+        #expect(Executor.glideSteps(over: 300, pace: 2) > Executor.glideSteps(over: 300))
+        #expect(Executor.glideSteps(over: 300, pace: 0.5) < Executor.glideSteps(over: 300))
         #expect(Executor.paced(plan, from: (0, 0), glide: false).count == plan.count)
     }
 

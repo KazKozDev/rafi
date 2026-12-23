@@ -108,7 +108,7 @@ def normalize_absolute(x: float, y: float, left: int, top: int, width: int, heig
 
 # Pause between typed characters, each in its own SendInput call. The value the
 # Windows client measured exact in 30 of 30 runs on Windows 11 Notepad
-# (clients/windows/src/keys.rs TYPE_GAP_MS, public #939).
+# (clients/windows/src/keys.rs TYPE_GAP_MS).
 TYPE_GAP_S = 0.015
 
 # Canonical key names from act/keys.py -> Windows virtual-key codes.
@@ -265,8 +265,8 @@ class WindowsBackend:
         if e.kind == "unicode":
             # Line breaks and tabs go as VK_RETURN / VK_TAB: most Windows controls
             # ignore a KEYEVENTF_UNICODE LF or TAB. Everything else is UTF-16 units.
-            # One character per SendInput call, TYPE_GAP_S apart (public #1260, as
-            # the Windows client since public #939): one burst of KEYEVENTF_UNICODE
+            # One character per SendInput call, TYPE_GAP_S apart (as
+            # the Windows client): one burst of KEYEVENTF_UNICODE
             # records dropped and repeated characters in Windows 11 Notepad while
             # SendInput accepted every record. A surrogate pair stays in one call.
             text = (e.text or "").replace("\r\n", "\n")

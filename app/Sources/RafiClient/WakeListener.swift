@@ -97,6 +97,8 @@ public final class VoiceRouter {
     /// Sound kept from before the recogniser noticed speech or the name.
     static let leadChunks = 12  // ~0.5 s
     static let nameChunks = 50  // ~2 s: the name itself plus recognition delay
+    /// ~0.5 s: the room after Rafi's own voice.
+    static let restTail = 12
     static let placeMargin = 25  // ~1 s: the name's place is an estimate
 
     /// The name was heard; the mark is where to start the audio for Live.
@@ -114,6 +116,8 @@ public final class VoiceRouter {
     private var phrase = WakePhrase.standard
     private var utterance = 0
     private var utteranceMark = 0
+    private var resting = false
+    private var skip = 0
 
     public init() {}
 
@@ -129,6 +133,20 @@ public final class VoiceRouter {
             self.phrase = phrase
             recognizer.onText = { [weak self] id, text, final in self?.recognized(id, text, final) }
             (gate, mode) = (SpeechGate(), .standby)
+            held.clear()
+        }
+    }
+
+    /// While Rafi works or speaks nobody listens for the name: standby
+    /// drops the sound, and what was half heard is forgotten.
+    public func rest(_ on: Bool) {
+        lock.withLock {
+            guard on != resting else { return }
+            (resting, skip) = (on, on ? 0 : Self.restTail)
+            guard mode == .standby else { return }
+            recognizer?.cancel()
+            utterance += 1  // a late result is about the old one
+            gate = SpeechGate()
             held.clear()
         }
     }
@@ -171,6 +189,8 @@ public final class VoiceRouter {
     }
 
     private func listen(_ chunk: Data) {
+        guard !resting else { return }
+        guard skip == 0 else { return skip -= 1 }
         held.add(chunk)
         switch gate.push(rms: AudioLevel.rms(PCMSamples.int16(chunk))) {
         case .began:

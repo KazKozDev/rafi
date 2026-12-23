@@ -67,7 +67,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    // Rafi acts only on a bound app, and only --private binds one (#1155).
+    // Rafi acts only on a bound app, and only --private binds one.
     // Without it a request is only planned; asking for background outright is
     // an error, since it could never act.
     if named_mode && a.private.is_none() {
@@ -270,7 +270,7 @@ pub fn run_with_output(
     }
     if !sent {
         // A refused first capture (Private-mode plan or guard) used to leave
-        // no trace: the run exited 0 with nothing on screen (#793).
+        // no trace: the run exited 0 with nothing on screen.
         output("first capture sent no frame".into());
     }
     c.send_text(text)?;
@@ -296,12 +296,12 @@ pub fn run_with_output(
     if !released.is_empty() {
         output(format!("released: {}", released.join(", ")));
     }
-    // Windows Background input refusals, one hint per command (public #900).
+    // Windows Background input refusals, one hint per command.
     for hint in c.refusal_hints() {
         output(hint);
     }
     // The rest of the session log: capture refusals, brain errors,
-    // confirmations and release failures (public #907, #806).
+    // confirmations and release failures.
     for line in log_lines("log", c.log.drain(..)) {
         output(line);
     }
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn log_lines_prefix_each_line_and_count_repeats() {
-        // public #907: a hidden Private-mode target logs one refusal per
+        // A hidden Private-mode target logs one refusal per
         // capture; the exit print says it once with a count.
         let log = [
             "no frame: NoTargetWindow",

@@ -1,5 +1,5 @@
 """A planned task that ends without `done` says why, in the overlay, in
-History and in brain.log (#96)."""
+History and in brain.log."""
 
 import asyncio
 from types import SimpleNamespace
@@ -129,7 +129,7 @@ def test_multiline_error_is_one_line():
 @pytest.mark.parametrize("line", ['type "private note"', 'type #3 "private note"', 'type "truncated'])
 def test_stuck_never_repeats_typed_text(line, capsys):
     # The repeat guard quotes the repeated lines; typed text stays out of the
-    # overlay, History and brain.log (from public #276 by 5aranx).
+    # overlay, History and brain.log (by 5aranx).
     result = RunResult("stuck", summary=line, error=f"skipped a third attempt at the same actions: click 10 10; {line}")
     errors, notes, _ = finish(result)
     for text in (errors[0]["message"], notes[0], capsys.readouterr().err):

@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn scroll_commands_keep_the_page_direction() {
-        // Public #322: `scroll X Y DX DY` is in screenshot pixels, DY > 0
+        // `scroll X Y DX DY` is in screenshot pixels, DY > 0
         // down. 120 px (the brain's NOTCH_PX) are one click.
         use rafi_client_core::lines::parse;
         use rafi_client_core::plan::{Mapping, plan};

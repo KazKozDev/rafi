@@ -1,9 +1,9 @@
-"""Public #391 + #416: a refused action that the planner retries asks the user again.
+"""A refused action that the planner retries asks the user again.
 
 Background mode, a line the gate always asks about (cmd+delete). The user
 writes the same line again. The retry must ask again (no remembered yes, no
 repeat skip), and a no on the retry stops the task without posting anything.
-An early step_done of 0.95 must not end the task after the refusal (#391).
+An early step_done of 0.95 must not end the task after the refusal.
 A third identical copy after two refusals is skipped by the repeat guard:
 never asked, never posted, and the task ends.
 """
@@ -66,7 +66,7 @@ async def approve_then_refuse(ws):
 def test_a_no_on_the_retry_stops_the_task(monkeypatch, step_done):
     as_brain_host(monkeypatch, "macos")
 
-    # 0.95: an early step_done would pass (#391 must still give the retry); 0.1: it would not.
+    # 0.95: an early step_done would pass (must still give the retry); 0.1: it would not.
     async def script(ws):
         await approve_then_refuse(ws)
         await answer(ws, False)  # the retry asks again; the user says no

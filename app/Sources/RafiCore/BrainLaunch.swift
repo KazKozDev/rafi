@@ -66,7 +66,7 @@ public enum BrainLaunch {
     public static let script = Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                                         defaultModel: "demo", keyHint: "")
 
-    /// Every Keychain account the app can store (Settings > Models).
+    /// Every Keychain account the app can store (Settings > Intelligence).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
 
     /// The accounts handed to the brain the app starts: the selected
@@ -95,14 +95,14 @@ public enum BrainLaunch {
 
     /// A model API key the app's own environment may carry (exported in a
     /// shell the app was opened from, or set with launchctl): any `*_API_KEY`
-    /// and every Keychain account name, in any case (public #1220).
+    /// and every Keychain account name, in any case.
     static func isInheritedAPIKeyEnv(_ name: String) -> Bool {
         let upper = name.uppercased()
         return upper.hasSuffix("_API_KEY") || keyAccounts.contains(upper)
     }
 
     /// Environment for the brain the app starts: the app's own environment
-    /// without inherited model API keys (public #1220: the app names only the
+    /// without inherited model API keys (the app names only the
     /// companies whose key is saved in it, so only those keys may reach its
     /// brain), plus the Keychain keys (child process only; never arguments,
     /// files or the WebSocket), plus the key names (never values) so the brain
@@ -124,7 +124,7 @@ public enum BrainLaunch {
     }
 
     /// The brain reads its owner token from here once at start and removes
-    /// it from its environment (public #958).
+    /// it from its environment.
     public static let ownerTokenEnv = "RAFI_OWNER_TOKEN"
 
     /// A fresh owner token for each brain the app starts: 32 random bytes
@@ -158,21 +158,21 @@ public enum BrainLaunch {
     public static func foreignListenerNote(url: String) -> String {
         let place = localEndpoint(url).map { "port \($0.port)" } ?? "the brain's port"
         return "A Rafi brain this app did not start is using \(place), so Rafi did not connect to it. "
-            + "Quit that brain, or to use a brain you started yourself, turn off Start the brain automatically "
-            + "in Settings > Brain."
+            + "Quit that brain, or to use a brain you started yourself, turn off Start automatically "
+            + "in Settings > Advanced."
     }
 
     /// The brain URL's port and the next `count` are all held by other programs.
     public static func portsTakenMessage(port: Int, count: Int) -> String {
         "Port \(port) and the next \(count) are used by other programs (not a Rafi brain), so Rafi's brain "
             + "could not start. Quit one of them (to see which: lsof -nP -iTCP:\(port) -sTCP:LISTEN), "
-            + "or set another port in Settings > Brain."
+            + "or set another port in Settings > Advanced."
     }
 
     /// What the app says when auto-start is on but the brain it started is
     /// not there to prove itself; it opens no session then.
     public static let ownBrainMissingNote = "The brain Rafi started is not running, so Rafi did not connect. Retry, "
-        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+        + "or to use a brain you started yourself, turn off Start automatically in Settings > Advanced."
 
     /// Constant-time comparison of two proofs.
     public static func proofsMatch(_ a: String, _ b: String) -> Bool {
@@ -396,7 +396,7 @@ public enum BrainLaunch {
     /// recorded venv Python, then the venv next to the app, then `uv run` in
     /// the repo. `exists` is injected for tests. The model goes as
     /// `--app-provider`: a model the user's config file names for the same
-    /// service wins over the app's default (public #1276).
+    /// service wins over the app's default.
     public static func command(install: Install?, bundlePath: String, uvCandidates: [String],
                                host: String, port: Int, providerSpec: String, extraArguments: [String] = [],
                                exists: (String) -> Bool) throws -> Command {

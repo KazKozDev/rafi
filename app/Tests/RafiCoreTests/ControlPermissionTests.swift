@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RafiCore
 
-/// Public #1508: on macOS 27.3 the Accessibility link opens "System & App
+/// On macOS 27.3 the Accessibility link opens "System & App
 /// Protection Override", while Rafi still said Accessibility and gave no
 /// word on limiting it to chosen apps.
 @Suite struct ControlPermissionTests {

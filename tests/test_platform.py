@@ -127,7 +127,14 @@ def test_a_windows_session_plans_ctrl_end_to_end(monkeypatch):
         hub = Hub(Config(provider="fake", decider="fake"))
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
-                await send(ws, "session.create", mode="background", modes=["background"], target_app="FixtureApp", platform="windows")
+                await send(
+                    ws,
+                    "session.create",
+                    mode="background",
+                    modes=["background"],
+                    target_app="FixtureApp",
+                    platform="windows",
+                )
                 await until(ws, "session.created", brain="rafi/0.2")
                 await ws.send(frame())
                 await send(ws, "media.frame.meta", seq=17, display=1)

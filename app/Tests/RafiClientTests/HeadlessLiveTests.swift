@@ -3,7 +3,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// Public #1182: the command-line client starts Live but never opens the
+/// The command-line client starts Live but never opens the
 /// microphone, yet its overlay showed Listening. Offline: brain events are
 /// handed to the session directly, no socket, no microphone.
 @MainActor @Suite struct HeadlessLiveTests {

@@ -701,7 +701,7 @@ _CMD_QUOTE_CARET = re.compile(r"(/[cCkK]\s*+\")\^")
 
 
 def _windows_caret_reading(text: str) -> str:
-    """Public #607's reading: caret and backtick line ends become a space,
+    """Caret and backtick line ends become a space,
     quotes around a bare word go, every cmd ^ goes (as _CARET drops it) and
     a PowerShell backtick before a letter goes. It drops a ^ that
     normalize_windows_for_deny keeps (`rd^ x`, ^`del), so WINDOWS_DENY_TEXT
@@ -745,9 +745,7 @@ LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
 # The same set inside a regex character class.
 _BREAKS = "".join(re.escape(ch) for ch in sorted(LINE_BREAKS))
 
-# Typing a command that starts another Rafi agent (the pre-rename name
-# "rafi" still matches: an old install's binary must not slip through).
-# (public #63: under
+# Typing a command that starts another Rafi agent (under
 # --live the model retyped a `rafi run --live --yes-live ...` it saw on
 # screen into a terminal and pressed Return, at risk 0). Such a command asks;
 # one that also turns the new agent's checks off is refused. Versions before
@@ -759,9 +757,9 @@ _RAFI_AGENT = re.compile(
     rf"""(?:\A|(?<=[\s;&|(`'"{_BREAKS}]))
         (?:
             (?:[\w.~:%$-]*[\\/])*(?:python[\d.]*|py)(?:\.exe)?['"]?(?:\s+-[\w.]+)*
-            \s+-m\s+(?:rafi|rafi)(?:\.cli)?
+            \s+-m\s+rafi(?:\.cli)?
           | (?:(?:uvx|pipx\s+run|uv\s+(?:tool\s+)?run)\s+)?
-            (?:['"][^'"{_BREAKS}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)(?:rafi|rafi)(?:-client)?(?:\.exe)?['"]?
+            (?:['"][^'"{_BREAKS}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)rafi(?:-client)?(?:\.exe)?['"]?
         )
         \s+(?:run|serve|connect|mcp)\b""",
     re.I | re.X,
@@ -1071,7 +1069,7 @@ def _bash_reading(text: str, cut: bool, legacy: bool = False) -> str:
     here-document. '...' and a quoted here-document are read as written.
 
     With legacy, case and esac count wherever a word starts and $(( and ((
-    are always arithmetic, as #340 read them; normalize_for_deny checks both
+    are always arithmetic, as the rewrite reads them; normalize_for_deny checks both
     readings, so the newer one can only add denies."""
     out: list[str] = []
     n = len(text)
@@ -1283,7 +1281,7 @@ def ansi_c_strings(text: str, quotes: bool = True, cut: bool = True, legacy: boo
     inside $(...), `...` and ${...} wherever they stand (grep 'a$' f \0;
     sudo ls runs sudo ls, echo "$($'\x72'm -rf /)" runs rm). Without quotes,
     every $' starts one. With cut, a NUL drops the rest of its string.
-    With legacy, case, esac and $(( are read as #340 read them
+    With legacy, case, esac and $(( are read as the rewrite reads them
     (_bash_reading). Linear: every character is read once."""
     if quotes:
         return _bash_reading(text, cut, legacy)
@@ -1310,7 +1308,7 @@ def ansi_c_strings(text: str, quotes: bool = True, cut: bool = True, legacy: boo
     return "".join(out)
 
 
-# main's reading of $'...' before #340 (#321), kept as it was: \xHH and
+# the older reading of $'...', kept as it was: \xHH and
 # octal escapes in a body of word characters, ".", "/" and "-", cut at a
 # NUL. normalize_for_deny checks it with the others, so the gate is never
 # laxer than that reading.
@@ -1324,7 +1322,7 @@ def _ansi_c_v1_char(m: re.Match) -> str:
 
 
 def ansi_c_strings_v1(text: str) -> str:
-    """main's $'...' reading before #340 (see _ANSI_C_V1)."""
+    """the older $'...' reading (see _ANSI_C_V1)."""
     return _ANSI_C_V1.sub(lambda m: _ANSI_C_V1_ESCAPE.sub(_ansi_c_v1_char, m.group(1)).split("\0", 1)[0], text)
 
 
@@ -1386,7 +1384,7 @@ def normalize_for_deny(text: str) -> str:
     # it (following bash's quoting or not, with the NUL cut or not) is
     # checked: the result joins the distinct readings (READINGS_SEP), so
     # reading it another way can only add a deny.
-    # main's reading before #340 (ansi_c_strings_v1) comes first and as it
+    # the older reading (ansi_c_strings_v1) comes first and as it
     # was, so this is never laxer than main.
     readings = dict.fromkeys(
         [ansi_c_strings_v1(out)]
@@ -1413,7 +1411,7 @@ def normalize_for_deny(text: str) -> str:
 
 
 def normalize_for_deny_v1(text: str) -> str:
-    """normalize_for_deny as main had it before #340, with only main's
+    """normalize_for_deny as it was before the rewrite, with only main's
     $'...' reading: a test checks the gate never denies less than this."""
     out = re.sub(r"\\\r?\n", " ", re.sub(r"\$\{IFS\}|\$IFS", " ", text))
     out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", ansi_c_strings_v1(out))
@@ -1442,7 +1440,7 @@ SAFE_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown
 # Text inputs as the clients report them (macOS AX roles; "field", "combobox"
 # and "document" from Windows UIA and Linux AT-SPI). Return in one can send a
 # message, submit a form or post: a chat composer is a text area like any
-# other (dev #353).
+# other.
 TEXT_INPUT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox", "document"}
 # Single-line inputs, where a search or address field's Return only searches
 # or opens the address. A text area or document is never one of these.
@@ -1987,7 +1985,7 @@ class SafetyGate:
         # A $'...' anywhere whose escape spells a letter or digit, as in
         # $'\x73'udo, asks, whatever the quoting around it. It catches what
         # the readings above may miss when escape codes spell the command;
-        # see #358 and #378 for what it does not.
+        # it does not cover everything.
         if ansi_c_spells_command(text):
             return Verdict("confirm", ESCAPED_REASON)
         return None
@@ -2031,7 +2029,7 @@ class SafetyGate:
         if self.mode != "off" and is_focus_key(cmd):
             return True  # `hold return` presses the focused button like `press return`
         if self.mode != "off" and cmd.verb == "hold" and cmd.args.get("key") != "mouse":
-            # A held key goes down like a press (public #332); a modifier or a
+            # A held key goes down like a press; a modifier or a
             # navigation key alone does nothing.
             return not cmd.args.get("modifier") and cmd.args.get("key") not in SAFE_KEYS
         if self.mode == "off" or cmd.verb not in CHECK_VERBS:
@@ -2205,7 +2203,7 @@ class SafetyGate:
             if not floor and presses_return(cmd):
                 # A known text field with focus is no reason to trust the
                 # score: Return in a chat composer sends, and a low score let
-                # it run (dev #353). It asks like unknown focus does, unless
+                # it run. It asks like unknown focus does, unless
                 # the field is a single-line search or address field, or a
                 # plain Return (Shift at most) in a document or text area of
                 # an editor app the client named.
@@ -2243,7 +2241,7 @@ class SafetyGate:
         # Assessments run concurrently; this runs in command order. A line
         # assessed before earlier holds ran is checked again against the keys
         # held now, so `hold cmd` then `press delete` asks like `press
-        # cmd+delete` even when both were assessed at once (public #332).
+        # cmd+delete` even when both were assessed at once.
         # Holding a key does not ask by itself.
         if v.action == "allow":
             again = self.rule_check(cmd)

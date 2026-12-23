@@ -151,7 +151,7 @@ def test_a_line_the_repeat_guard_skips_is_withdrawn(monkeypatch):
 
 
 def test_a_line_stopped_after_the_working_label_is_withdrawn(monkeypatch):
-    # #168: WireSink checks the stop again after its "Working" label and posts
+    # WireSink checks the stop again after its "Working" label and posts
     # nothing; that line never went out, so its preview is taken back.
     from rafi.brain.loop import Brain
     from rafi.server.session import Session

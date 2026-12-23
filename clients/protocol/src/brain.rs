@@ -218,6 +218,9 @@ pub struct LiveStart {
     /// Spoken replies are opt-in: anything but true keeps the voice silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<bool>,
+    /// The voice for spoken replies (Qwen Omni).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
     /// Close Live by itself once the request is done.
     #[serde(default, rename = "autoClose", skip_serializing_if = "Option::is_none")]
     pub auto_close: Option<bool>,

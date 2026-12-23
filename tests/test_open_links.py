@@ -88,7 +88,7 @@ def test_sentence_punctuation_only_leaves_a_bare_domain():
 
 
 def test_open_with_a_full_stop_follows_the_lead_rule():
-    # The release lead's rule for public #923: an app name always wins first;
+    # The release lead's rule: an app name always wins first;
     # the URL fallback needs a host with a real TLD after stripping one
     # trailing period, and opens https only.
     assert instant.match("Open Notes.").text == "Notes"

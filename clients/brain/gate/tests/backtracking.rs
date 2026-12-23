@@ -1,5 +1,4 @@
-//! The deny patterns stay linear on adversarial input in the Rust engine
-//! (review of #321). Same list and rules as
+//! The deny patterns stay linear on adversarial input in the Rust engine. Same list and rules as
 //! tests/test_gate_backtracking.py: every prefix with every unit of
 //! fixtures/backtracking.json, repeated n times and to the 2,000-character
 //! cap. A search must not grow faster than linear, must not hit the

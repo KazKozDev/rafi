@@ -50,7 +50,7 @@ def test_key_map_covers_shared_key_names():
     assert W.VK_NAMES["escape"] == 0x1B and W.VK_NAMES["return"] == 0x0D
 
 
-# public #290 (Theskr142), #1260: on Windows the CLI showed Quartz codes
+# From Theskr142's work: on Windows the CLI showed Quartz codes
 # (`cmd=0x37`, `return=0x24`) for keys the backend sends as 0x5B and 0x0D.
 @pytest.mark.parametrize(
     "key, label",
@@ -184,9 +184,9 @@ def test_unicode_types_utf16_code_units_without_layout(backend):
 
 
 def test_typing_sends_one_character_per_call_with_the_measured_pause(monkeypatch):
-    # public #1260: one burst of KEYEVENTF_UNICODE records came out as "hello "
+    # One burst of KEYEVENTF_UNICODE records came out as "hello "
     # then "l" x13 in Windows 11 Notepad; the Windows client types one
-    # character per SendInput call, 15 ms apart (public #939).
+    # character per SendInput call, 15 ms apart.
     from rafi.act import windows as W
     from rafi.act.events import OSEvent
 
@@ -213,7 +213,7 @@ def test_typing_sends_one_character_per_call_with_the_measured_pause(monkeypatch
 
 def test_a_type_line_over_the_windows_limit_types_nothing():
     # 15 ms a character: 1,000 characters take about 15 s, the Windows
-    # client's limit (public #1260, #1270). Longer lines are refused whole.
+    # client's limit. Longer lines are refused whole.
     import asyncio
 
     from rafi.act import windows as W

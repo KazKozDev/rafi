@@ -1,4 +1,4 @@
-"""Source builds keep macOS permissions across rebuilds (public #831).
+"""Source builds keep macOS permissions across rebuilds.
 
 `make app` signs with a stable identity: the local one when this Mac already
 has it, else the only Apple Development identity, else a new self-signed one

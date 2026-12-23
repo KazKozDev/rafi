@@ -43,8 +43,11 @@ extension AppState {
         return DiagnosticReport.text(reportFacts(), logs: brainLogsForReport(), secrets: secrets)
     }
 
-    func copyReport() {
-        answerNote = pasteboard.write(diagnosticReport()) ? "Report copied" : "Could not copy"
+    @discardableResult
+    func copyReport() -> Bool {
+        let copied = pasteboard.write(diagnosticReport())
+        answerNote = copied ? "Report copied" : "Could not copy"
+        return copied
     }
 
     static func macModel() -> String {

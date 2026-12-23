@@ -14,7 +14,7 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
@@ -39,7 +39,7 @@ def target(cmd, frame):
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
 
 # Windows background typing sends one character per SendInput call with a
-# 15 ms pause (keys.rs TYPE_GAP_MS, public #939, #1129): 1,000 characters
+# 15 ms pause (keys.rs TYPE_GAP_MS): 1,000 characters
 # take about 15 s, inside the 30 s the brain waits for a command. A longer
 # line is refused here before it gets a command id, and the model is told
 # to split it.
@@ -87,7 +87,7 @@ def stale(cmd, frame, latest, now):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
     if cmd.verb in READS_ITS_FRAME:
-        return False  # posts no input; its zoom comes from the turn's own frame (public #938)
+        return False  # posts no input; its zoom comes from the turn's own frame
     point = target(cmd, frame)
     if not point or latest is frame or now - frame.t <= 1.5:
         return False
@@ -235,15 +235,14 @@ class DryRunOnly(ValueError):
     """A scripted (fake:) planner asked to act for real without a declared target app."""
 
     MESSAGE = (
-        "This model is scripted and only runs against a declared target app. "
-        "Pick a real model, or set a target app."
+        "This model is scripted and only runs against a declared target app. Pick a real model, or set a target app."
     )
 
     def __init__(self, message: str = MESSAGE):
         super().__init__(message)
 
 
-# How the apps name each keyed vendor (Settings > Models).
+# How the apps name each keyed vendor (Settings > Intelligence).
 VENDOR_NAMES = {
     "openrouter": "OpenRouter",
     "openai": "OpenAI",
@@ -268,7 +267,7 @@ class MissingKey(ValueError):
         if os.environ.get("RAFI_APP_KEYS") is not None:
             # Rafi.app started this brain (cli.APP_KEYS_ENV) and strips
             # inherited keys from it: a variable would never reach it.
-            super().__init__(f"No key for {name}. Paste it in Settings > Models.")
+            super().__init__(f"No key for {name}. Paste it in Settings > Intelligence.")
         elif platform == "windows":
             # The Windows client has no settings screen. The brain keeps the
             # user's environment, and setx keeps the key for every later start.
@@ -276,7 +275,7 @@ class MissingKey(ValueError):
         elif platform == "linux":
             super().__init__(f"No key for {name}. Run export {env}=<your key>, then start Rafi from that terminal.")
         else:
-            super().__init__(f"No key for {name}. Add it in Settings > Models, or export {env}=<your key>.")
+            super().__init__(f"No key for {name}. Add it in Settings > Intelligence, or export {env}=<your key>.")
 
 
 SCRIPTED_VENDORS = {"fake"}
@@ -599,7 +598,7 @@ class SessionBrain(Brain):
             # A drawing the client could not show (over a password field, too
             # many on screen, drawing paused), or an inspect the client failed:
             # the model gets the feedback line, nothing was acted on, the run
-            # goes on. Interrupting here dropped the turn's `done` (public #938).
+            # goes on. Interrupting here dropped the turn's `done`.
             return
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None
@@ -664,7 +663,7 @@ class SessionBrain(Brain):
             # shortcut in Background mode, guide mode, a drawing past its
             # limit): the client never ran it, so there is nothing to time.
             # Outside dry-run such a line still gets an app-response watcher,
-            # and report_updates used to crash the task here (public #1226).
+            # and report_updates used to crash the task here.
             return
         c = timing.clocks()
         await self.executor.s.emit(
@@ -721,7 +720,7 @@ class SessionBrain(Brain):
                         # table (`_plan`, then the name and dialog floors). A
                         # direct command has no task words for the offline
                         # decider to score, so without it a click on Send ran
-                        # as an ordinary click (public #1573). Each line reads
+                        # as an ordinary click. Each line reads
                         # the table for the newest frame: an earlier line of
                         # the batch may have opened a dialog.
                         newest = self.ring.newest() or frame

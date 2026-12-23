@@ -4,7 +4,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// With "Start the brain automatically" on, a program the app did not start
+/// With "Start automatically" on, a program the app did not start
 /// that holds the brain's port gets no session: it could be another user's
 /// process or a sandboxed app.
 @MainActor

@@ -1,6 +1,6 @@
 """Every Python source file compiles.
 
-A merge on public PR #1006's branch left two bare branch names in the
+A bad merge once left two bare branch names in the
 server module (reported by Theskr142). `git diff --check` does not catch
 them, and the module then fails to import with IndentationError. This test
 names the file and line of anything like that, conflict markers included,
@@ -31,7 +31,7 @@ def test_every_source_file_compiles():
 
 
 def test_a_stray_branch_label_is_caught():
-    # The #1006 merge left a line like this inside a method body.
+    # That merge left a line like this inside a method body.
     broken = (
         "class Hub:\n    def __init__(self):\n        self.a = 1\n fix-issue-974-shutdown-delay\n        self.b = 2\n"
     )

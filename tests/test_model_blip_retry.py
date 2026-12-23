@@ -98,7 +98,7 @@ def test_other_failures_are_not_retried(exc):
 
 def test_a_refused_key_says_where_to_fix_it():
     result, *_ = run(ProviderError("HTTP 401 from api.example.com: invalid key", status=401))
-    assert result.error.startswith("Re-enter the key in Settings > Models")
+    assert result.error.startswith("Re-enter the key in Settings > Intelligence")
     assert "after one retry" not in result.error
 
 

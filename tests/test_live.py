@@ -328,10 +328,12 @@ def local_session():
                 return
             ev = json.loads(m)
             if ev["type"] == "confirm.request":
-                payload = json.dumps({
-                    "type": "confirm.reply",
-                    "data": {"confirm_id": ev["data"]["confirm_id"], "approved": True},
-                })
+                payload = json.dumps(
+                    {
+                        "type": "confirm.reply",
+                        "data": {"confirm_id": ev["data"]["confirm_id"], "approved": True},
+                    }
+                )
                 asyncio.get_event_loop().call_soon(lambda: asyncio.ensure_future(s.receive(payload)))
             if ev["type"] == "computer.commands":
                 results = [dict(cmd_id=c["cmd_id"], at=0.5, ok=True) for c in ev["data"]["cmds"]]
@@ -955,7 +957,7 @@ def test_live_act_blocks_another_turn_until_it_finishes():
 
 
 def test_live_batch_holds_the_turn_between_lines():
-    """Public #85 / #302: the turn is held across every line of one act call,
+    """the turn is held across every line of one act call,
     including the target lookup between two lines. Nothing else acts there."""
 
     async def run():
@@ -1082,7 +1084,7 @@ def test_a_pending_live_confirmation_blocks_every_other_action_and_stop_clears_i
 
 
 def test_live_stop_tool_cancels_delegated_job_and_allows_followup():
-    """Ported from public #287 (Theskr142): `task stop` is itself a Live tool;
+    """Ported from Theskr142's work: `task stop` is itself a Live tool;
     stopping must not cancel the stop call and leave the session busy."""
 
     async def run():

@@ -156,7 +156,7 @@ import Testing
         return (m, box)
     }
 
-    /// Public #1280: our own windows are scanned on main (a worker walking our
+    /// Our own windows are scanned on main (a worker walking our
     /// SwiftUI children could wait for main while holding the Accessibility
     /// lock the next focus check needs), in both capture modes. The focused
     /// field is masked on every frame meanwhile; other apps stay in the background.

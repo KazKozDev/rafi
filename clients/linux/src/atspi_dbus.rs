@@ -172,7 +172,7 @@ impl Source for DbusSource {
             return Err("bad_command: the element has no action".into());
         }
         // GetActions lists the names in the desktop's language; GetName(i)
-        // is the untranslated one that `preferred` holds (#1142).
+        // is the untranslated one that `preferred` holds.
         let localized: Vec<String> = actions.iter().map(|a| a.0.clone()).collect();
         let untranslated = |i: i32| -> Option<String> { self.call(&o.bus, &o.path, ACTION, "GetName", &(i,)).ok() };
         // Only a known press-like action: the first action of an unknown

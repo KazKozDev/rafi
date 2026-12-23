@@ -284,7 +284,7 @@ impl WinCapture {
         windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(err("interop"))
     }
 
-    /// Re-enumerate monitors and drop streams whose layout moved (#748).
+    /// Re-enumerate monitors and drop streams whose layout moved.
     /// The session calls this at the top of every capture cycle, so
     /// bounds, the display list and the frame crop can never disagree
     /// with live window/input coordinates. Cheap (EnumDisplayMonitors
@@ -372,7 +372,7 @@ impl Capture for WinCapture {
 
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
         // Layout is refreshed by the session (refresh()) before this read
-        // each capture cycle; never the startup layout (#748).
+        // each capture cycle; never the startup layout.
         let m = self.monitors.get(display.checked_sub(1)? as usize)?;
         Some([
             m.rect[0] as f64,

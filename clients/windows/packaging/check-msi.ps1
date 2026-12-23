@@ -69,11 +69,10 @@ foreach ($f in @("rafi.cmd", "rafi-brain.cmd", "bin\rafi-brain.cmd", "bin\rafi-w
   if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $f))) { throw "missing after install: $f" }
 }
 
-# What a user types in a new CMD window finds both commands on PATH (public
-# #1105: rafi-brain.cmd was only in the install folder, not on PATH). A new
+# What a user types in a new CMD window finds both commands on PATH (rafi-brain.cmd was only in the install folder, not on PATH). A new
 # terminal reads PATH from the registry; this process still has the old one.
 # The installer adds bin\ to the machine PATH (System="yes"), and the
-# uninstall takes it away again (public #1131).
+# uninstall takes it away again.
 function Get-MachinePathEntries {
   @(([Environment]::GetEnvironmentVariable("Path", "Machine") + "") -split ";" |
     Where-Object { $_ } | ForEach-Object { $_.TrimEnd("\") })
@@ -81,7 +80,7 @@ function Get-MachinePathEntries {
 $BinDir = Join-Path $InstallDir "bin"
 if ((Get-MachinePathEntries) -notcontains $BinDir) { throw "machine PATH is missing $BinDir" }
 # cmd.exe and where.exe look in the current folder before PATH: run from one
-# with no launcher in it, so only the installed copy can answer (public #1131).
+# with no launcher in it, so only the installed copy can answer.
 Push-Location -LiteralPath $env:TEMP
 $OldPath = $env:Path
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
