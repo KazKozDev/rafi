@@ -21,7 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Any
+from typing import Any, Sequence
 
 from PIL import Image, ImageChops
 
@@ -84,7 +84,8 @@ REVIEW = (
     "Go through every part of the request. If a part that needs an action is not done yet, or the screen does not "
     "show its effect, call act now for the next step, without text. Never repeat a part that is done, and add "
     "nothing that was not asked. If you told the user something that did not happen or that the screen does not show "
-    "(a message sent, a number, a name), do it or find it now, or correct yourself in one sentence. If everything is done, or it was only a question you answered, or you are waiting "
+    "(a message sent, a number, a name), do it or find it now, or correct yourself in one sentence. The user heard "
+    "your reply already: never say it again in other words. If everything is done, or it was only a question you answered, or you are waiting "
     f"for the user, reply with exactly {ALL_DONE}."
 )
 RECORD_LINES = 12
@@ -168,6 +169,7 @@ TOOLS = [
     ),
 ]
 
+WORD = re.compile(r"\w+")
 _VERB = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?([A-Za-z_]+)\b")
 REF = re.compile(r'(?:(?<=^)|(?<=[\s(,]))@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
 BARE_TARGET = re.compile(r'(^|\s)("[^"]+")')
@@ -393,8 +395,9 @@ class LiveAgent:
         # The offline decider cannot see: it would answer yes to everything.
         sees = getattr(self.decider, "name", "") != "local"
         tools = TOOLS if sees else [t for t in TOOLS if t.name != "check"]
+        own = getattr(self.backend, "prompt", "")  # a small model has its own tools
         await self.backend.connect(
-            LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT) + extra, tools
+            (own or LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT)) + extra, tools
         )
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
@@ -426,6 +429,7 @@ class LiveAgent:
         self.acted = True  # something to review: an action, or the first reply
         self.reviews = 0
         self.reviewing, self.review_voice = False, b""
+        self.said = ""  # the reply the user got
 
     def _turn_ended(self) -> None:
         """The model finished a response. One with a tool call goes on when
@@ -453,7 +457,9 @@ class LiveAgent:
         in a row the answer gets plainer: the model would repeat them for minutes."""
         error = "" if result.get("ok") else str(result.get("error"))
         done = tuple(map(str, result.get("done") or ()))
-        self.record = (*self.record, *done, *((f"FAILED: {error[:200]}",) if error else ()))[-RECORD_LINES:]
+        failed = (f"FAILED: {error[:200]}",) if error else ()
+        skipped = tuple(f"NEVER RAN: {line}" for line in result.get("not_run") or ())
+        self.record = (*self.record, *done, *failed, *skipped)[-RECORD_LINES:]
         self.failures = self.failures + 1 if error else 0
         if self.failures < PLAIN_AFTER_FAILURES:
             return result
@@ -468,6 +474,10 @@ class LiveAgent:
         """A mark, the start of one, or a report on finished work."""
         text = text.strip()
         return ALL_DONE.startswith(text.upper()) or REPORT.startswith(text.lower()) or text.lower().startswith(REPORT)
+
+    def _repeats(self, text: str) -> bool:
+        """The reply has no word that the last one did not have."""
+        return bool(self.said) and set(WORD.findall(text.lower())) <= set(WORD.findall(self.said.lower()))
 
     @property
     def unfinished(self) -> bool:
@@ -724,6 +734,7 @@ class LiveAgent:
             self.at_work = True
             self.reviewing, self.review_voice = False, b""  # it goes on working
             self.acted = self.acted or ev.name == "act"
+            self.said = "" if ev.name == "act" else self.said  # the next reply tells what that changed
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)
             if ev.call_id:
@@ -768,7 +779,7 @@ class LiveAgent:
             if not self.reviewing and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
-            if self.reviewing:
+            if self.reviewing or self.said:  # heard once it is known to say something new
                 self.review_voice += ev.audio
             else:
                 await self._play(ev.audio)
@@ -799,7 +810,7 @@ class LiveAgent:
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
-            if self.agent_text.strip(" \n.!*").upper() == ALL_DONE:
+            if self.agent_text.strip(" \n.!*").upper() == ALL_DONE or self._repeats(self.agent_text):
                 self.agent_text = ""
             voice, self.review_voice = self.review_voice, b""
             if voice and self.agent_text.strip() and not self._unshown(self.agent_text):
@@ -811,6 +822,7 @@ class LiveAgent:
                 self.log.add("Rafi", text)
                 await self._keep(text)
                 if text and not self._unshown(self.agent_text):
+                    self.said = text
                     await s.emit("live.transcript", role="agent", text=text[-400:], final=True)
             self.agent_text = ""
         elif ev.kind == "usage" and ev.usage:
@@ -1058,10 +1070,10 @@ class LiveAgent:
                         "done": done,
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
-                for line in batch:
+                for n, line in enumerate(batch, 1):
                     resolved, err = await self._resolve_line(line.strip())
                     if err:
-                        return {"ok": False, "done": done, "error": err}
+                        return self._cut_short(done, err, batch[n:])
                     out = await self.s.live_act([resolved])
                     status = out[-1] if out else "no result"
                     self.log.add("Rafi did", status)
@@ -1073,8 +1085,18 @@ class LiveAgent:
                         # field edit. Invalidate those queued calls as well.
                         if act_denied(status) or "_unverified" in (_trailing_group(status) or ""):
                             self.denials += 1
-                        return {"ok": False, "done": done, "error": status}
+                        return self._cut_short(done, status, batch[n:])
         return {"ok": True, "done": done}
+
+    @staticmethod
+    def _cut_short(done: list[str], error: str, rest: Sequence[str]) -> dict:
+        """A failed line ends the batch: say which lines never ran, or the
+        model takes them for done. The text of an unverified edit may well be
+        there, and then only the rest is missing."""
+        if "type_unverified" in error:
+            error += ". The text may be in the field all the same: look at the screen, and do not type it twice"
+        skipped = {"not_run": list(rest)} if rest else {}
+        return {"ok": False, "done": done, "error": error, **skipped}
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's

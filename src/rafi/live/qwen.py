@@ -204,7 +204,8 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
         return {"type": "server_vad", "silence_duration_ms": self.silence_ms, "create_response": False}
 
     async def _turn_detection(self, value: dict | None) -> None:
-        await self._send({"type": "session.update", "session": {"turn_detection": value}})
+        voice = {"voice": self.voice} if self.speak and self.voice else {}  # or it may go back to its own
+        await self._send({"type": "session.update", "session": {"turn_detection": value, **voice}})
 
     async def send_frame(self, frame: Frame, note: str = "") -> bool:
         now = time.monotonic()

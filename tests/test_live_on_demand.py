@@ -435,6 +435,25 @@ def test_a_model_that_stops_is_shown_the_request_and_what_really_ran(monkeypatch
     asyncio.run(run())
 
 
+def test_lines_after_a_failed_one_are_named_as_never_run(monkeypatch):
+    async def run():
+        s, agent, sent = await working_agent(monkeypatch)
+        s.live_act = AsyncMock(return_value=['type "bitcoin price" (error: type_unverified)'])
+        try:
+            await agent.typed("search for the bitcoin price")
+            result = await agent.tool_act(['type "bitcoin price"', "press enter", "wait 2000"])
+            assert not result["ok"] and result["not_run"] == ["press enter", "wait 2000"]
+            assert "look at the screen" in result["error"]
+            agent._note_act(result)
+            await reply(agent, "I searched for it.")
+            await until(lambda: sent.await_count == 2)
+            assert "NEVER RAN: press enter" in sent.await_args.args[0]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
 def test_a_failed_action_is_named_in_the_review_and_ends_in_giving_up(monkeypatch):
     async def run():
         s, agent, sent = await working_agent(monkeypatch)
@@ -815,6 +834,49 @@ def test_a_correction_after_the_review_is_spoken_and_the_mark_is_not(monkeypatch
             assert agent.review_voice == b""
         finally:
             await s.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("again", "acts", "heard"),
+    [
+        ("The price is on the screen.", False, False),
+        ("The price is not on the screen.", False, True),
+        ("The price is on the screen.", True, True),  # after another action it is news
+    ],
+)
+def test_the_same_reply_is_not_spoken_twice(monkeypatch, again, acts, heard):
+    async def run():
+        s, agent, sent = await working_agent(monkeypatch)
+        agent.speak, s.emit_media = True, AsyncMock()
+        first = "Done, the price is on the screen."
+        try:
+            await agent.typed("find the price")
+            await agent._on_event(LiveEvent("audio_out", audio=b"ab"))
+            await reply(agent, first)
+            await until(lambda: sent.await_count == 2)  # the review
+            if acts:
+                await act(agent, "1", "press enter")
+            await agent._on_event(LiveEvent("audio_out", audio=b"cd"))
+            await reply(agent, again)
+            spoken = [c.args[1] for c in s.emit_media.await_args_list]
+            assert spoken == ([b"ab", b"cd"] if heard else [b"ab"])
+            assert said(s) == ([first, again] if heard else [first])
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_qwen_keeps_the_chosen_voice_when_only_turn_detection_changes(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
+
+    async def run():
+        backend = make_backend("qwen:qwen3.8-omni-flash-realtime", load_config(), speak=True, voice="Andre")
+        backend._send = AsyncMock()
+        await backend._turn_detection(None)
+        assert backend._send.await_args.args[0]["session"] == {"turn_detection": None, "voice": "Andre"}
 
     asyncio.run(run())
 
