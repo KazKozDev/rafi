@@ -339,3 +339,23 @@ private enum PCMFirst {
     rig.state.stopMicTest()
     #expect(!rig.mic.running && rig.state.micTestLevel == nil && sent().isEmpty && sentLater().isEmpty)
 }
+
+@MainActor @Test func aMicrophoneTestCanBeHeardUntilItIsForgotten() {
+    let rig = Rig("mic-test-sound")
+    rig.mic.say(5)
+    #expect(rig.state.micTestSound == nil, "listening for the name records nothing")
+    rig.state.startMicTest()
+    rig.mic.say(5)
+    #expect(rig.state.micTestSound == nil, "not before it is stopped")
+    rig.state.stopMicTest()
+    let first = rig.state.micTestSound
+    #expect(first != nil)
+    rig.mic.say(5)
+    rig.state.stopMicTest()
+    #expect(rig.state.micTestSound == first)
+    rig.state.startMicTest()
+    #expect(rig.state.micTestSound == nil, "a new test replaces it")
+    rig.mic.say(5)
+    rig.state.forgetMicTest()
+    #expect(rig.state.micTestSound == nil && rig.state.micTestLevel == nil)
+}

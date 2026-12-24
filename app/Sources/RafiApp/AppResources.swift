@@ -16,14 +16,17 @@ enum AppResources {
     }
 }
 
-/// Plays one voice sample at a time.
+/// Plays one sound at a time: a voice sample or the microphone test.
 final class VoiceSample {
     private var player: AVAudioPlayer?
 
     /// False when the sound cannot be played.
-    func play(_ url: URL, volume: Double) -> Bool {
+    func play(_ url: URL, volume: Double) -> Bool { play(try? AVAudioPlayer(contentsOf: url), volume: volume) }
+    func play(_ sound: Data) -> Bool { play(try? AVAudioPlayer(data: sound), volume: 1) }
+
+    private func play(_ next: AVAudioPlayer?, volume: Double) -> Bool {
         player?.stop()
-        player = try? AVAudioPlayer(contentsOf: url)
+        player = next
         player?.volume = Float(volume)
         return player?.play() ?? false
     }

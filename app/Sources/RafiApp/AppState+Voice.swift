@@ -218,21 +218,36 @@ extension AppState {
         return true
     }
 
-    /// Shows the level of the chosen microphone; nothing is sent or recognised for it.
+    /// Shows the level of the chosen microphone and records it to be played
+    /// back; nothing is sent or recognised for it.
     func startMicTest() {
         guard openMicrophone() else { return }
+        micTestSound = nil
+        micRecording.start()
         micTestLevel = 0
     }
 
     func stopMicTest() {
         guard micTestLevel != nil else { return }
-        micTestLevel = nil
+        endMicTest()
         if !live, !standby { closeMicrophone() }
+    }
+
+    /// Stops the test and drops what it recorded.
+    func forgetMicTest() {
+        stopMicTest()
+        micTestSound = nil
+    }
+
+    private func endMicTest() {
+        guard micTestLevel != nil else { return }
+        micTestLevel = nil
+        micTestSound = micRecording.finish()
     }
 
     private func closeMicrophone() {
         standby = false
-        micTestLevel = nil
+        endMicTest()
         voiceRouter.off()
         guard micRunning else { return }
         micRunning = false

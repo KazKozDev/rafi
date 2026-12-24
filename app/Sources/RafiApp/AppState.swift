@@ -255,6 +255,9 @@ final class AppState: ObservableObject {
     var micRunning = false
     /// Settings > Voice shows how loud the microphone hears; nil = no test.
     @Published var micTestLevel: Double?
+    /// The last microphone test as a WAV file, until Settings closes.
+    @Published var micTestSound: Data?
+    let micRecording = MicRecording()
     /// Permission and recogniser for standby; replaced in tests.
     var authorizeListening: (@escaping (String?) -> Void) -> Void = AppState.askToListen
     var makeRecognizer: (String, [String]) -> UtteranceRecognizing? = { AppleUtteranceRecognizer(language: $0, hints: $1) }
@@ -1161,6 +1164,7 @@ final class AppState: ObservableObject {
             self.audioWatchLock.unlock()
             guard current == gen else { return }
             self.voiceRouter.handle(c)
+            self.micRecording.add(c)
             self.noteAudio(gen, at: self.audioClock())
         }
         stopAudioWatch?()

@@ -18,7 +18,7 @@ struct SettingsVoice: View {
         output
             .onReceive(SettingsView.closing) { _ in
                 saveName()
-                state.stopMicTest()
+                state.forgetMicTest()
                 sample.stop()
             }
     }
@@ -72,14 +72,19 @@ struct SettingsVoice: View {
             }
             PageRow("Microphone level", note: micProblem) {
                 HStack(spacing: 10) {
-                    if let level = state.micTestLevel { LevelBar(level: level) }
+                    if let level = state.micTestLevel {
+                        LevelBar(level: level)
+                    } else if let sound = state.micTestSound {
+                        Button { micProblem = sample.play(sound) ? nil : "The recording cannot be played." } label: { Image(systemName: "play.fill") }
+                            .buttonStyle(GlyphButton()).help("Play the recording").accessibilityLabel("Play the microphone test")
+                    }
                     Button(state.micTestLevel == nil ? "Test" : "Stop") { state.micTestLevel == nil ? startTest() : state.stopMicTest() }
                         .accessibilityLabel(state.micTestLevel == nil ? "Test microphone" : "Stop microphone test")
                 }
             }
         }
         .onAppear { microphones = state.microphones.inputDevices() }
-        .onDisappear { state.stopMicTest() }
+        .onDisappear { state.forgetMicTest() }
     }
 
     private func startTest() {
@@ -87,6 +92,7 @@ struct SettingsVoice: View {
             micProblem = "Allow the microphone in Privacy & Security."
             return
         }
+        sample.stop()  // else it would be recorded
         state.startMicTest()
         micProblem = state.micTestLevel == nil ? "The microphone is unavailable." : nil
     }
@@ -94,7 +100,7 @@ struct SettingsVoice: View {
     private var microphonePicker: some View {
         let chosen = state.companion.microphoneUID ?? ""
         return Picker("Microphone", selection: Binding(get: { chosen }, set: {
-            state.stopMicTest()
+            state.forgetMicTest()
             state.companion.microphoneUID = $0.isEmpty ? nil : $0
             state.restartStandby()
         })) {
