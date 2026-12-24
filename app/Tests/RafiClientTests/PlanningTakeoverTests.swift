@@ -9,16 +9,18 @@ import Testing
         cfg.interruptOnUserInput = true
         cfg.captureEnabled = false
         let session = ClientSession(config: cfg)
+        var stops = 0  // the state of the screen is sent too
+        session.connection.sentTap = { if $0.type == EventType.inputNack { stops += 1 } }
         session.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Thinking"]))
         #expect(session.inFlight == nil && session.queue.isEmpty)
         session.userInput(.interrupt)
-        #expect(session.connection.sentEvents == 1)
+        #expect(stops == 1)
         session.userInput(.interrupt)
-        #expect(session.connection.sentEvents == 1)
+        #expect(stops == 1)
         session.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Paused"]))
         session.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Thinking"]))
         session.userInput(.interrupt)
-        #expect(session.connection.sentEvents == 2)
+        #expect(stops == 2)
     }
 
     @MainActor @Test func takeoverUsesTheExistingInputThresholdAndStopsLateCommands() {
@@ -26,6 +28,8 @@ import Testing
         config.mode = .background
         config.interruptOnUserInput = true
         let s = ClientSession(config: config)
+        var stops = 0
+        s.connection.sentTap = { if $0.type == EventType.inputNack { stops += 1 } }
         let tap = UserInputTap(clock: s.clock)
         tap.agentBusy = { s.acceptsTakeover }
         tap.onDecision = { d, _ in s.userInput(d) }
@@ -35,11 +39,11 @@ import Testing
         for i in 0..<8 {
             tap.handle(ObservedInput(kind: .mouseMove, time: 0.01 * Double(i), x: 12 * Double(i), y: 0))
         }
-        #expect(!s.acceptsTakeover && s.connection.sentEvents == 1)
+        #expect(!s.acceptsTakeover && stops == 1)
         s.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Working"]))
         s.handle(Envelope(type: EventType.commands, ts: 1,
                           data: ["cmds": [["cmd_id": "late", "line": "click 10 10", "mode": "background"]]]))
-        #expect(!s.acceptsTakeover && !s.busy && s.queue.isEmpty && s.connection.sentEvents == 1)
+        #expect(!s.acceptsTakeover && !s.busy && s.queue.isEmpty && stops == 1)
         s.handle(Envelope(type: EventType.labelUpdated, ts: 2, data: ["label": "Paused"]))
         #expect(!s.acceptsTakeover)
         s.handle(Envelope(type: EventType.labelUpdated, ts: 3, data: ["label": "Working"]))
