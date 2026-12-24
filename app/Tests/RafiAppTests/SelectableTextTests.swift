@@ -32,3 +32,28 @@ import Testing
     #expect(view.frame.height >= SelectableText.height(of: long, width: 300))
     #expect(SelectableText.height(of: long, width: 300) > 5 * SelectableText.height(of: "Да", width: 300))
 }
+
+@MainActor @Test func aDragMovesTheWindowAndAClickOnlyDropsTheSelection() throws {
+    let (panel, view) = try #require(shown("Привет, мир", width: 400))
+    var drags: [CGPoint] = []
+    view.drag = { drags.append($0) }
+    func mouse(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 8), modifierFlags: [], timestamp: 0,
+                                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    view.setSelectedRange(NSRange(location: 0, length: 6))
+    view.mouseDown(with: try mouse(.leftMouseDown, 20))
+    view.mouseDragged(with: try mouse(.leftMouseDragged, 22))
+    #expect(drags.isEmpty, "a shaky click is no drag")
+    view.mouseUp(with: try mouse(.leftMouseUp, 22))
+    #expect(view.selectedRange().length == 0)
+    view.mouseDown(with: try mouse(.leftMouseDown, 20))
+    view.mouseDragged(with: try mouse(.leftMouseDragged, 40))
+    #expect(drags == [CGPoint(x: 20, y: 8)] && view.selectedRange().length == 0)
+}
+
+@Test func theGrabbedPlaceStaysUnderThePointer() {
+    // Grabbed 30 right of and 10 below the top left corner.
+    let grabbed = CGPoint(x: 30, y: -10)
+    #expect(WindowDrag.topLeft(mouse: CGPoint(x: 530, y: 790), grabbed: grabbed) == CGPoint(x: 500, y: 800))
+}

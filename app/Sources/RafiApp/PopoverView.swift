@@ -87,7 +87,7 @@ struct PopoverView: View {
     }
 
     private func answer(_ text: String) -> some View {
-        SelectableText(text: text)
+        SelectableText(text: text, moved: moved)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
     }

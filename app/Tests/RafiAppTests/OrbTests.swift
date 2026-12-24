@@ -136,3 +136,19 @@ private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMot
     s.showProblem("The connection was lost.")
     #expect(s.commandOpen && s.draft == "open the mail" && s.answer != nil, "nothing typed is lost")
 }
+
+@MainActor @Test func anEmptyFieldMovesTheWindowAndTypedTextIsSelected() throws {
+    let v = OrbView(), size = CGSize(width: OrbView.openWidth, height: OrbView.height)
+    v.frame = CGRect(origin: .zero, size: size)
+    let holder = NSView(frame: v.frame)
+    holder.addSubview(v)
+    v.show(mode: .open, text: "", hint: "", help: "")
+    for _ in 0..<600 { v.draw(in: v); usleep(1_000) }  // stretched
+    v.field.isHidden = false
+    v.layout()
+    let place = CGPoint(x: v.field.frame.midX, y: v.field.frame.midY)
+    #expect(v.hitTest(place) === v)
+    v.show(mode: .open, text: "привет", hint: "", help: "")
+    let hit = try #require(v.hitTest(place))
+    #expect(hit !== v && hit.isDescendant(of: v.field))
+}

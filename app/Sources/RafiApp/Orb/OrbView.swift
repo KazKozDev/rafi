@@ -50,7 +50,6 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     static let edge: CGFloat = 24
     /// Long enough to tell a double click, short enough not to feel late.
     private static let doubleClick = 0.24
-    private static let dragSlop = 4.0
 
     var actions = OrbActions()
     private(set) var motion = OrbMotion()
@@ -225,7 +224,9 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         let middle = isFlipped ? Double(u.middle) : bounds.maxY - Double(u.middle)
         let shape = CGRect(x: bounds.midX - Double(u.half.x), y: middle - Double(u.half.y),
                            width: Double(u.half.x) * 2, height: Double(u.half.y) * 2)
-        return shape.contains(convert(p, from: superview)) ? super.hitTest(p) : nil
+        guard shape.contains(convert(p, from: superview)), let hit = super.hitTest(p) else { return nil }
+        // Nothing to select in an empty field: a press there can move the window.
+        return hit.isDescendant(of: field) && field.stringValue.isEmpty ? self : hit
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -238,10 +239,10 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         motion.pressed = true
     }
     override func mouseDragged(with event: NSEvent) {
-        guard let from = pressedAt, hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) > Self.dragSlop else { return }
+        guard let from = pressedAt, WindowDrag.began(from: from, to: event.locationInWindow) else { return }
         pressedAt = nil
         motion.pressed = false
-        window?.performDrag(with: event)
+        window?.followPointer(pressedAt: from)
         actions.moved()
     }
     override func mouseUp(with event: NSEvent) {
