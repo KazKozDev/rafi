@@ -36,14 +36,27 @@ struct SettingsAdvanced: View {
     }
 }
 
+/// Plain text without the cards of the other pages: there is nothing to set here.
 struct SettingsAbout: View {
-    @ObservedObject var state: AppState
+    private static let github = URL(string: "https://github.com/KazKozDev")!
+    private static let whatItIs = "A voice agent for your Mac. Say what you need: Rafi hears you, looks at the screen and does it with the mouse and keyboard. Say stop at any moment."
 
     var body: some View {
-        PageSection {
-            PageRow("Version") { Text(Rafi.version).foregroundStyle(P.ink2).textSelection(.enabled) }
-            PageRow("License") { Text("Free for noncommercial use").foregroundStyle(P.ink2) }
-            PageRow("Setup") { Button("Run again") { state.runOnboarding() }.accessibilityLabel("Run setup again") }
+        Text(Self.whatItIs).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
+            line("Version") { Text(Rafi.version).textSelection(.enabled) }
+            line("License") { Text("Free for noncommercial use") }
+            line("Author") {
+                Link(destination: Self.github) { Text("github.com/KazKozDev").underline() }.buttonStyle(.plain)
+                    .accessibilityLabel("KazKozDev on GitHub")
+            }
+        }
+    }
+
+    private func line(_ name: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(P.ink2)
+            value().foregroundStyle(P.ink)
         }
     }
 }

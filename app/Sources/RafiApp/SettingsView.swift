@@ -137,7 +137,7 @@ struct SettingsView: View {
         case .shortcuts: SettingsShortcuts(state: state)
         case .privacy: SettingsPrivacy(state: state, permissions: permissions, refresh: readPermissions)
         case .advanced: SettingsAdvanced(state: state)
-        case .about: SettingsAbout(state: state)
+        case .about: SettingsAbout()
         }
     }
 }

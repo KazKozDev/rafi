@@ -106,7 +106,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         state.showOrb = { [weak self] in self?.showCommandBox() }
-        state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `rafi-client doctor` reports for this app, not for a terminal
@@ -116,15 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             state.connect()
             state.startStandby()
         }
-    }
-
-    /// Settings > General > Run onboarding again: a fresh flow from the welcome.
-    /// The consent already given stays; the disclosure page asks again only for a new company.
-    func rerunOnboarding() {
-        windows["settings"]?.close()
-        windows["onboarding"]?.close()
-        windows["onboarding"] = nil
-        show("onboarding")
     }
 
     /// Opening Rafi again (Dock, Finder, Spotlight) opens the command box,

@@ -306,9 +306,6 @@ final class AppState: ObservableObject {
     /// default) and never in a quiet session.
     var liveVoice: Bool { voiceOn && !quietSessions }
 
-    /// Opens onboarding again (Settings > General). Set by the app delegate.
-    var runOnboarding: () -> Void = {}
-
     /// Shortcuts, microphone and memory (one JSON value in UserDefaults).
     @Published var companion: CompanionSettings {
         didSet {
