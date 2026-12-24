@@ -27,7 +27,6 @@ struct SharingSummary: View {
                 row("clock.arrow.circlepath", "Recent tasks and preferences", local ? "On this Mac" : "Sent with requests")
             }
         }
-        .pageCard()
         .accessibilityElement(children: .ignore)
         .obLabel(state.disclosureText)
         .accessibilityHint(state.disclosureNewLine ?? "")

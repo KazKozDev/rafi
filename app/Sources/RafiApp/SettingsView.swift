@@ -7,17 +7,13 @@ import SwiftUI
 /// Each page is its own view in Settings<Page>.swift.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
-        case general, intelligence, voice, behavior, shortcuts, privacy, advanced, about
+        case general, intelligence, voice, behavior, shortcuts, privacy, about
 
         var id: String { rawValue }
-        /// Below the others, at the end of the list.
-        static let last: [Pane] = [.advanced, .about]
-        static let main = allCases.filter { !last.contains($0) }
 
         var title: String {
             switch self {
-            case .privacy: return "Privacy & Security"
-            case .about: return "About Rafi"
+            case .about: return "About"
             default: return rawValue.capitalized
             }
         }
@@ -36,13 +32,12 @@ struct SettingsView: View {
             case .behavior: return "cursorarrow.motionlines"
             case .shortcuts: return "command"
             case .privacy: return "hand.raised"
-            case .advanced: return "wrench.and.screwdriver"
             case .about: return "info.circle"
             }
         }
     }
 
-    private static let size = NSSize(width: 820, height: 620)
+    private static let size = NSSize(width: 680, height: 670)
     private static let sidebarWidth: CGFloat = 190
     /// The desktop shows through the rest, a little.
     private static let sidebarTint = 0.85
@@ -85,35 +80,34 @@ struct SettingsView: View {
                 Text("Rafi").font(T.headline).foregroundStyle(P.ink)
             }
             .padding(.horizontal, 8).padding(.bottom, 16)
-            tabs(Pane.main)
+            ForEach(Pane.allCases) { item in SidebarTab(item: item, selected: item == pane) { pane = item } }
             Spacer()
-            tabs(Pane.last)
-            Rectangle().fill(P.hairline).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 8)
-            StatusFooter(status: state.settingsStatus(permissions)) { status in
-                pane = status.pane
-                if status.pane == .advanced, state.status != .connecting { state.connect() }
+            BottomStrip {
+                StatusFooter(status: state.settingsStatus(permissions)) { status in
+                    pane = status.pane
+                    if status.reconnects { state.connect() }
+                }
             }
+            .padding(.horizontal, 8)
         }
-        .padding(.horizontal, 10).padding(.top, Self.top).padding(.bottom, 10)
+        .padding(.horizontal, 10).padding(.top, Self.top)
         .frame(width: Self.sidebarWidth)
         .background(P.sidebar.opacity(Self.sidebarTint).ignoresSafeArea())
         .background(VisualEffect(material: .sidebar).ignoresSafeArea())
     }
 
-    private func tabs(_ panes: [Pane]) -> some View {
-        ForEach(panes) { item in SidebarTab(item: item, selected: item == pane) { pane = item } }
-    }
-
     /// One page: its title, then its sections. The other pages of the app
     /// (setup, data access, history) use the same pieces.
     private var page: some View {
-        ScrollView {
+        FootnotedPage {
             VStack(alignment: .leading, spacing: PageLook.sectionGap) {
                 Text(pane.title).font(T.title).foregroundStyle(P.ink).accessibilityAddTraits(.isHeader)
-                sections
+                PageSections { sections }
             }
-            .padding([.horizontal, .bottom], PageLook.margin).padding(.top, Self.top)
+            .padding(.horizontal, PageLook.margin).padding(.top, Self.top).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+        } foot: {
+            if pane == .about { AuthorLink().padding(.bottom, 10) }
         }
         .id(pane)  // a new page starts at its top
         .scrollBounceBehavior(.basedOnSize)
@@ -130,14 +124,13 @@ struct SettingsView: View {
 
     @ViewBuilder private var sections: some View {
         switch pane {
-        case .general: SettingsGeneral(state: state, status: state.settingsStatus(permissions))
+        case .general: SettingsGeneral(state: state)
         case .intelligence: SettingsIntelligence(state: state)
         case .voice: SettingsVoice(state: state)
         case .behavior: SettingsBehavior(state: state)
         case .shortcuts: SettingsShortcuts(state: state)
         case .privacy: SettingsPrivacy(state: state, permissions: permissions, refresh: readPermissions)
-        case .advanced: SettingsAdvanced(state: state)
-        case .about: SettingsAbout()
+        case .about: SettingsAbout(state: state)
         }
     }
 }
@@ -194,13 +187,12 @@ private struct StatusFooter: View {
                     Circle().fill(colour).frame(width: 6, height: 6)
                     Text(status.title)
                 }
-                Text(status.detail).fixedSize(horizontal: false, vertical: true)
+                if let detail = status.detail { Text(detail).fixedSize(horizontal: false, vertical: true) }
             }
             .font(T.quiet)
             .foregroundStyle(P.ink2)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8).padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

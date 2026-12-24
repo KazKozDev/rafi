@@ -24,24 +24,24 @@ struct SettingsVoice: View {
     }
 
     private var wakeWord: some View {
-        PageSection("Wake word") {
+        PageSection {
             PageToggle("Listen for the name", note: "Wake word detection runs locally on your Mac.", isOn: $state.listensForName)
-            PageRow("Name") {
-                TextField("", text: $nameDraft).textFieldStyle(.roundedBorder).frame(width: PageLook.controlWidth)
-                    .accessibilityLabel("Name").onSubmit(saveName)
+            PageRow("Wake word") {
+                TextField("", text: $nameDraft).rowField()
+                    .accessibilityLabel("Wake word").onSubmit(saveName)
             }
             .disabled(!state.listensForName)
             PageToggle("Continuous conversation",
-                       note: "After a spoken task you can go on without the name. Meanwhile the text of what is said goes to your model, to tell whether it is for Rafi.",
+                       note: "Go on without the name. Your model gets the text, to tell whether it is for Rafi.",
                        isOn: Binding(get: { state.companion.followUp != nil },
                                      set: { state.companion.followUp = $0 ? FollowUp.standardWindow : nil }))
                 .disabled(!state.listensForName)
             PageRow("Conversation timeout") {
-                Picker("Conversation timeout", selection: Binding(get: { state.companion.followUp ?? FollowUp.standardWindow },
-                                                                  set: { state.companion.followUp = $0 })) {
+                let window = state.companion.followUp ?? FollowUp.standardWindow
+                RowMenu("Conversation timeout", shown: Self.timeouts.first { $0.seconds == window }?.title ?? formatDuration(window),
+                        selection: Binding(get: { window }, set: { state.companion.followUp = $0 })) {
                     ForEach(Self.timeouts, id: \.seconds) { Text($0.title).tag($0.seconds) }
                 }
-                .rowPicker()
             }
             .disabled(!state.listensForName || state.companion.followUp == nil)
             if let problem = state.standbyProblem {
@@ -59,18 +59,17 @@ struct SettingsVoice: View {
     }
 
     private var input: some View {
-        PageSection("Speech input") {
+        PageSection {
             PageRow("Microphone") { microphonePicker }
             PageRow("Recognition language") {
-                Picker("Recognition language", selection: Binding(get: { state.voiceLanguage }, set: { code in
+                RowMenu("Recognition language", shown: BrainLaunch.Voice.languages.first { $0.code == state.voiceLanguage }?.name ?? state.voiceLanguage, selection: Binding(get: { state.voiceLanguage }, set: { code in
                     state.voiceLanguage = code
                     state.brainSettingsChanged()
                 })) {
                     ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
                 }
-                .rowPicker()
             }
-            PageRow("Microphone level", note: micProblem) {
+            PageRow("Microphone level", status: micProblem) {
                 HStack(spacing: 10) {
                     if let level = state.micTestLevel {
                         LevelBar(level: level)
@@ -99,7 +98,8 @@ struct SettingsVoice: View {
 
     private var microphonePicker: some View {
         let chosen = state.companion.microphoneUID ?? ""
-        return Picker("Microphone", selection: Binding(get: { chosen }, set: {
+        let shown = chosen.isEmpty ? "System default" : microphones.first { $0.uid == chosen }?.name ?? "Not connected"
+        return RowMenu("Microphone", shown: shown, selection: Binding(get: { chosen }, set: {
             state.forgetMicTest()
             state.companion.microphoneUID = $0.isEmpty ? nil : $0
             state.restartStandby()
@@ -110,24 +110,24 @@ struct SettingsVoice: View {
                 Text("Not connected").tag(chosen)
             }
         }
-        .rowPicker()
     }
 
     private var output: some View {
-        PageSection("Speech output") {
+        PageSection {
             PageToggle("Speak responses aloud", note: state.voiceNote, isOn: $state.voiceOn)
             if state.usesQwenLive {
-                PageRow("Voice", note: sampleFailed ? "The sample cannot be played." : "Heard from the next request on.") {
-                    HStack(spacing: 8) {
-                        preview
-                        Picker("Voice", selection: $state.liveVoiceName) {
+                PageRow("Voice", note: "A new voice is heard from the next request on.", status: sampleFailed ? "The sample cannot be played." : nil) {
+                    // The list and the button together are as wide as the controls above.
+                    HStack(spacing: PageLook.besideGap) {
+                        RowMenu("Voice", shown: LiveVoice.all.first { $0.id == state.liveVoiceName }?.title ?? state.liveVoiceName,
+                                width: PageLook.besideButtonWidth, selection: $state.liveVoiceName) {
                             ForEach(LiveVoice.Kind.allCases, id: \.self) { kind in
                                 Section(kind.rawValue) {
                                     ForEach(LiveVoice.all.filter { $0.kind == kind }) { Text($0.title).tag($0.id) }
                                 }
                             }
                         }
-                        .rowPicker()
+                        preview
                     }
                 }
                 .disabled(!state.voiceOn)

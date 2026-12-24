@@ -6,27 +6,23 @@ struct SettingsBehavior: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        PageSection("Autonomy") {
-            PageRow(state.confirmRisky ? "Balanced" : "Autonomous", note: Self.explains(asksFirst: state.confirmRisky)) {
-                Picker("Autonomy", selection: $state.confirmRisky) {
-                    Text("Balanced").tag(true)
-                    Text("Autonomous").tag(false)
-                }
-                .rowSegments()
+        PageSection {
+            PageRow("Autonomy", note: Self.explains(asksFirst: state.confirmRisky)) {
+                RowSegments("Autonomy", selection: $state.confirmRisky, options: [("Balanced", true), ("Autonomous", false)])
             }
         }
-        PageSection("Execution") {
+        PageSection {
             PageRow("Pointer speed") {
-                Picker("Pointer speed", selection: $state.speed) {
-                    Text("Careful").tag(0.0)
-                    Text("Normal").tag(0.5)
-                    Text("Fast").tag(1.0)
-                }
-                .rowSegments()
+                RowSegments("Pointer speed", selection: $state.speed, options: [("Careful", 0.0), ("Normal", 0.5), ("Fast", 1.0)])
             }
-            PageToggle("Stop when I use the mouse or keyboard",
-                       note: state.companion.stopsOnTouch ? "Touch either one and Rafi gives control back." : "Only Esc twice stops Rafi.",
+            PageToggle("Stop on touch",
+                       note: state.companion.stopsOnTouch ? "Touch the mouse or keyboard and Rafi gives control back." : "Only Esc twice stops Rafi.",
                        isOn: $state.companion.stopsOnTouch)
+        }
+        PageSection {
+            PageToggle("Show Rafi cursor", isOn: $state.showBuddy)
+            PageToggle("Follow mouse when idle", isOn: $state.followCursor).disabled(!state.showBuddy)
+            PageToggle("Show visual annotations", note: "Arrows, frames and labels Rafi draws over the screen.", isOn: $state.drawingOn)
         }
     }
 

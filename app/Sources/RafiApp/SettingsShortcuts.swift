@@ -7,25 +7,17 @@ struct SettingsShortcuts: View {
 
     var body: some View {
         PageSection {
-            recorder("Open Rafi", \.open, note: state.openShortcutNote)
+            recorder("Open Rafi", \.open, status: state.openShortcutNote)
             recorder("Start or stop voice", \.voice)
             recorder("Hide assistant", \.hide)
-        }
-        PageSection("Emergency stop") {
-            PageRow("Stop everything", icon: "exclamationmark.octagon.fill", note: "Always on.") { Keycap(text: "Esc Esc", lit: true) }
-            recorder("Another stop shortcut", \.stop)
+            PageRow("Stop everything") { Text("Esc Esc").foregroundStyle(P.ink2) }
         }
         if let note = state.shortcutNote { Text(note).font(T.caption).foregroundStyle(P.hold) }
-        HStack {
-            Spacer()
-            Button("Restore Defaults") { state.companion = state.companion.withStandardShortcuts() }
-                .disabled(state.companion == state.companion.withStandardShortcuts())
-        }
     }
 
-    private func recorder(_ name: String, _ path: WritableKeyPath<CompanionSettings, Shortcut?>, note: String? = nil) -> some View {
+    private func recorder(_ name: String, _ path: WritableKeyPath<CompanionSettings, Shortcut?>, status: String? = nil) -> some View {
         let current = state.companion[keyPath: path]
-        return PageRow(name, note: note) {
+        return PageRow(name, status: status) {
             ShortcutRecorder(name: name, current: current, others: state.companion.shortcuts.filter { $0 != current }) {
                 state.companion[keyPath: path] = $0
             }

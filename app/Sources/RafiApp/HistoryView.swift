@@ -113,7 +113,7 @@ struct HistoryView: View {
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .pageRow().pageCard()
+                        .pageRow()
                 }
                 legend
                 VStack(spacing: 0) {
@@ -121,7 +121,6 @@ struct HistoryView: View {
                         actionRow(i + 1, s, scale: scale)
                     }
                 }
-                .pageCard()
                 HStack(spacing: 8) {
                     Button("Replay") {
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text

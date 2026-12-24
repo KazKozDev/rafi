@@ -109,48 +109,62 @@ struct GlyphButton: ButtonStyle {
 
 // MARK: - Page
 
-/// The page every tab and step follows: a title, then sections, each a
-/// `headline` over one card of rows.
+/// The page every tab and step follows: a title, then sections of
+/// rows. No cards: a narrow column keeps a
+/// control near its name, and a line sets the sections apart.
 enum PageLook {
     static let margin: CGFloat = 24
     static let disabledOpacity = 0.45
-    static let rowPadding: CGFloat = 12
-    static let rowHeight: CGFloat = 44
-    static let sectionGap: CGFloat = 26
-    static let controlWidth: CGFloat = 190
+    static let rowHeight: CGFloat = 34
+    /// A wider page leaves the rest empty: a control stays near its name.
+    static let rowWidth: CGFloat = 441
+    static let sectionGap: CGFloat = 28
+    static let controlWidth: CGFloat = 210
+    /// A small button right of a control takes its place from the control's width.
+    static let besideGap: CGFloat = 6
+    static let besideButtonWidth = controlWidth - ButtonLook.height - besideGap
 }
 
-/// A section: its name, then its rows in one card.
+/// Rows that belong together. A line sets them apart from the section above.
 struct PageSection<Rows: View>: View {
-    var title: String?
     @ViewBuilder var rows: Rows
-    init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
-        self.title = title
-        self.rows = rows()
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title {
-                Text(title).font(T.headline).foregroundStyle(P.ink).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) { rows }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(P.hairline).frame(height: 1).offset(y: -PageLook.sectionGap / 2)
             }
-            VStack(alignment: .leading, spacing: 0) { rows }.pageCard()
-        }
     }
 }
 
-/// A line of a section: what it is, a note under it, and its control on the
-/// right. Each row draws the line above itself; the card hides the first.
+/// The sections of a page, one under another. Each draws a line in the gap
+/// above it; the mask hides the first one's and cuts nothing else, so a
+/// field's focus ring stays whole.
+struct PageSections<Sections: View>: View {
+    @ViewBuilder var sections: Sections
+    private static var focusRing: CGFloat { 6 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PageLook.sectionGap) { sections }
+            .mask { Rectangle().padding([.horizontal, .bottom], -Self.focusRing) }
+    }
+}
+
+/// A line of a section: what it is, a note about it (RowTitle), and its
+/// control on the right.
 struct PageRow<Control: View>: View {
     let title: String
     var icon: String?
     var note: String?
+    var status: String?
     @ViewBuilder var control: Control
     @Environment(\.isEnabled) private var enabled
-    init(_ title: String, icon: String? = nil, note: String? = nil, @ViewBuilder control: () -> Control) {
+    init(_ title: String, icon: String? = nil, note: String? = nil, status: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
         self.icon = icon
         self.note = note
+        self.status = status
         self.control = control()
     }
 
@@ -159,68 +173,41 @@ struct PageRow<Control: View>: View {
             if let icon {
                 Image(systemName: icon).font(T.body).foregroundStyle(P.ink2).frame(width: 20).accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(T.body).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                if let note {
-                    Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            RowTitle(title: title, note: note, status: status)
             Spacer(minLength: 12)
             control.font(T.body)
         }
         .opacity(enabled ? 1 : PageLook.disabledOpacity)
         .pageRow()
+        .frame(maxWidth: PageLook.rowWidth).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// An on/off row with a note under its name.
+/// An on/off row.
 struct PageToggle: View {
     let title: String
     var note: String?
+    var status: String?
     @Binding var isOn: Bool
-    init(_ title: String, note: String? = nil, isOn: Binding<Bool>) {
+    init(_ title: String, note: String? = nil, status: String? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.note = note
+        self.status = status
         _isOn = isOn
     }
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(T.body)
-                if let note { Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true) }
-            }
+            RowTitle(title: title, note: note, status: status)
         }
         .pageRow()
     }
 }
 
 extension View {
-    /// Row metrics and the line above it, for rows with their own layout.
+    /// Row metrics, for rows with their own layout.
     func pageRow() -> some View {
-        padding(.horizontal, PageLook.rowPadding).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: PageLook.rowHeight, alignment: .leading)
-            .overlay(alignment: .top) {
-                Rectangle().fill(P.hairline).frame(height: 1).padding(.leading, PageLook.rowPadding)
-            }
-    }
-
-    /// A choice in a row: the standard macOS pop-up button. The row carries its name.
-    func rowPicker() -> some View {
-        labelsHidden().pickerStyle(.menu).buttonStyle(.bordered).controlSize(.regular)
-            .frame(width: PageLook.controlWidth, alignment: .trailing)
-    }
-
-    /// Two or three choices, all in sight.
-    func rowSegments() -> some View {
-        labelsHidden().pickerStyle(.segmented).fixedSize()
-    }
-
-    func pageCard() -> some View {
-        padding(.top, -1)
-            .background(P.card)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
+        padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: PageLook.rowHeight, alignment: .leading)
     }
 }
 

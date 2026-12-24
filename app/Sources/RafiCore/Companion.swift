@@ -6,8 +6,6 @@ import Foundation
 public struct CompanionSettings: Codable, Equatable, Sendable {
     /// Hold to talk.
     public var talk = Shortcut.defaultTalk
-    /// An extra stop shortcut. Esc twice always stops too and cannot be turned off.
-    public var stop: Shortcut?
     /// Opens the command box from any app (default ⇧⌘Space; nil = none). It
     /// is how the box opens when the menu-bar icon hides behind the notch.
     public var open: Shortcut? = Shortcut.defaultOpen
@@ -32,15 +30,9 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// Every shortcut the app registers, to compare a new one with.
-    public var shortcuts: [Shortcut?] { [open, voice, hide, stop] }
-
-    /// The shortcuts as they came; the microphone, memory and the rest stay.
-    public func withStandardShortcuts() -> CompanionSettings {
-        var s = self
-        (s.open, s.voice, s.hide, s.stop) = (Shortcut.defaultOpen, nil, nil, nil)
-        return s
-    }
+    /// Every shortcut the app registers, to compare a new one with. Stop is
+    /// none of them: Esc twice always stops.
+    public var shortcuts: [Shortcut?] { [open, voice, hide] }
 
     public static let defaultsKey = "companion"
 
@@ -67,7 +59,6 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
               SystemShortcuts.holds(s.talk, symbolicHotKeys: symbolicHotKeys, keyboardSources: keyboardSources)
         else { return (s, false) }
         s.talk = SystemShortcuts.fallbackTalk
-        if s.stop == s.talk { s.stop = nil }
         if stored { s.save(to: d) }
         d.set(true, forKey: talkMovedKey)
         return (s, stored)
@@ -78,13 +69,12 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case talk, stop, open, voice, hide, microphoneUID, memoryEnabled, followUp, voiceVolume, stopsOnTouch, appearance, showsMenuBarIcon
+        case talk, open, voice, hide, microphoneUID, memoryEnabled, followUp, voiceVolume, stopsOnTouch, appearance, showsMenuBarIcon
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         talk = (try? c.decodeIfPresent(Shortcut.self, forKey: .talk)) ?? Shortcut.defaultTalk
-        stop = try? c.decodeIfPresent(Shortcut.self, forKey: .stop)
         // Settings saved before the open shortcut existed get the default;
         // an explicit "none" (null) stays none.
         open = c.contains(.open) ? (try? c.decodeIfPresent(Shortcut.self, forKey: .open)) ?? nil : Shortcut.defaultOpen
@@ -100,16 +90,14 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
         showsMenuBarIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showsMenuBarIcon)) ?? true
         // A saved shortcut that became unsafe (rules tightened) falls back.
         if !ShortcutRules.allowed(talk) { talk = Shortcut.defaultTalk }
-        if let s = stop, !ShortcutRules.allowed(s, other: talk) { stop = nil }
-        if let o = open, !ShortcutRules.allowed(o, others: [talk, stop].compactMap { $0 }) { open = nil }
-        if let v = voice, !ShortcutRules.allowed(v, others: [stop, open].compactMap { $0 }) { voice = nil }
-        if let h = hide, !ShortcutRules.allowed(h, others: [stop, open, voice].compactMap { $0 }) { hide = nil }
+        if let o = open, !ShortcutRules.allowed(o, others: [talk]) { open = nil }
+        if let v = voice, !ShortcutRules.allowed(v, others: [open].compactMap { $0 }) { voice = nil }
+        if let h = hide, !ShortcutRules.allowed(h, others: [open, voice].compactMap { $0 }) { hide = nil }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(talk, forKey: .talk)
-        try c.encodeIfPresent(stop, forKey: .stop)
         try c.encode(open, forKey: .open)  // null when turned off, so it is not reset to the default
         try c.encodeIfPresent(microphoneUID, forKey: .microphoneUID)
         try c.encode(memoryEnabled, forKey: .memoryEnabled)

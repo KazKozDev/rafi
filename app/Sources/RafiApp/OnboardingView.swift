@@ -348,7 +348,6 @@ struct OnboardingView: View {
                 }
             }
         }
-        .pageCard()
         if grantedCount < 3 {
             Text("You can grant access later in System Settings.")
                 .font(T.body).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
@@ -437,7 +436,6 @@ struct OnboardingView: View {
                 OBSwitch(title: "Remember my recent tasks", detail: "Kept on this Mac. A short summary goes with each request.",
                          isOn: $state.companion.memoryEnabled, hint: "Memory of your recent tasks and stated preferences")
             }
-            .pageCard()
             openLine
         }
     }

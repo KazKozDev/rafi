@@ -66,7 +66,7 @@ extension OnboardingView {
     @ViewBuilder var agentStep: some View {
         VStack(alignment: .leading, spacing: 16) {
             firstLookSection
-            VStack(spacing: 0) { ForEach(BrainLaunch.providers, id: \.name, content: engineRow) }.pageCard()
+            VStack(spacing: 0) { ForEach(BrainLaunch.providers, id: \.name, content: engineRow) }
             VStack(alignment: .leading, spacing: 10) {
                 if chosen.keyAccount == nil {
                     Text(chosen.keyHint).font(T.body).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
@@ -75,8 +75,6 @@ extension OnboardingView {
                 }
                 Text(dataLine).font(T.body).foregroundStyle(OB.ink)
             }
-            .padding(PageLook.rowPadding)
-            .pageCard()
         }
     }
 

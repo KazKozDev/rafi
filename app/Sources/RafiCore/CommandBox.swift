@@ -33,12 +33,11 @@ public enum CommandBox {
     /// when it can. `systemHeld`: macOS itself acts on it (an input-source
     /// shortcut, `SystemShortcuts.holds`). `registered`: false when another
     /// app already holds it. Checked every time the shortcuts are registered.
-    public static func openShortcutProblem(open: Shortcut?, talk: Shortcut, stop: Shortcut?,
+    public static func openShortcutProblem(open: Shortcut?, talk: Shortcut,
                                            systemHeld: Bool, registered: Bool = true) -> String? {
         guard let open else { return nil }
         let fix = "Pick another in Settings > Shortcuts > Open Rafi."
         if open == talk { return "\(open.display) is your talk shortcut, so it cannot also open the command box. \(fix)" }
-        if open == stop { return "\(open.display) is your stop shortcut, so it cannot also open the command box. \(fix)" }
         if systemHeld { return "\(open.display) switches the keyboard input source on this Mac. \(fix)" }
         if !registered { return "\(open.display) is already used by another app. \(fix)" }
         return nil

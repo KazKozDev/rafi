@@ -4,7 +4,7 @@ import Testing
 @testable import RafiClient
 @testable import RafiCore
 
-/// With "Start automatically" on, a program the app did not start
+/// With "Start server automatically" on, a program the app did not start
 /// that holds the brain's port gets no session: it could be another user's
 /// process or a sandboxed app.
 @MainActor
@@ -32,4 +32,23 @@ import Testing
     state.connect()
     #expect(state.session == nil)
     #expect(state.status == .unreachable(BrainLaunch.ownBrainMissingNote))
+}
+
+/// The Connection switch off: a start still under way opens nothing later,
+/// no retry follows, and the app's own brain is stopped.
+@MainActor
+@Test func disconnectingStopsTheBrainAndStaysOff() {
+    let state = onboardingState()
+    state.autoStartBrain = true
+    state.brainURL = "ws://127.0.0.1:8765/v1/session"
+    var started: ((BrainProcess.Outcome) -> Void)?
+    var stops = 0
+    state.ensureBrain = { _, done in started = done }
+    state.brainIsRunning = { true }
+    state.stopOwnBrain = { stops += 1 }
+    state.connect()
+    #expect(state.status == .connecting)
+    state.disconnect()
+    started?(.started)
+    #expect(state.status == .off && state.session == nil && state.brainNote == nil && stops == 1)
 }

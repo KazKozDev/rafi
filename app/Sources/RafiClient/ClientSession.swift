@@ -68,7 +68,7 @@ public struct SessionConfig {
     /// fixed script (which never looks at the frame), so the test proves the
     /// brain and the session without recording anything.
     public var blankFrames = false
-    /// The model sees its own drawings in the frames (Settings > General,
+    /// The model sees its own drawings in the frames (Settings > Behavior,
     /// on by default). Full-screen capture only: Private mode frames never
     /// hold the drawing layer.
     public var drawingsVisible = true

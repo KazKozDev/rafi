@@ -150,7 +150,7 @@ private func floating(_ size: CGSize, on visible: CGRect) -> CGRect {
         #expect(!SystemShortcuts.holds(Shortcut.defaultOpen, symbolicHotKeys: nil, keyboardSources: sources))
         let talk = SystemShortcuts.defaultTalk(symbolicHotKeys: nil, keyboardSources: sources)
         #expect(talk != Shortcut.defaultOpen)
-        #expect(CommandBox.openShortcutProblem(open: Shortcut.defaultOpen, talk: talk, stop: nil, systemHeld: false) == nil)
+        #expect(CommandBox.openShortcutProblem(open: Shortcut.defaultOpen, talk: talk, systemHeld: false) == nil)
     }
     #expect(Shortcut.defaultOpen != SystemShortcuts.fallbackTalk)
 }
@@ -158,18 +158,16 @@ private func floating(_ size: CGSize, on visible: CGRect) -> CGRect {
 @Test func openShortcutClashesAreSaidPlainly() {
     let open = Shortcut.defaultOpen
     let talk = Shortcut.defaultTalk
-    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: nil, systemHeld: false) == nil)
-    #expect(CommandBox.openShortcutProblem(open: nil, talk: talk, stop: nil, systemHeld: true) == nil)
-    #expect(CommandBox.openShortcutProblem(open: open, talk: open, stop: nil, systemHeld: false)?
+    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, systemHeld: false) == nil)
+    #expect(CommandBox.openShortcutProblem(open: nil, talk: talk, systemHeld: true) == nil)
+    #expect(CommandBox.openShortcutProblem(open: open, talk: open, systemHeld: false)?
         .contains("is your talk shortcut") == true)
-    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: open, systemHeld: false)?
-        .contains("is your stop shortcut") == true)
-    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: nil, systemHeld: true)?
+    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, systemHeld: true)?
         .contains("switches the keyboard input source") == true)
-    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: nil, systemHeld: false, registered: false)?
+    #expect(CommandBox.openShortcutProblem(open: open, talk: talk, systemHeld: false, registered: false)?
         .contains("already used by another app") == true)
     // Every note says where to fix it.
-    #expect(CommandBox.openShortcutProblem(open: open, talk: open, stop: nil, systemHeld: false)?
+    #expect(CommandBox.openShortcutProblem(open: open, talk: open, systemHeld: false)?
         .contains("Settings > Shortcuts") == true)
 }
 

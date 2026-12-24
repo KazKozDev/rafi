@@ -9,7 +9,6 @@ extension OnboardingView {
         VStack(alignment: .leading, spacing: 14) {
             OBSwitch(title: "Also speak replies", detail: "Read on-screen replies aloud.",
                      isOn: $state.voiceOn, hint: "Turns spoken replies on or off. Answers stay written on screen either way.")
-                .pageCard()
             if state.voiceOn, let url = AppResources.voiceSample(state.liveVoiceName), state.usesQwenLive {
                 Button { _ = sample.play(url, volume: state.companion.voiceVolume) } label: {
                     Label("Play the voice", systemImage: "speaker.wave.2.fill").labelStyle(.titleAndIcon)

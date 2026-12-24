@@ -8,22 +8,22 @@ private let granted = InputReadiness.Permissions(screenRecording: true, accessib
 
 private func status(_ connection: ConnectionStatus = .connected, keyMissing: Bool = false,
                     _ permissions: InputReadiness.Permissions = granted, needsMicrophone: Bool = true) -> SettingsStatus {
-    .of(connection, keyMissing: keyMissing, permissions: permissions, needsMicrophone: needsMicrophone, model: "Qwen Omni")
+    .of(connection, keyMissing: keyMissing, permissions: permissions, needsMicrophone: needsMicrophone)
 }
 
 @Test func settingsPagesAreInOrder() {
-    #expect(SettingsView.Pane.main.map(\.title)
-        == ["General", "Intelligence", "Voice", "Behavior", "Shortcuts", "Privacy & Security"])
-    #expect(SettingsView.Pane.last.map(\.title) == ["Advanced", "About Rafi"])
+    #expect(SettingsView.Pane.allCases.map(\.title)
+        == ["General", "Intelligence", "Voice", "Behavior", "Shortcuts", "Privacy", "About"])
 }
 
 @Test func settingsStatusNamesWhatIsInTheWayAndWhereToFixIt() {
-    #expect(status().title == "Rafi is ready" && status().detail == "Qwen Omni" && status().level == .ready)
+    #expect(status().title == "Rafi is ready" && status().detail == nil && status().level == .ready)
     let mic = InputReadiness.Permissions(screenRecording: true, accessibility: true, microphone: .denied)
     #expect(status(.connected, mic).detail == "Microphone access missing" && status(.connected, mic).pane == .privacy)
     #expect(status(.connected, mic, needsMicrophone: false).level == .ready, "typing needs no microphone")
-    #expect(status(.unreachable("x")).title == "Server offline" && status(.unreachable("x")).pane == .advanced)
-    #expect(status(.unreachable("x"), keyMissing: true).pane == .intelligence, "the key comes first")
+    #expect(status(.unreachable("x")).title == "Server offline" && status(.unreachable("x")).pane == .intelligence)
+    #expect(status(.unreachable("x")).reconnects && !status().reconnects && !status(.connecting).reconnects)
+    #expect(status(.unreachable("x"), keyMissing: true).detail == "API key missing", "the key comes first")
     #expect(status(.connecting).level == .busy)
 }
 

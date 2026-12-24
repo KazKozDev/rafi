@@ -36,7 +36,7 @@ enum Shots {
             w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: .intelligence))
         case _ where SettingsView.Pane(rawValue: String(name.dropFirst("settings-".count))) != nil:
             if name == "settings-voice" { state.voiceOn = true }
-            if name == "settings-advanced" {
+            if name == "settings-intelligence" {
                 state.brainNote = "Port 8765 is used by another program (not a Rafi brain), so Rafi's brain listens on 8766 this time."
                 state.brainIsRunning = { true }
             }
@@ -102,7 +102,7 @@ enum Shots {
     static func sample() -> AppState {
         let s = AppState.shared
         s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
-        s.keyGlimpse = { _ in .init(tail: "4f2a", isOwn: true) }
+        s.keyGlimpse = { $0.contains("GEMINI") ? nil : .init(tail: "4f2a", isOwn: true) }
         s.readPermissions = { .init(screenRecording: true, accessibility: true, microphone: .allowed) }
         s.provider = "Alibaba DashScope"
         s.status = .connected

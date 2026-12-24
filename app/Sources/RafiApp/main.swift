@@ -277,7 +277,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let c = state.companion
         let extras: [(id: UInt32, shortcut: Shortcut?, action: () -> Void)] = [
             (1, c.voice, { [weak self] in self?.toggleLiveFromMenu() }),
-            (2, c.stop, { [weak self] in self?.state.stop() }),
             (4, c.hide, { [weak self] in self?.hideCommandPanel() }),
         ]
         var taken: [String] = []
@@ -285,9 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let h = Hotkey(id: id, keyCode: UInt32(shortcut.keyCode), modifiers: shortcut.carbonModifiers, down: action, up: {})
             if h.registered { hotkeys.append(h) } else { taken.append(shortcut.display) }
         }
-        // The open shortcut: refused when it is the talk or stop shortcut, or
+        // The open shortcut: refused when it is the talk shortcut, or
         // one macOS holds itself; said so in Settings and onboarding.
-        var openProblem = CommandBox.openShortcutProblem(open: c.open, talk: c.talk, stop: c.stop,
+        var openProblem = CommandBox.openShortcutProblem(open: c.open, talk: c.talk,
                                                          systemHeld: c.open.map(systemHolds) ?? false)
         if let open = c.open, openProblem == nil {
             let o = Hotkey(id: 3, keyCode: UInt32(open.keyCode), modifiers: open.carbonModifiers,
@@ -295,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if o.registered {
                 openHotkey = o
             } else {
-                openProblem = CommandBox.openShortcutProblem(open: open, talk: c.talk, stop: c.stop,
+                openProblem = CommandBox.openShortcutProblem(open: open, talk: c.talk,
                                                              systemHeld: false, registered: false)
             }
         }

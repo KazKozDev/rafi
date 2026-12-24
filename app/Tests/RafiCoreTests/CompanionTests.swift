@@ -18,7 +18,6 @@ import Testing
         let s = CompanionSettings.load(from: freshDefaults())
         #expect(s.talk == Shortcut.defaultTalk)
         #expect(s.talk.display == "⌃Space")
-        #expect(s.stop == nil)  // Esc twice only
         #expect(s.microphoneUID == nil)  // system default
         #expect(s.memoryEnabled)
         #expect(s.voice == nil && s.hide == nil)  // no key is taken before the user picks one
@@ -30,7 +29,6 @@ import Testing
         let d = freshDefaults()
         var s = CompanionSettings()
         s.talk = Shortcut("option+cmd+k")!
-        s.stop = Shortcut("control+option+cmd+.")!
         s.microphoneUID = "BuiltInMicrophoneDevice"
         s.memoryEnabled = false
         s.voice = Shortcut("option+cmd+l")!
@@ -41,7 +39,6 @@ import Testing
         let back = CompanionSettings.load(from: d)
         #expect(back == s)
         #expect(back.talk.display == "⌥⌘K")
-        #expect(back.stop?.display == "⌃⌥⌘.")
     }
 
     @Test func theUnusedTalkShortcutTakesNoOtherAway() {
@@ -52,25 +49,15 @@ import Testing
         #expect(CompanionSettings.load(from: d).voice == s.talk)
     }
 
-    @Test func restoringShortcutsLeavesTheRest() {
-        var s = CompanionSettings()
-        (s.open, s.voice, s.stop) = (nil, Shortcut("option+cmd+l"), Shortcut("control+option+cmd+."))
-        (s.memoryEnabled, s.microphoneUID) = (false, "mic")
-        let back = s.withStandardShortcuts()
-        #expect(back.shortcuts == [Shortcut.defaultOpen, nil, nil, nil])
-        #expect(!back.memoryEnabled && back.microphoneUID == "mic")
-    }
-
     @Test func unreadableOrUnsafeSavedSettingsFallBack() {
         let d = freshDefaults()
         d.set(Data("not json".utf8), forKey: CompanionSettings.defaultsKey)
         #expect(CompanionSettings.load(from: d) == CompanionSettings())
-        // Older or tampered settings: a reserved talk key and a stop equal to it.
+        // Older or tampered settings: a reserved talk key and the stop shortcut there used to be.
         let json = #"{"talk":{"keyCode":49,"modifiers":["cmd"]},"stop":{"keyCode":53,"modifiers":[]},"memoryEnabled":false}"#
         d.set(Data(json.utf8), forKey: CompanionSettings.defaultsKey)
         let s = CompanionSettings.load(from: d)
         #expect(s.talk == .defaultTalk)
-        #expect(s.stop == nil)
         #expect(!s.memoryEnabled)
         // A missing field keeps its default.
         d.set(Data(#"{"microphoneUID":"USB-1"}"#.utf8), forKey: CompanionSettings.defaultsKey)

@@ -8,21 +8,29 @@ struct SettingsIntelligence: View {
     var body: some View {
         PageSection {
             PageRow("Model", note: state.engine.about) {
-                Picker("Model", selection: Binding(get: { state.provider }, set: state.chooseModel)) {
+                RowMenu("Model", shown: state.engine.fullName, selection: Binding(get: { state.provider }, set: state.chooseModel)) {
                     ForEach(BrainLaunch.providers, id: \.name) { Text($0.fullName).tag($0.name) }
                 }
-                .rowPicker()
             }
-            PageRow("Provider") { value(state.engine.keyAccount == nil ? "Ollama on this Mac" : state.provider) }
+            PageRow("Provider") { Text(state.engine.keyAccount == nil ? "Ollama on this Mac" : state.provider).rowValue() }
             if state.engine.keyAccount == nil { PageRow("Setup", note: state.engine.keyHint) { EmptyView() } }
-            PageRow("Connection") { value(state.status.word) }
         }
-        PageSection("API keys") {
+        PageSection {
             ForEach(BrainLaunch.providers.filter { $0.keyAccount != nil }, id: \.name) { provider in
                 SettingsKeyRow(state: state, provider: provider.name, account: provider.keyAccount ?? "")
             }
         }
+        PageSection {
+            PageRow("Server address") {
+                TextField("", text: $state.brainURL).rowField()
+                    .accessibilityLabel("Server address").onSubmit { state.connect() }
+            }
+            PageToggle("Start server automatically", isOn: $state.autoStartBrain)
+            // On stops the app's own server first, so off and on is a restart.
+            PageToggle("Connection", note: state.status == .connected ? state.brainNote : nil,
+                       status: state.status == .connected || state.status == .off ? nil : state.brainNote ?? state.status.word,
+                       isOn: Binding(get: { state.status == .connected || state.status == .connecting },
+                                     set: { $0 ? state.restartServer() : state.disconnect() }))
+        }
     }
-
-    private func value(_ text: String) -> some View { Text(text).foregroundStyle(P.ink2).textSelection(.enabled) }
 }

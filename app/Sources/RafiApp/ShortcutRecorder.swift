@@ -13,6 +13,9 @@ struct ShortcutRecorder: View {
     var others: [Shortcut?]
     var onSet: (Shortcut?) -> Void
 
+    /// Fits "Record shortcut"; keys are shorter.
+    private static let width: CGFloat = 126
+
     @ViewState private var recording = false
     @ViewState private var monitor: Any?
     @ViewState private var problem: ShortcutRules.Conflict?
@@ -27,11 +30,7 @@ struct ShortcutRecorder: View {
                 Button { recording ? stop() : start() } label: {
                     Text(recording ? "Press keys…" : current?.display ?? "Record shortcut")
                         .font(T.body).foregroundStyle(current == nil || recording ? P.ink2 : P.ink)
-                        .frame(width: PageLook.controlWidth, height: ButtonLook.height)
-                        .background(P.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.button))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                            .stroke(recording ? P.accent : P.hairline, lineWidth: recording ? 2 : 1))
-                        .contentShape(Rectangle())
+                        .rowControl(width: Self.width, focused: recording)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(recording ? "Press keys for \(name)" : "\(name), \(current?.display ?? "no shortcut")")

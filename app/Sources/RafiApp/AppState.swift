@@ -199,7 +199,7 @@ final class AppState: ObservableObject {
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed"); session?.setPace(Self.pace(speed: speed)) } }
     static func pace(speed: Double) -> Double { speed < 0.25 ? 2 : speed > 0.75 ? 0.5 : 1 }
     @Published var letModelSeeRafi: Bool { didSet { defaults.set(letModelSeeRafi, forKey: "seeRafi") } }
-    /// Drawings (Settings > General): the model may draw on screen, sees its
+    /// Drawings (Settings > Behavior): the model may draw on screen, sees its
     /// own drawings in the frames (on by default, so it can check them), and
     /// the companion glides at this speed.
     @Published var drawingOn: Bool {
@@ -691,7 +691,7 @@ final class AppState: ObservableObject {
             return
         }
         guard let url = BrainLaunch.sessionURL(brainURL) else {
-            let why = "Enter a valid ws:// or wss:// address in Settings > Advanced."
+            let why = "Enter a valid ws:// or wss:// address in Settings > Intelligence."
             status = .unreachable(why)
             brainNote = why
             failPending(why)
@@ -701,7 +701,7 @@ final class AppState: ObservableObject {
         if firstLook, !OnboardingFlow.firstLookAllowed(autoStartBrain: autoStartBrain, brainURL: url.absoluteString,
                                                        sessionOpen: false) {
             status = .off
-            failPending("The first look needs Rafi to start its own brain on this Mac (Settings > Advanced).")
+            failPending("The first look needs Rafi to start its own brain on this Mac (Settings > Intelligence).")
             return
         }
         status = .connecting
@@ -723,7 +723,7 @@ final class AppState: ObservableObject {
                 // Something this app did not start holds the brain's port: it
                 // could be another user's process or a sandboxed app, so it
                 // gets no session. A brain the user runs
-                // on purpose works with "Start automatically" off.
+                // on purpose works with "Start server automatically" off.
                 let why = BrainLaunch.foreignListenerNote(url: url.absoluteString)
                 self.brainNote = why
                 self.status = .unreachable(why)
@@ -786,6 +786,24 @@ final class AppState: ObservableObject {
             brain.stop()
             DispatchQueue.main.async { self.connect() }
         }
+    }
+
+    /// The Connection switch, off: ends the work and the voice, closes the
+    /// session and stops the brain this app started. Nothing brings it back
+    /// but the switch or the next request.
+    func disconnect() {
+        reconnectWork?.cancel()
+        reconnectWork = nil
+        reconnectAttempt = 0
+        connectionAttempt = UUID()  // a start still under way is stale
+        failPending("Disconnected in Settings.")
+        typedLive = false
+        if live { endLive(notify: false) }
+        session?.close()
+        session = nil
+        status = .off
+        brainNote = nil
+        if brainIsRunning() { stopOwnBrain() }
     }
 
     /// Is the brain this app started running; replaced in tests.

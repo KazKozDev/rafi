@@ -2,8 +2,8 @@ import RafiClient
 import RafiCore
 import SwiftUI
 
-/// One provider's key: its last characters, what is known about it, and a
-/// menu to test, replace or remove it.
+/// One provider's key, a row like any other: a field that shows its last
+/// characters and takes a new one, and a menu to test or remove it.
 struct SettingsKeyRow: View {
     /// Saved: it is there. Verified: the company accepted it since the window opened.
     /// Connected: Live is using it now.
@@ -21,70 +21,51 @@ struct SettingsKeyRow: View {
     let account: String
     @ViewState private var key: KeychainStore.Glimpse?
     @ViewState private var draft = KeychainDraft()
-    @ViewState private var editing = false
     @ViewState private var checking = false
     @ViewState private var verified = false
     @ViewState private var note: String?
     /// The company could not be asked about it: Enter again saves it.
     @ViewState private var uncheckedKey: String?
-    @FocusState private var focused: Bool
 
     private var standing: Standing {
         .of(saved: key != nil, verified: verified, inUse: account == state.engine.keyAccount && (state.live || state.typedLive))
     }
 
+    private var caption: String? {
+        if checking { return "Checking…" }
+        if let note { return note }
+        if draft.canSave { return "Press Enter to save." }
+        return standing == .verified || standing == .connected ? standing.rawValue : nil  // the dots already say saved
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(provider).foregroundStyle(P.ink)
-                    if let key { Text(Self.masked(key)).font(T.caption).foregroundStyle(P.ink2) }
-                }
-                Spacer(minLength: 12)
-                Text(checking ? "Checking…" : standing.rawValue)
-                    .foregroundStyle(standing == .verified || standing == .connected ? P.landed : P.ink2)
-                actions
+        PageRow("\(provider) key", status: caption) {
+            HStack(spacing: PageLook.besideGap) {
+                SecureField("", text: $draft.value, prompt: Text(key.map(Self.masked) ?? "Paste API key"))
+                    .rowField(width: key == nil ? PageLook.controlWidth : PageLook.besideButtonWidth).disabled(checking)
+                    .onSubmit(save).onExitCommand(perform: cancel).accessibilityLabel("\(provider) API key")
+                if key != nil { actions }
             }
-            if editing { field }
-            if let note { Text(note).font(T.caption).foregroundStyle(P.ink2) }
         }
-        .pageRow()
         .onAppear { key = state.keyGlimpse(account) }
     }
 
-    @ViewBuilder private var actions: some View {
-        if editing {
-            Button("Cancel", action: cancel)
-        } else if key == nil {
-            Button("Add key", action: edit).accessibilityLabel("Add \(provider) key")
-        } else {
-            Menu {
-                Button("Test connection", action: test).disabled(checking)
-                Button("Replace…", action: edit)
-                Divider()
-                Button("Remove", role: .destructive, action: remove).disabled(key?.isOwn != true)
-            } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.button).buttonStyle(GlyphButton()).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("\(provider) key actions")
-        }
-    }
-
-    private var field: some View {
-        SecureField("Paste API key, then press Enter", text: $draft.value)
-            .textFieldStyle(.roundedBorder).focused($focused).disabled(checking)
-            .onSubmit(save).accessibilityLabel("\(provider) API key")
+    private var actions: some View {
+        Menu {
+            Button("Test connection", action: test).disabled(checking)
+            Divider()
+            Button("Remove", role: .destructive, action: remove).disabled(key?.isOwn != true)
+        } label: { Image(systemName: "ellipsis") }
+            .menuStyle(.button).buttonStyle(GlyphButton()).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("\(provider) key actions")
     }
 
     static func masked(_ key: KeychainStore.Glimpse) -> String {
         "••••••••\(key.tail)" + (key.isOwn ? "" : " · from ~/.pi")
     }
 
-    private func edit() {
-        (note, editing, focused) = (nil, true, true)
-    }
-
     private func cancel() {
-        (note, uncheckedKey, checking, editing) = (nil, nil, false, false)
+        (note, uncheckedKey, checking) = (nil, nil, false)
         draft = KeychainDraft()
     }
 

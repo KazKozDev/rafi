@@ -123,7 +123,7 @@ public struct CompanionNotice: Equatable, Sendable {
         return CompanionNotice(
             short: "Can't reach the brain",
             full: "Rafi could not reach the brain after \(tries) tries" + (why.isEmpty ? "" : " (\(why))")
-                + ". Check Settings > Advanced, or ask again to try once more.")
+                + ". Check Settings > Intelligence, or ask again to try once more.")
     }
 
     // MARK: - Live
