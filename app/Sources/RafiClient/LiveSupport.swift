@@ -50,6 +50,21 @@ public enum AXSearch {
         return (name, found.map(\.1))
     }
 
+    /// The brain waits two seconds for an answer: a part in time is worth
+    /// more than everything too late.
+    static let longestWalk: TimeInterval = 1.2
+
+    /// An element still to be read, with what it inherits from those around it.
+    private struct Pending {
+        let node: AXNode
+        var ancestor = ""
+        var dialog = ""
+        var layer: String?
+        var isOpenContainer = false  // its own entry, not reached from its window
+        var clip = CGRect.infinite
+        var inWebPage = false
+    }
+
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
     static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int) -> (String?, [(AXNode, AXElementInfo)]) {
@@ -64,33 +79,41 @@ public enum AXSearch {
         // Each node with the nearest named ancestor and the dialog text it
         // inherits (ElementContext), for the brain's safety gate, and the
         // open container it sits in (`layer`).
-        // The last field is true only for an open container's own entry.
-        var stack: [(AXNode, String, String, String?, Bool)] = windows.map { ($0, "", "", nil, false) }
+        var stack = windows.map { Pending(node: $0) }
         // An open container starts with the dialog text of the dialog it sits
         // in (a popover in a "Delete account?" dialog window), as it would
         // have had walked from its window: the gate reads it.
-        stack += transient.reversed().map { ($0.node, "", ElementContext.inheritedDialogText($0.node), $0.layer, true) }
+        stack += transient.reversed().map { Pending(node: $0.node, dialog: ElementContext.inheritedDialogText($0.node), layer: $0.layer, isOpenContainer: true) }
         var buttons = Set<AXUIElement>()
         var seen = 0
-        while let (n, ancestor, dialog, inherited, isRoot) = stack.popLast(), seen < maxNodes, out.count < limit {
-            seen += 1
+        let end = ProcessInfo.processInfo.systemUptime + longestWalk
+        while let next = stack.popLast(), seen < maxNodes, out.count < limit, ProcessInfo.processInfo.systemUptime < end {
+            let n = next.node, ancestor = next.ancestor, dialog = next.dialog
             // An open container is walked once, from its own entry: not again
             // from its window, nor from a dialog window it sits in (a popover
             // or sheet inside a dialog).
-            if !isRoot, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
-            let role = n.role, subrole = n.subrole
+            if !next.isOpenContainer, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
+            let o = n.outline
+            let role = o.role, subrole = o.subrole
             if role == "AXButton", !buttons.insert(n.element).inserted { continue }
             if isSecure(role: role, subrole: subrole) { continue }  // and nothing under it
-            let layer = ElementContext.layer(role: role, subrole: subrole) ?? inherited
-            let title = n.title, label = n.label
-            if roles.contains(role), let f = n.frame, f.width > 1, f.height > 1,
+            let opened = ElementContext.layer(role: role, subrole: subrole)
+            let layer = opened ?? next.layer
+            // What opens on top may reach past its window.
+            let around = opened == nil ? next.clip : .infinite
+            let hidden = VisibleArea.hides(o.frame, clip: around)
+            let inWebPage = next.inWebPage || role == "AXWebArea"
+            if hidden, VisibleArea.skipsChildren(inWebPage: inWebPage) { continue }
+            if !hidden { seen += 1 }
+            let title = o.title, label = o.label
+            if !hidden, roles.contains(role), let f = o.frame, f.width > 1, f.height > 1,
                let p0 = m.toShot(f.minX, f.minY), let p1 = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5),
                                                                      min(f.maxY, m.display.y + m.display.heightPt - 0.5))
             {
-                let id = n.identifier
-                let placeholder = n.string("AXPlaceholderValue") ?? ""
-                let help = String((n.string(kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
-                let value = String((n.value ?? "").prefix(120))
+                let more = n.details
+                let id = more.id, placeholder = more.placeholder
+                let help = String(more.help.prefix(ElementContext.nameLimit))
+                let value = String(more.value.prefix(120))
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
                 if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
@@ -106,7 +129,11 @@ public enum AXSearch {
                 let own = title.isEmpty ? label : title
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own) ? dialogText(n, title: own) : dialog
-                stack.append(contentsOf: n.children.reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                let clip = VisibleArea.inside(role: role, frame: o.frame, clip: around)
+                func child(_ node: AXNode) -> Pending {
+                    Pending(node: node, ancestor: childAncestor, dialog: childDialog, layer: layer, clip: clip, inWebPage: inWebPage)
+                }
+                stack.append(contentsOf: o.children.reversed().map(child))
                 // Some dialogs expose buttons only via these relationships.
                 // Keep the dialog context and the normal element safety checks.
                 if role == "AXSheet" || role == "AXWindow" {
@@ -114,7 +141,7 @@ public enum AXSearch {
                         guard let button = n.node(attr), button.pid == a.processIdentifier,
                               button.role == "AXButton", button.enabled,
                               let parent = button.parent, CFEqual(parent.element, n.element) else { continue }
-                        stack.append((button, childAncestor, childDialog, layer, false))
+                        stack.append(child(button))
                     }
                 }
             }

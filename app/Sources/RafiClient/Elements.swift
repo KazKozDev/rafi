@@ -11,12 +11,16 @@ public enum ElementReader {
     /// Roles the model acts on directly (listed first).
     static let actionable: Set<String> = AXNode.textRoles.union(AXNode.pressRoles).union(["AXCell", "AXRow"])
 
+    private static let named = [kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue", kAXIdentifierAttribute]
+
     public static func snapshot(_ n: AXNode) -> ElementSnapshot? {
-        let role = n.role
-        guard !role.isEmpty, let f = n.frame else { return nil }  // gone, or not on screen
-        let name = [n.title, n.label, n.string("AXPlaceholderValue") ?? "", n.identifier].joined(separator: "\u{1F}")
+        let v = n.values([kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute] + named)
+        let role = AXNode.text(v[kAXRoleAttribute])
+        guard !role.isEmpty, let f = AXNode.rect(position: v[kAXPositionAttribute], size: v[kAXSizeAttribute])
+        else { return nil }  // gone, or not on screen
+        let name = named.map { AXNode.text(v[$0]) }.joined(separator: "\u{1F}")
         return ElementSnapshot(role: role, name: name, frame: [Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)],
-                               enabled: n.enabled, pid: n.pid)
+                               enabled: (v[kAXEnabledAttribute] as? Bool) ?? true, pid: n.pid)
     }
 
     /// The numbered table for one frame: actionable and enabled first, at most `limit`.
