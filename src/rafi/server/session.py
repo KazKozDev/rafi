@@ -22,6 +22,7 @@ from ..brain import BrainConfig
 from ..brain.loop import REFUSED_STUCK
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
+from ..config import language_name
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
@@ -30,6 +31,7 @@ from ..decide import Question, get_decider
 from ..live.conversation import LiveLog
 from ..open_links import instant_link
 from ..providers import get_provider
+from ..providers.watched import WatchedProvider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -159,6 +161,11 @@ def _point(value):
     return {"x": float(x), "y": float(y)}
 
 
+MODEL_IS_LATE = {"": "The model is taking long to reply. Still waiting.", "ru": "Модель долго отвечает, жду."}
+HEAR_OUT_S = 8.0  # a correction is shorter
+HEAR_POLL_S = 0.05
+END_CHECKER = "dashscope:deepseek-v4.1-flash-1214"
+REALTIME_HANDS_MODEL = "qwen3.8-omni-flash-realtime"
 MAX_LIVE_RESUMES = 2  # per request: a provider that keeps failing is not paid for more
 
 
@@ -291,6 +298,7 @@ class Session:
         # Tasks whose last run ended on a question to the user:
         # MCP reports them as needing input, not completed.
         self.asked = set()
+        self.unspoken = set()  # tasks of actions only: done in front of the user, nothing to report
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -321,6 +329,7 @@ class Session:
         # display.
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
+        self._waited_out = None  # `spoken` of the talk that was too long to wait for
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -821,7 +830,7 @@ class Session:
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
         sink.held.keys = list(self.state.get("held", []))
         b = SessionBrain(
-            provider=model or get_provider(provider or cfg.provider, cfg),
+            provider=model or self._planner_model(provider or cfg.provider, planning),
             decider=decision,
             ring=self.ring,
             executor=sink,
@@ -857,11 +866,16 @@ class Session:
         )
         if planning and model is None and self.streams:
             b.streamed = True
+            b.executor.reads_fields = True
             b.executor.defer_done = True  # shown once it is known to be true
             b.cfg.early_done_threshold = None
             b.cfg.verify_done = True
             b.cfg.draw = False
-            b.hints.append(stream.HINT)
+            b.cfg.max_lines = stream.MAX_LINES
+            if self.realtime_hands:
+                b.checker = get_provider(END_CHECKER, cfg)
+            else:  # the realtime model has its own instructions
+                b.hints.append(stream.HINT)
             if b.elements is None and "ax.query" in self.capabilities and not self.local:
                 b.elements = stream.QueriedElements(self)
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
@@ -887,9 +901,57 @@ class Session:
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
         return b
 
+    def _planner_model(self, spec: str, planning: bool):
+        """In front of the user the silence of a model server is noticed."""
+        if planning and self.realtime_hands and spec.startswith("dashscope:"):
+            provider = self._hands()
+        else:
+            provider = get_provider(spec, self.cfg)
+        if not (planning and self.streams) or egress.is_local("provider", spec, self.cfg):
+            return provider
+        return WatchedProvider(provider, late=self._model_is_late, report=log)
+
+    def _hands(self):
+        from ..live.hands import HandsBackend, RealtimeHands
+        from ..live.qwen import create
+
+        return RealtimeHands(
+            create(REALTIME_HANDS_MODEL, self.cfg, kind=HandsBackend),
+            language_name(self.cfg.stt_language),
+            heard_out=self._heard_out,
+        )
+
+    async def _heard_out(self):
+        """Until the user has finished speaking and Live knows whether that
+        was a correction, a stop or not meant for Rafi. Talk that goes on
+        and on holds the work up once; a call or a video nearby, with pauses
+        in it, counts as new talk after each and slows the work down."""
+        speech = getattr(self.live, "spoken", None)
+        if speech is None or speech == self._waited_out:
+            return
+        until = time.monotonic() + HEAR_OUT_S
+        while (agent := self.live) is not None and (agent.user_speaking or agent.reply_due):
+            if time.monotonic() >= until:
+                self._waited_out = agent.spoken
+                return
+            await asyncio.sleep(HEAR_POLL_S)
+
+    async def _model_is_late(self, late: bool) -> None:
+        """A card, no voice, while the model is silent. An empty word of the
+        user takes the card away again, as real ones do."""
+        if late:
+            await self.emit("say", text=MODEL_IS_LATE.get(self.cfg.stt_language, MODEL_IS_LATE[""]))
+        else:
+            await self.emit("live.transcript", role="user", text="", final=False)
+
     @property
     def streams(self):
-        return self.cfg.live_executor == "stream"
+        return self.cfg.live_executor in ("stream", "realtime")
+
+    @property
+    def realtime_hands(self):
+        """The realtime model acts itself, in one conversation per task."""
+        return self.cfg.live_executor == "realtime"
 
     @property
     def history(self):
@@ -1002,6 +1064,7 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.unspoken.discard(t.id)
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
@@ -1113,6 +1176,8 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+                    if self.realtime_hands and (hang_up := getattr(b.provider, "aclose", None)):
+                        await hang_up()
             if getattr(b, "progress", None):
                 progress = b.progress
                 if result.status == "done" and not progress.verified:
@@ -1120,6 +1185,10 @@ class Session:
                 self.tasks.log("visual_result", json.dumps(progress.snapshot()), t.id)
                 if result.status == "asked":
                     self.stopped.add(t.id)
+            if self.streams and result.summary:
+                marked, result.summary = stream.only_reports(result.summary)
+                if marked and result.status == "done":
+                    self.unspoken.add(t.id)
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -1243,6 +1312,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.unspoken.discard(t.id)
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)

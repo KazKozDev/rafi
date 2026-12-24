@@ -60,7 +60,7 @@ from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
-from .prompt import build_context, system_prompt
+from .prompt import LINES_PER_REPLY, build_context, system_prompt
 from .stream_guard import StreamGuard
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -208,6 +208,7 @@ class BrainConfig:
     # The model sees its own drawings in the screenshots (the client lets
     # the drawing layer into capture). The prompt says which marks are its own.
     draw_visible: bool = False
+    max_lines: int = LINES_PER_REPLY  # commands the model may write in one reply
     # The Rafi app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
@@ -882,6 +883,10 @@ class Brain:
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
 
+    def _as_step(self, cmd: Command) -> str:
+        """The line as later turns read it."""
+        return cmd.as_written
+
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under
         the point (`button "Delete selected"`); "" when there is no table, no
@@ -1519,7 +1524,7 @@ class Brain:
             status = "ok, simulated"
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
-        self.confirmed.append(f"{cmd.as_written} ({status})")
+        self.confirmed.append(f"{self._as_step(cmd)} ({status})")
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
@@ -1755,6 +1760,13 @@ class Brain:
             or (self.frame_ready and frame is not None and not self.frame_ready(frame))
         )
 
+    def _replaces(self, newest: Frame, frame: Frame) -> bool:
+        """A newer frame of the same screen area, which may be shown."""
+        same = (newest.width, newest.height) == (frame.width, frame.height) and all(
+            newest.meta.get(k) == frame.meta.get(k) for k in ("display", "region")
+        )
+        return same and (self.frame_ready is None or bool(self.frame_ready(newest)))
+
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
         frames = self.ring.latest(self.cfg.frames_per_turn)
@@ -1764,6 +1776,11 @@ class Brain:
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        if getattr(self.elements, "on_request", False):
+            # Reading took a moment: show the model the screen as it is after it.
+            newest = self.ring.latest(self.cfg.frames_per_turn)
+            if self._replaces(newest[-1], frame):
+                frames, frame = newest, newest[-1]
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
@@ -1829,6 +1846,7 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            max_lines=self.cfg.max_lines,
         )
         if self.label_instruction:
             prompt += "\n\n" + self.label_instruction

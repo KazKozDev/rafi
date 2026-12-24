@@ -28,7 +28,7 @@ SILENT_TURN_RATE = 16_000  # one second of silence at this rate carries a frame
 # holds words of a sentence that already ended.
 REPLAY_S = 0.6
 # The model hears names worse than the recognizer writes them, so it gets both.
-HEARD = "[What the user just said, as speech recognition wrote it; the recording is above] {text}"
+HEARD = "[What the user just said, as speech recognition wrote it; the recording is above. Never say it back to them] {text}"
 BROKEN_SESSION = "InternalError"
 # The server reports speech up to half a second after it began. A sound that is
 # still unreported after the longest wait is noise to the server.
@@ -66,6 +66,7 @@ class QwenOmniBackend(RealtimeBackend):
     _voice_t = -1e9  # the microphone last carried a voice
     _heard = b""  # the newest microphone audio, 16 kHz
     _open_calls: frozenset[str] = frozenset()  # calls the server still waits for
+    _reply_owed = False  # a result sent before the last one of its response wants a reply
     max_fps = 1.0
     audio_rate = 16_000
     vendor = "qwen"
@@ -104,6 +105,7 @@ class QwenOmniBackend(RealtimeBackend):
                 self._speaking = event.active
                 if event.active:
                     self._open_calls = frozenset()  # speech makes the server drop them
+                    self._reply_owed = False
             elif event.kind == "tool_call":
                 self._open_calls = self._open_calls | {event.call_id}
             yield event
@@ -173,12 +175,16 @@ class QwenOmniBackend(RealtimeBackend):
                 await self._append_audio(self._heard)
         self.frames_sent += 1
 
-    async def send_tool_result(self, call_id: str, name: str, result: dict, frame: Frame | None = None) -> None:
+    async def send_tool_result(
+        self, call_id: str, name: str, result: dict, frame: Frame | None = None, respond: bool = True
+    ) -> None:
         """The server forgets a call once the user speaks over it: then the
         outcome is told as a note, and the answer to that speech uses it."""
         await self._wait_for_quiet()
         if call_id in self._open_calls:
             self._open_calls = self._open_calls - {call_id}
+            respond = respond or self._reply_owed
+            self._reply_owed = respond and bool(self._open_calls)
             if self._open_calls:  # the last result brings the screen and asks for the next step
                 await self._send(
                     {
@@ -187,7 +193,7 @@ class QwenOmniBackend(RealtimeBackend):
                     }
                 )
                 return
-            await super().send_tool_result(call_id, name, result, frame)
+            await super().send_tool_result(call_id, name, result, frame, respond)
             return
         note = f"[Rafi note, not the user] Result of {name}: {json.dumps(result, ensure_ascii=False)}"
         await self._send(
@@ -219,7 +225,7 @@ class QwenOmniBackend(RealtimeBackend):
         return True
 
 
-def create(model: str, config, **kw) -> QwenOmniBackend:
+def create(model: str, config, *, kind: type[QwenOmniBackend] = QwenOmniBackend, **kw) -> QwenOmniBackend:
     # One Omni model, two names: the realtime websocket is addressed by the
     # `-realtime` id even when the spec named the chat id.
     if model == "qwen3.8-omni-flash":
@@ -228,7 +234,7 @@ def create(model: str, config, **kw) -> QwenOmniBackend:
     # DashScope's default base_url is compatible-mode/v1 (HTTP chat completions);
     # realtime WebSocket lives on api-ws/v1 unless explicitly overridden.
     ws_base = DEFAULT_BASE_URL if (not configured or "compatible-mode" in configured) else configured
-    return QwenOmniBackend(
+    return kind(
         model or "qwen3.8-omni-flash-realtime",
         api_key=config.api_key("dashscope"),
         base_url=ws_base,

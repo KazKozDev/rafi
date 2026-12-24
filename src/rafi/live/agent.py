@@ -406,6 +406,8 @@ class LiveAgent:
         self.spoken = 0  # requests and remarks of the user so far
         self.asked = 0  # `spoken` when work was last handed over
         self.telling: int | None = None  # `spoken` when the model was asked to say a result
+        self.silent_since: int | None = None  # `spoken` when work was handed over without a reply to it
+        self.answer_asked = False  # a tool result asked the model for a reply
         self._new_request("")
         self.turn_tools = 0  # tool calls in the model's current response
         self.log: LiveLog = getattr(session, "live_log", None) or LiveLog()
@@ -480,7 +482,9 @@ class LiveAgent:
         goes_on = self.turn_tools > 0 and getattr(self.backend, "response_per_result", False)
         self.turn_tools = 0
         if goes_on:
+            self._expect_no_reply()
             return
+        self.answer_asked = False
         self.reply_due = self.reviewing = False
         insists = self.doubted and not self.acted  # told of the doubt, it changed nothing
         if (self.stuck or insists) and self._may_hand_over():
@@ -499,6 +503,13 @@ class LiveAgent:
             self.acted, self.reviewing, self.reply_due = False, True, True
             self.reviews += 1
             self._spawn(self._review(self.request))
+
+    def _expect_no_reply(self) -> None:
+        """Work handed over silently: once the response with the call has ended
+        too, nothing more is due. Newer words of the user still get an answer."""
+        if self.silent_since == self.spoken and not self.answer_asked and not self.turn_tools:
+            self.reply_due = False
+            self.silent_since = None
 
     def _spawn(self, work) -> None:
         task = asyncio.create_task(work)
@@ -871,14 +882,14 @@ class LiveAgent:
             if self.agent_text and ev.args.get("line"):
                 self.agent_text += " "
             self.agent_text += ev.text
-            if not self.reviewing and not self._unshown(self.agent_text):
+            if not self.reviewing and not self._may_precede_work and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
             if self.helping:
                 return  # the work goes on: its result is told once, when it ends
             if self.reviewing or self.said or self.record:  # heard once it is known to be the answer
                 self.review_voice += ev.audio
-            elif self.does and self._unshown(self.agent_text):  # it may be NOTHING_LEFT, which nobody hears
+            elif self._may_precede_work or (self.does and self._unshown(self.agent_text)):  # or NOTHING_LEFT
                 self.review_voice += ev.audio
             else:
                 held, self.review_voice = self.review_voice, b""
@@ -890,6 +901,7 @@ class LiveAgent:
                 self.used = self.reply_due = True
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self.answer_asked = False  # the server drops that reply
                 self.user_text = ""
                 self._hush()  # the client drops the rest of the voice
                 self.at_work = False  # or the rest of the sentence would not be heard
@@ -927,6 +939,8 @@ class LiveAgent:
             return
         text, self.agent_text = self.agent_text.strip(), ""
         voice, self.review_voice = self.review_voice, b""
+        if self.does and self.turn_tools:  # the request said back, or "on it": the work itself is the answer
+            text, voice = "", b""
         if self.helping or text.strip(" \n.!*").upper() == ALL_DONE or self._repeats(text):
             text = ""
         goes_on = self.turn_tools > 0 and getattr(self.backend, "response_per_result", False)
@@ -970,6 +984,13 @@ class LiveAgent:
     def _outdated(self) -> bool:
         """The model is saying a result, and the user has spoken since."""
         return self.telling is not None and self.telling != self.spoken
+
+    @property
+    def _may_precede_work(self) -> bool:
+        """In front of the executor a reply is heard once it is complete: until
+        then a call can follow, and what came before it is not for the user.
+        A result of finished work is followed by none."""
+        return self.does and self.telling is None
 
     def _hush(self) -> None:
         """Nothing of the voice is heard any more, and none waits to be."""
@@ -1038,8 +1059,14 @@ class LiveAgent:
             while len(self._answered) > 64:
                 self._answered.pop(next(iter(self._answered)))
         try:
-            self.reply_due = True
             self.touch()
+            if ev.name == "do" and result.get("ok") and getattr(self.backend, "silent_results", False) is True:
+                self.silent_since = self.asked
+                silently = {"respond": False}
+                await self.backend.send_tool_result(ev.call_id, ev.name, result, **silently)
+                self._expect_no_reply()
+                return
+            self.reply_due = self.answer_asked = True
             frame = await self._screen_after(ev.name)
             extra = {} if frame is None else {"frame": frame}
             await self.backend.send_tool_result(ev.call_id, ev.name, result, **extra)
@@ -1416,7 +1443,7 @@ class LiveAgent:
             await self.backend.send_text(f"[Rafi note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
             return
         if self.does:
-            await self._tell_result(request, d["state"], note)
+            await self._tell_result(request, d["state"], note, quiet=task_id in self.s.unspoken)
             return
         await self._reply_ended()
         self.record = (*self.record, f"helper: {d['state']} {note[:200]}")[-RECORD_LINES:]
@@ -1431,14 +1458,16 @@ class LiveAgent:
             await asyncio.sleep(IDLE_POLL_S)
             waited += IDLE_POLL_S
 
-    async def _tell_result(self, request: str, state: str, note: str) -> None:
+    async def _tell_result(self, request: str, state: str, note: str, quiet: bool = False) -> None:
         """Show how the work ended at once and have it said. Once the user has
-        gone on talking it is old news: only the model learns of it."""
+        gone on talking it is old news: only the model learns of it. `quiet`:
+        only actions were asked, and the user saw them done."""
         ended = ENDED.format(request=request[-400:], state=state, note=note[:300])
         since, answering = self.spoken, self.reply_due and self.spoken != self.asked
         done = state == "done" and bool(note)
+        quiet = quiet and done
         if not (self.user_speaking or answering):
-            if done:
+            if done and not quiet:
                 await self._show(note)
                 self.result_shown = True
             await self._reply_ended()
@@ -1447,7 +1476,7 @@ class LiveAgent:
             return
         self.helping = False  # not before: its short answer to the hand-over is not for the user
         self.failures, self.said, self.held, self.stuck = 0, "", None, False
-        if done and not self.speak:
+        if quiet or (done and not self.speak):
             self.said = note
             await self._inform(ended)
             return

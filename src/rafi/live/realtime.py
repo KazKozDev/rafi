@@ -41,6 +41,7 @@ def usage_from(u: dict[str, Any]) -> Usage:
 class RealtimeBackend:
     vendor = ""
     response_per_result = True  # every tool result starts a response of its own
+    silent_results = True  # unless told not to (`respond`)
     function_call_event = "response.output_item.done"
 
     def __init__(
@@ -99,17 +100,25 @@ class RealtimeBackend:
             }
         )
 
-    async def send_text(self, text: str) -> None:
-        await self.tell(text)
+    async def ask_reply(self) -> None:
         await self._send({"type": "response.create"})
 
-    async def send_tool_result(self, call_id: str, name: str, result: dict, frame: Frame | None = None) -> None:
+    async def send_text(self, text: str) -> None:
+        await self.tell(text)
+        await self.ask_reply()
+
+    async def send_tool_result(
+        self, call_id: str, name: str, result: dict, frame: Frame | None = None, respond: bool = True
+    ) -> None:
+        """`respond` False: the model learns the result and says nothing to it."""
         await self._send(
             {
                 "type": "conversation.item.create",
                 "item": {"type": "function_call_output", "call_id": call_id, "output": json.dumps(result)},
             }
         )
+        if not respond:
+            return
         if frame is not None:
             await self.send_screen(frame)
         await self._send({"type": "response.create"})

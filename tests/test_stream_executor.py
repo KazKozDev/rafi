@@ -54,7 +54,7 @@ def run(s, text):
 
 @pytest.mark.parametrize("still", [False, True])
 def test_done_in_the_same_reply_counts_only_when_the_screen_reacted(monkeypatch, still):
-    turns = [['type #1 "youtube"', "press enter", 'done "found"'], ['done "found"']]
+    turns = [['type #1 "youtube\\n"', 'done "found"'], ['done "found"']]
     s, seen, sent, _ = session(monkeypatch, turns, [FIELD])
     if still:
         freeze(monkeypatch, s)
@@ -62,7 +62,7 @@ def test_done_in_the_same_reply_counts_only_when_the_screen_reacted(monkeypatch,
     told = run(s, "look it up")
     assert [line.split()[0] for line in sent] == ["click", "type", "press"]
     assert sent[0].startswith("click 1030 568") and sent[1] == 'type "youtube"'
-    assert '#1' in seen[0][1] and "Search" in seen[0][1]
+    assert "#1" in seen[0][1] and "Search" in seen[0][1]
     assert len(seen) == (2 if still else 1) and told["state"] == "done"
 
 

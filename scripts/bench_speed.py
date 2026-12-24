@@ -135,7 +135,7 @@ SCENARIOS = {
         Scenario(
             "search",
             "Type Jev into the search field, then press the Search button.",
-            'type #1 "Jev"\npress #2\n---\ndone "searched for Jev"\n',
+            'type #1 "Jev"\n---\npress #2\n---\ndone "searched for Jev"\n',
             "search",
         ),
         Scenario(

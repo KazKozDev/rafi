@@ -8,20 +8,29 @@ request, and turns `press #N` into a click the client can carry out.
 
 from ..commands import element_describe, element_name, quote
 from ..elements import ElementTable, parse_table
+from ..live.agent import REPORT
 
 NAMES = ("role", "title", "label", "value", "placeholder", "help", "id", "dialog", "ancestor", "layer", "enabled")
 
-HINT = """Every line you write runs at once, while you write the next one. Write all the lines you are sure of in one reply.
+MAX_LINES = 1  # the model sees what an action did before it writes the next
+
+HINT = (
+    """Write one action, then stop: you get the screen as it is after it, and decide the next one from what you see. Never write an action whose effect depends on one you have not seen the result of.
+Start with the action itself: never announce the work or say the task back. Use say only to ask the user a question.
 A line break at the end of typed text presses Return: leave it out when nothing is to be submitted or sent.
 Use an element's number whenever it is in the list. Use coordinates only for what the list does not have.
-Stop writing after a line that opens a page, an app or a dialog, unless it finishes the task: you get the new screen at once.
+Where the app takes the keyboard, write a whole text, number or expression in one type line, and use a keyboard shortcut you are sure of, instead of clicking keys or buttons on the screen one by one.
 A line that was refused or not confirmed did not certainly fail: look at the new screen before you repeat it.
 Write done as soon as every part of the task is finished, with the result or the answer the user wants. When the line you write now finishes it and its effect is certain, write done right after it, in the same reply, also when it opens a page or an app: it counts only if the screen reacts. Sending, submitting, buying and deleting are never certain, nor is a result that has to be read from the screen: look at the new screenshot first and write done then.
 If the task is a question you can answer or small talk, only write done with your reply.
-Never make up what only the user can decide, above all the words of a message or whom it goes to: if the task leaves it out, type nothing and write done with a short question."""
+"""
+    + f"""When only actions were asked, begin the text of done with {REPORT}: the user watches the screen, and a report would disturb them. Leave {REPORT} out when the user waits for information in any part of the task, when a part could not be done, when something is left for the user to do or decide, or if unsure.
+"""
+    + """Never make up what only the user can decide, above all the words of a message or whom it goes to: if the task leaves it out, type nothing and write done with a short question."""
+)
 
 DO_PROMPT = """You are Rafi, the voice of an assistant that operates the user's computer. You hear the user and see their screen.
-- Anything to be done, opened, found or looked up on the computer: call do at once, without announcing it. Put the whole request into it in clear words: resolve what the user refers to from the screen and the conversation, and correct obvious mishearings.
+- Anything to be done, opened, found or looked up on the computer: call do at once, as the very first thing, without a word before it. Never say the request back, never announce it, never say "ok" or "on it": the user watches the work. Put the whole request into it in clear words: resolve what the user refers to from the screen and the conversation, and correct obvious mishearings.
 - You hear the user while the work goes on. They want it to stop, wait or be cancelled: call stop at once.
 - The user corrects or adds to work that is still going on: call do with the correction.
 - What only the user can decide is missing, above all the words of a message or whom it goes to: ask one short question instead of calling do. Never make it up, and never put your own guess into do.
@@ -32,31 +41,40 @@ DO_PROMPT = """You are Rafi, the voice of an assistant that operates the user's 
 - The user may call you by name; it may be misspelled. If you hear only the name, the request is still to come: reply with exactly NOTHING_LEFT."""
 
 
+def listed_table(listed, seq, width, height, name="asked") -> ElementTable | None:
+    """The client's answer as a table, its elements numbered from 1."""
+    rows = [
+        {**{k: e[k] for k in NAMES if k in e}, "n": n, **{k: int(e.get(k) or 0) for k in "xywh"}}
+        for n, e in enumerate(listed or (), 1)
+    ]
+    try:
+        return parse_table({"table": name, "frame_seq": seq, "frame": [width, height], "elements": rows})
+    except ValueError:
+        return None
+
+
 class QueriedElements:
     """Element tables for the app in front, read when the model needs one."""
 
     def __init__(self, session):
         self.session = session
+        self.on_request = True  # read now, not together with a frame
         self.latest: ElementTable | None = None
         self.count = 0
 
     async def wait_for(self, seq, width, height, timeout=None) -> ElementTable | None:
-        listed = await self.session.ax_query()
         self.count += 1
-        rows = [
-            {**{k: e[k] for k in NAMES if k in e}, "n": n, **{k: int(e.get(k) or 0) for k in "xywh"}}
-            for n, e in enumerate(listed or (), 1)
-        ]
-        try:
-            self.latest = parse_table(
-                {"table": f"asked-{self.count}", "frame_seq": seq, "frame": [width, height], "elements": rows}
-            )
-        except ValueError:
-            self.latest = None
+        self.latest = listed_table(await self.session.ax_query(), seq, width, height, f"asked-{self.count}")
         return self.latest
 
     def for_frame(self, width, height) -> ElementTable | None:
         return self.latest if self.latest is not None and self.latest.fits(width, height) else None
+
+
+def only_reports(summary: str) -> tuple[bool, str]:
+    """Whether the result only says that the actions were done, and its words."""
+    marked = summary.lstrip().lower().startswith(REPORT)
+    return marked, (summary.lstrip()[len(REPORT) :].strip() or "done") if marked else summary
 
 
 def submits(cmd) -> bool:

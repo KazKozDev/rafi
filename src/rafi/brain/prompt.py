@@ -252,6 +252,9 @@ def _guide_prompt(platform: str, draw: bool = True) -> str:
     return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
 
 
+LINES_PER_REPLY = 6  # as the prompts are written
+
+
 def system_prompt(
     space: str = "pixels",
     *,
@@ -263,6 +266,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    max_lines: int = LINES_PER_REPLY,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -281,9 +285,11 @@ def system_prompt(
     the v1 Guide prompt and no drawing section.
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
+    max_lines: how many commands one reply may have.
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+    prompt = prompt.replace(f"(at most {LINES_PER_REPLY})", f"(at most {max_lines})")
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1

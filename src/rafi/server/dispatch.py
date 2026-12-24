@@ -5,23 +5,35 @@ import base64
 import math
 import os
 import uuid
+from dataclasses import replace
 from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .freshness import same_place
+from . import end_check
+from .element_facts import same_target, shows_text
+from .freshness import same_geometry, same_place
 from .labels import unique_element
 from .progress import EDIT_ERRORS, Progress
-from .stream import described, pixel_lines, submits
+from .stream import listed_table, described, pixel_lines, submits
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, ELEMENT_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    ELEMENT_VERBS,
+    MUTATING,
+    Command,
+    describe_command,
+    parse_line,
+)
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
+from ..safety.deletion import COMBO_REASON, deletes
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..tasks.routines import Recording
 
@@ -173,6 +185,8 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        if getattr(s.planning, "streamed", False) and verdict.deletes:
+            what = self._deletion(target or verdict.pressed or cmd.raw)
         request = asyncio.ensure_future(
             s.request(
                 key,
@@ -213,6 +227,27 @@ class WireGate(SafetyGate):
                         pass
         await s.label("Working")
         return approved is True
+
+    def _deletion(self, pressed: str) -> str:
+        """What the user is asked to allow: a place on the screen says nothing,
+        the step before says what is about to go (the row it chose)."""
+        done = [step for step in getattr(self.s.planning, "confirmed", ()) if step.endswith("(ok)")]
+        chosen = done[-1].removesuffix("(ok)").strip() if done else ""
+        ask, after = DELETION.get(self.s.cfg.stt_language, DELETION[""])
+        return ask.format(pressed) + (after.format(chosen) if chosen else "")
+
+    async def assess(self, cmd, *args, targets=(), **kwargs):
+        v = await super().assess(cmd, *args, targets=targets, **kwargs)
+        elements = [el for el in self._elements(cmd, targets) if el]
+        pressed = self._describe(cmd, "", elements)
+        return replace(v, deletes=deletes(cmd, elements, v.reason), pressed=pressed)
+
+    def ordered_verdict(self, cmd, v):
+        out = super().ordered_verdict(cmd, v)
+        if v.deletes or out.reason.startswith(COMBO_REASON):  # keys held since may have made it one
+            asks = out.action == "allow" and "(confirmed by user)" not in out.reason
+            return replace(out, deletes=True, pressed=v.pressed, action="confirm" if asks else out.action)
+        return out
 
     async def finalize(self, cmd, v):
         v = self.ordered_verdict(cmd, v)
@@ -290,6 +325,9 @@ class WireSink(Executor):
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
         self.stopping = lambda: False
+        self.pressed_from = None  # the elements a `press #N` was planned on
+        self.reads_fields = False  # typed text is looked up in the app's fields
+        self.unseen_text = False  # the last text was sent, and no field shows it
         self.releasing = lambda: False
 
     def _seen_on(self, cmd, frame, latest):
@@ -301,6 +339,23 @@ class WireSink(Executor):
         if self.s.frame_hold(latest) is not None or not same_place(frame, latest, _points(cmd, point)):
             return frame
         return latest
+
+    async def _same_element(self, cmd, frame) -> bool:
+        """The app still lists the pressed element there, and nothing over it.
+        Its look may have changed: a button just pressed is still lit."""
+        point = target(cmd, frame)
+        if self.pressed_from is None or not point or not same_geometry(frame, self.s.ring.newest()):
+            return False
+        now = listed_table(await self.s.ax_query(), frame.seq, frame.width, frame.height)
+        return now is not None and same_target(self.pressed_from, now.elements.values(), point["x"], point["y"])
+
+    async def _sent_unseen(self, cmd, code) -> bool:
+        """Text the client sent but did not see arrive was still sent. The
+        fields say what became of it; when they do not, the model looks."""
+        if not self.reads_fields or code not in EDIT_ERRORS:
+            return False
+        self.unseen_text = not shows_text(await self.s.ax_query() or [], cmd.args.get("text") or "")
+        return True
 
     async def execute(self, cmd, frame):
         s = self.s
@@ -319,10 +374,14 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
+        self.unseen_text = False
         latest = s.ring.newest()
-        if stale(cmd, frame, latest, s.clock.now(), check_immediately=cmd is self.label_click):
+        if not stale(cmd, frame, latest, s.clock.now(), check_immediately=cmd is self.label_click):
+            seen = self._seen_on(cmd, frame, latest)
+        elif await self._same_element(cmd, frame):
+            seen = latest
+        else:
             return ExecResult(cmd, error="stale_target")
-        seen = self._seen_on(cmd, frame, latest)
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
         item = dict(
@@ -361,7 +420,8 @@ class WireSink(Executor):
             return ExecResult(cmd, error=s.held_message())
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
-        if not reply or reply.get("ok") is not True:
+        failed = not reply or reply.get("ok") is not True
+        if failed and not await self._sent_unseen(cmd, (reply or {}).get("error")):
             s.installed_apps = _app_names((reply or {}).get("observed")) or s.installed_apps
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
@@ -494,6 +554,12 @@ def client_to_session(at, frame):
 
 
 CLICKS = frozenset({"click", "double", "el_press"})
+NO_TRACE = ("open ", "quit ", "wait ", "say ", "done ")  # steps with nothing on the screen to compare
+DELETION = {
+    "": ("Delete? Next: {}", ". The step before: {}"),
+    "ru": ("Удалить? Сейчас нажму: {}", ". Шаг перед этим: {}"),
+}
+ACTIONS = frozenset(MUTATING - {"wait", "move"})  # what the model has to see the effect of
 
 
 class SessionBrain(Brain):
@@ -501,8 +567,12 @@ class SessionBrain(Brain):
     progress: Progress | None = None
     locate_label = None
     streamed = False  # the streaming executor (stream.py)
+    checker = None  # a model for the second look before "done" (end_check.py)
+    _objections = 0
     _changes_before = None  # the screen's change count when the last acting turn began
     _early_skip = False  # this turn wrote a click again that had changed nothing
+    _acted_turn = None  # the last turn an action ran in
+    _in_line = False  # a part of one `press #N` or `type #N` line
     _typing = False  # the click only puts the caret where the text goes
 
     async def _find_label(self, frame, label):
@@ -561,12 +631,45 @@ class SessionBrain(Brain):
             return False
         return await super()._settle()
 
+    def _as_step(self, cmd):
+        """A click by coordinates with the name of what it hit."""
+        name = self._under(cmd) if self.streamed and not self._in_line else ""
+        return f"{cmd.as_written} on {name}" if name else super()._as_step(cmd)
+
     async def _verify_done(self, summary):
         if self.streamed:
-            return self._seen_done()
+            seen = self._seen_done()
+            return 0.0 if seen and await self._objection(summary) else seen
         if self.progress is None:
             return await super()._verify_done(summary)
         return await self.progress.finish(self, summary)
+
+    async def _objection(self, summary):
+        """Whether a second look found the result wrong; the model then gets
+        to know what. A correction of the user ends the look at once."""
+        steps = [step for step in self.confirmed if not step.startswith(NO_TRACE)]
+        frame = self.ring.newest()
+        if self.checker is None or not steps or frame is None or self._objections >= end_check.MAX_OBJECTIONS:
+            return False
+        table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        task = "\nThe user then said: ".join([self.task, *self.transcript])
+        look = asyncio.ensure_future(
+            end_check.what_is_wrong(self.checker, task, steps, summary, frame, table.lines(self.space) if table else [])
+        )
+        corrected = asyncio.ensure_future(self.interrupted.wait())
+        try:
+            await asyncio.wait({look, corrected}, return_when=asyncio.FIRST_COMPLETED)
+            if not look.done():
+                return True
+            wrong = look.result()
+        finally:
+            for t in (look, corrected):
+                t.cancel()
+            await asyncio.gather(look, corrected, return_exceptions=True)
+        if wrong:
+            self._objections += 1
+            self.feedback.append(end_check.OBJECTION.format(wrong=wrong))
+        return bool(wrong)
 
     def _seen_done(self):
         """The model that acts also judges. A done written together with its
@@ -609,6 +712,17 @@ class SessionBrain(Brain):
             )
         return stuck
 
+    def _not_seen_yet(self, cmd, timing) -> bool:
+        """An action of this reply already ran: the model sees what it did
+        before the next one. Keys and a button held down are one gesture, and
+        so are the parts of one line."""
+        return (
+            self.streamed
+            and self._acted_turn == timing.turn
+            and cmd.verb in ACTIONS
+            and not (self._in_line or self.gate.held or self._releasing)
+        )
+
     async def _dispatch_on_pixels(self, cmd, timing, frame):
         """The client has no such table: the element's place stands for it.
         Each line passes the safety gate, which sees the element under it."""
@@ -619,11 +733,15 @@ class SessionBrain(Brain):
             sub = parse_line(line, width=frame.width, height=frame.height)
             now = self.clock.now()
             t = ActionTiming(timing.turn, timing.index, f"{line}  [{cmd.verb} {n}]", timing.frame_t, now, now, now, now)
-            self._typing = cmd.verb == "el_type"
+            self._typing, self._in_line = cmd.verb == "el_type", True
+            self.executor.pressed_from = tuple(self.table.elements.values()) if self.table else None
             try:
                 await self._dispatch(sub, t, frame)
             finally:
-                self._typing = False
+                self._typing = self._in_line = False
+                self.executor.pressed_from = None
+            if self.executor.unseen_text:
+                break  # no Return after text that is not where it belongs
             if t.extra.get("error") or t.extra.get("skipped") or t.extra.get("verdict") not in ("allow", "confirm"):
                 timing.extra["skipped"] = "its click did not go through"
                 return
@@ -741,6 +859,15 @@ class SessionBrain(Brain):
             # one comes back through this method (cmd id, gate, client ack).
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
+        if self._not_seen_yet(cmd, timing):
+            if assessment is not None:
+                assessment.cancel()
+            self._not_run(cmd)
+            timing.extra["skipped"] = "look first"
+            self._refused_turn, self._done_summary = True, None
+            self.interrupt("command rejected")
+            self.feedback.append(f"{cmd.as_written} did not run: one action, then look. This is the screen after it.")
+            return
         if self.streamed and (cmd.verb in ELEMENT_VERBS or submits(cmd)):
             if assessment is not None:
                 assessment.cancel()
@@ -846,6 +973,13 @@ class SessionBrain(Brain):
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
             self._recoveries = 0
+            if cmd.verb in ACTIONS:
+                self._acted_turn = timing.turn
+            if self.executor.unseen_text:
+                self.feedback.append(
+                    f"{cmd.as_written} was sent. No field in the list held the text right after it: "
+                    "the newest screenshot and element list show where it is."
+                )
             if self.recording is not None and timing.extra.get("verdict") in ("allow", "confirm"):
                 hit = None
                 if cmd.verb in COORD_VERBS:

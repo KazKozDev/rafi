@@ -54,7 +54,7 @@ make bench-speed
 Edit `~/.config/rafi/config.toml`:
 - `provider`: `dashscope:qwen3.8-omni-flash` | `gemini:gemini-3.5-flash-lite` | `ollama:gemma4`
 - `live_provider`: `qwen:qwen3.8-omni-flash-realtime` | `gemini-live:gemini-live-1` | `ollama:gemma4`
-- `live_executor`: `tools` (default, the Live model acts through tool calls) | `stream` (Live listens and speaks, `provider` writes command lines that run at once, on numbered elements)
+- `live_executor`: `tools` (default, the Live model acts through tool calls) | `stream` (Live listens and speaks, `provider` writes command lines that run at once, on numbered elements | `realtime` (Live listens and speaks, and the same Qwen realtime model acts over a second connection: one conversation per task, one action per look at the screen; needs a DashScope key)
 - `grounder`: `lfm3:computer-use` finds elements on this computer first (run `make grounder`, 2.2 GB on disk and about as much memory); the Live engine's own finder steps in when it does not see the target. Off by default
 - `decider`: `local` (offline zero-latency safety gate)
 - `stt_language`: the language you speak, as an ISO 639-1 code (e.g. `ru`, `en`)

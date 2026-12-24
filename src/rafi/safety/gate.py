@@ -1821,6 +1821,8 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    deletes: bool = False  # deletion.py: asks also with confirmations off
+    pressed: str = ""  # what a deleting line presses: `button "Delete"`
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
