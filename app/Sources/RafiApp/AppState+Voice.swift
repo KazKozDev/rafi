@@ -55,7 +55,7 @@ extension AppState {
     private var chosenVoice: String? { liveVoice && usesQwenLive ? liveVoiceName : nil }
 
     func startLive(over session: ClientSession) {
-        session.startLive(provider: engine.live, autoClose: true, voice: chosenVoice)
+        session.startLive(provider: engine.live, autoClose: true, voice: chosenVoice, name: wakeName)
     }
 
     func liveStateChanged(_ l: LiveState) {
@@ -108,7 +108,7 @@ extension AppState {
             return
         }
         typedLiveAsked = !live
-        session.sendText(text, live: LiveStart(provider: engine.live, autoClose: true, voice: chosenVoice))
+        session.sendText(text, live: LiveStart(provider: engine.live, autoClose: true, voice: chosenVoice, name: wakeName))
     }
 
     /// Esc twice or Stop: nothing starts again without the name.

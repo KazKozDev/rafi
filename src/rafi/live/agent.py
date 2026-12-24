@@ -101,6 +101,9 @@ HELPER_DONE = (
     '[Rafi note, not the user] The helper worked on "{request}" and ended ({state}): {note}. This is the screen '
     "now. Give the user the final reply: the result, or, if it did not finish, what is in the way. Do not act."
 )
+ENDED = '[Rafi note, not the user] The work on "{request}" ended ({state}): {note}'
+SAY_RESULT = "\nSay this result to the user now, in the same words, and nothing else."
+SAY_PROBLEM = "\nTell the user now in one short sentence what is in the way. Do not act."
 DOUBTED = (
     "A separate check of the screen found that a part of the request is NOT done. Find that part and do it now, "
     "another way than before. "
@@ -341,6 +344,7 @@ class LiveAgent:
         speak: bool = False,
         doubt: Callable[[str, str], Awaitable[float | None]] | None = None,
         does: bool = False,
+        name: str = "",
     ):
         self.s = session
         self.backend = backend
@@ -348,6 +352,7 @@ class LiveAgent:
         # they disagree, or None when it cannot tell.
         self.doubt = doubt
         self.does = does  # requests go to the streaming executor
+        self.name = name  # what the user calls Rafi
         self.resolver = resolver
         self.decider = decider
         self.keepalive_s = keepalive_s
@@ -398,10 +403,14 @@ class LiveAgent:
         # Opened by a typed request and no voice joined: nothing more can
         # come, so it closes as soon as the request is answered.
         self.typed_only = False
+        self.spoken = 0  # requests and remarks of the user so far
+        self.asked = 0  # `spoken` when work was last handed over
+        self.telling: int | None = None  # `spoken` when the model was asked to say a result
         self._new_request("")
         self.turn_tools = 0  # tool calls in the model's current response
         self.log: LiveLog = getattr(session, "live_log", None) or LiveLog()
         self.used = False  # the user asked for something in this session
+        self.served = False  # and got an answer or had work started
         self.reply_due = False
         self.user_speaking = False
         self.last_event_t = self.last_work_t = session.clock.now()
@@ -420,6 +429,8 @@ class LiveAgent:
             from ..server.stream import DO_PROMPT
 
             own, tools = DO_PROMPT, [DO, STOP]
+            if self.name:
+                extra = f"\n\nThe user calls you {self.name!r}." + extra
         await self.backend.connect(
             (own or LIVE_PROMPT + (CHECK_PROMPT if sees else "") + ("" if self.speak else REPORT_PROMPT)) + extra, tools
         )
@@ -448,6 +459,8 @@ class LiveAgent:
 
     def _new_request(self, text: str) -> None:
         self.request = text
+        self.spoken += 1
+        self.result_shown = False  # the result is in the card and in History already
         self.record = ()  # what really ran for it, for the review
         self.failures = 0
         self.stuck = False  # the last action could not run
@@ -645,7 +658,7 @@ class LiveAgent:
             now,
             last_event=self.last_event_t,
             last_work=self.last_work_t,
-            used=self.used,
+            used=self.used and (self.served or not self.does),  # only the name so far: the request is still to come
             waiting=self.reply_due or self.user_speaking,
             busy=now < self.playing_until + PLAYBACK_SLACK_S,
         )
@@ -848,9 +861,12 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
             if ev.final:
+                self.telling = None  # what comes now answers these words
                 self.used = True
                 self.request = f"{self.request} {self.user_text}".strip()
                 self.log.add("user", self.user_text)
+        elif ev.kind in ("transcript_out", "audio_out") and self._outdated:
+            return
         elif ev.kind == "transcript_out":
             if self.agent_text and ev.args.get("line"):
                 self.agent_text += " "
@@ -858,10 +874,15 @@ class LiveAgent:
             if not self.reviewing and not self._unshown(self.agent_text):
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
+            if self.helping:
+                return  # the work goes on: its result is told once, when it ends
             if self.reviewing or self.said or self.record:  # heard once it is known to be the answer
                 self.review_voice += ev.audio
+            elif self.does and self._unshown(self.agent_text):  # it may be NOTHING_LEFT, which nobody hears
+                self.review_voice += ev.audio
             else:
-                await self._play(ev.audio)
+                held, self.review_voice = self.review_voice, b""
+                await self._play(held + ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.user_speaking = ev.active
@@ -892,6 +913,7 @@ class LiveAgent:
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
+            self.telling = None  # that reply may never come: do not mistake the next one for it
             self.metrics.errors.append(ev.text[:200])
             # stderr is the app's brain.log: without this a broken session leaves no trace.
             print(f"live {self.backend.name}: {redact(ev.text)[:200]}", file=sys.stderr, flush=True)
@@ -899,6 +921,10 @@ class LiveAgent:
     async def _turn_complete(self) -> None:
         """The reply to work that ran waits for the review of that work: it is
         heard once, when nothing was missing, or the corrected one is instead."""
+        outdated, self.telling = self._outdated, None
+        if outdated:  # the reply to what the user said since is still due
+            self.agent_text, self.review_voice = "", b""
+            return
         text, self.agent_text = self.agent_text.strip(), ""
         voice, self.review_voice = self.review_voice, b""
         if self.helping or text.strip(" \n.!*").upper() == ALL_DONE or self._repeats(text):
@@ -931,9 +957,19 @@ class LiveAgent:
     async def _answer(self, text: str, voice: bytes) -> None:
         if voice:
             await self._play(voice)
-        self.said = text
-        await self._keep(text)
+        self.said, self.served = text, True
+        if not self.result_shown:
+            await self._keep(text)
+        self.result_shown = False
+        await self._show(text)
+
+    async def _show(self, text: str) -> None:
         await self.s.emit("live.transcript", role="agent", text=text[-400:], final=True)
+
+    @property
+    def _outdated(self) -> bool:
+        """The model is saying a result, and the user has spoken since."""
+        return self.telling is not None and self.telling != self.spoken
 
     def _hush(self) -> None:
         """Nothing of the voice is heard any more, and none waits to be."""
@@ -1289,9 +1325,12 @@ class LiveAgent:
     async def tool_do(self, request: str = "") -> dict:
         if not request.strip():
             return {"ok": False, "error": "do needs the request"}
+        self.served = True
+        self.asked = self.spoken
         running = self.s.planning
         if running is not None:  # a correction while it works
             running.steer(request.strip())
+            self.helping = True  # one result for all of it, when it ends
             return {"ok": True, "note": "added to the work that is going on"}
         # Each request is a task of its own: the planner works on the task's
         # title, so under the first one's name it would do the first one again.
@@ -1376,14 +1415,49 @@ class LiveAgent:
         if not self.helping and not self.does:  # with `does` the user may have spoken meanwhile
             await self.backend.send_text(f"[Rafi note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
             return
-        waited = 0.0
-        while self.reply_due and waited < REPLY_END_S:  # one reply at a time: it may still answer the hand-over
-            await asyncio.sleep(IDLE_POLL_S)
-            waited += IDLE_POLL_S
+        if self.does:
+            await self._tell_result(request, d["state"], note)
+            return
+        await self._reply_ended()
         self.record = (*self.record, f"helper: {d['state']} {note[:200]}")[-RECORD_LINES:]
         self.helping = self.stuck = self.acted = self.reviewing = self.doubted = False  # it checked its own work
         self.failures, self.said, self.held, self.reply_due = 0, "", None, True
         await self._send_with_screen(HELPER_DONE.format(request=request[-400:], state=d["state"], note=note[:300]))
+
+    async def _reply_ended(self) -> None:
+        """One reply at a time: the model may still answer the hand-over."""
+        waited = 0.0
+        while self.reply_due and waited < REPLY_END_S:
+            await asyncio.sleep(IDLE_POLL_S)
+            waited += IDLE_POLL_S
+
+    async def _tell_result(self, request: str, state: str, note: str) -> None:
+        """Show how the work ended at once and have it said. Once the user has
+        gone on talking it is old news: only the model learns of it."""
+        ended = ENDED.format(request=request[-400:], state=state, note=note[:300])
+        since, answering = self.spoken, self.reply_due and self.spoken != self.asked
+        done = state == "done" and bool(note)
+        if not (self.user_speaking or answering):
+            if done:
+                await self._show(note)
+                self.result_shown = True
+            await self._reply_ended()
+        if self.user_speaking or answering or self.spoken != since or self.s.turn_busy():
+            await self._inform(ended)
+            return
+        self.helping = False  # not before: its short answer to the hand-over is not for the user
+        self.failures, self.said, self.held, self.stuck = 0, "", None, False
+        if done and not self.speak:
+            self.said = note
+            await self._inform(ended)
+            return
+        self.reply_due, self.telling = True, since
+        await self.backend.send_text(ended + (SAY_RESULT if done else SAY_PROBLEM))
+
+    async def _inform(self, note: str) -> None:
+        tell = getattr(self.backend, "tell", None)
+        if tell is not None:
+            await tell(note)
 
     # ----------------------------------------------------------------- report
     def summary(self) -> dict[str, Any]:

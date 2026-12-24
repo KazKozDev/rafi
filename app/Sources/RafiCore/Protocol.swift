@@ -146,8 +146,11 @@ public struct LiveStart: Codable, Equatable, Sendable {
     public var voice: String?
     /// Close Live by itself once the request is done.
     public var autoClose: Bool?
-    public init(provider: String? = nil, speak: Bool? = nil,                 autoClose: Bool? = nil, voice: String? = nil) {
+    /// What the user calls Rafi; the brain takes 40 characters.
+    public var name: String?
+    public init(provider: String? = nil, speak: Bool? = nil, autoClose: Bool? = nil, voice: String? = nil, name: String? = nil) {
         self.voice = voice
+        self.name = name.map { String($0.prefix(40)) }
         self.autoClose = autoClose
         self.provider = provider
         self.speak = speak

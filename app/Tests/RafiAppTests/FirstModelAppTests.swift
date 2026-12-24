@@ -81,9 +81,16 @@ private func freshState(suite: String = "ai.rafi.app.first-model-tests") -> (App
     let (s, store) = freshState(suite: "ai.rafi.app.first-model-relaunch")
     s.chooseModel(s.provider)  // tapping the card the app had picked counts too
     #expect(!s.providerPickedForMe)
-    s.chooseModel("Local")
+    s.chooseModel("Gemini")
     let next = AppState(store: store)
-    #expect(next.provider == "Local" && !next.providerPickedForMe)
+    #expect(next.provider == "Gemini" && !next.providerPickedForMe)
+}
+
+@MainActor @Test func anInstallLeftOnGemmaMovesToAnEngineThatIsOffered() {
+    let (_, store) = freshState(suite: "ai.rafi.app.first-model-gemma-off")
+    store.set("Local", forKey: "provider")
+    let next = AppState(store: store)
+    #expect(BrainLaunch.providers.contains { $0.name == next.provider } && next.providerPickedForMe)
 }
 
 @MainActor @Test func savingAKeySelectsItsProviderOnlyWhileTheAppPicked() {

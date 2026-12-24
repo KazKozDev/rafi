@@ -4,13 +4,13 @@ import Testing
 
 @Suite struct BrainLaunchTests {
     static let fake = "sk-or-v1-" + String(repeating: "x", count: 16)  // synthetic, built at runtime
-    @Test func threeEnginesEachWithOneModelForLiveAndCommands() {
+    @Test func twoEnginesEachWithOneModelForLiveAndCommands() {
         let engines = BrainLaunch.providers
-        #expect(engines.map(\.title) == ["Qwen Omni", "Gemini Live", "Gemma 4"])
-        #expect(engines.map(\.fullName) == ["Qwen 3.8 Omni Flash", "Gemini Live 1", "Gemma 4 E4B"])
-        #expect(engines.map(\.live) == ["qwen:qwen3.8-omni-flash-realtime", "gemini-live:gemini-live-1", "ollama:gemma4"])
+        #expect(engines.map(\.title) == ["Qwen Omni", "Gemini Live"])
+        #expect(engines.map(\.fullName) == ["Qwen 3.8 Omni Flash", "Gemini Live 1"])
+        #expect(engines.map(\.live) == ["qwen:qwen3.8-omni-flash-realtime", "gemini-live:gemini-live-1"])
         #expect(engines.map { BrainLaunch.spec(provider: $0.name) }
-            == ["dashscope:qwen3.8-omni-flash", "gemini:gemini-3.5-flash-lite", "ollama:gemma4"])
+            == ["dashscope:qwen3.8-omni-flash", "gemini:gemini-3.5-flash-lite"])
         #expect(BrainLaunch.keyAccounts == ["DASHSCOPE_API_KEY", "GEMINI_API_KEY"])
         // What is heard and what is done go to the same company.
         for e in engines {

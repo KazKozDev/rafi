@@ -71,7 +71,7 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
     .agent: ["Step 1 of 3: Agent", "Pick your model", "See it work first: try scroll down", "Gemini Live: selected",
-             "Use Qwen Omni", "Use Gemma 4", "Gemini API key", "Check and save key", "Skip", "Continue"],
+             "Use Qwen Omni", "Gemini API key", "Check and save key", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "Data access", "Rafi sends your screen", "Back", "Allow sharing"],
     .permissions: ["Step 2 of 3: Permissions", "Let Rafi see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
@@ -120,7 +120,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
     let state = onboardingState()
     state.provider = "Local"
     let labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Gemma 4: selected") && labels.contains("Use Qwen Omni"))
+    #expect(labels.contains("Use Qwen Omni") && !labels.contains { $0.contains("Gemma 4") }, "Gemma is not offered")
     #expect(!labels.contains { $0.contains("API key") }, "Gemma needs none")
 }
 

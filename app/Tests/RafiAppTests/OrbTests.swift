@@ -122,3 +122,17 @@ private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMot
     cross.performClick(nil)
     #expect(closed)
 }
+
+@MainActor @Test func theShapeHoldsTheFieldOrAnAnswerNotBoth() {
+    let s = onboardingState()
+    s.draft = ""
+    s.showAnswer("It is +5.")
+    s.commandOpen = true
+    #expect(s.answer == nil, "the user goes on: the last answer is read")
+    s.showAnswer("It is +6.")
+    #expect(s.answer == "It is +6." && !s.commandOpen, "an empty field makes room")
+    s.commandOpen = true
+    s.draft = "open the mail"
+    s.showProblem("The connection was lost.")
+    #expect(s.commandOpen && s.draft == "open the mail" && s.answer != nil, "nothing typed is lost")
+}

@@ -6,7 +6,7 @@ A desktop agent that hears you, sees the screen and works the computer with the 
 |---|---|---|
 | Qwen Omni (default) | Alibaba Cloud | a DashScope key |
 | Gemini Live | Google | a Gemini key |
-| Gemma 4 | this computer, through [Ollama](https://ollama.com) | `ollama pull gemma4:e4b`, about 10 GB of free memory |
+| Gemma 4 (not offered in the Mac app for now) | this computer, through [Ollama](https://ollama.com) | `ollama pull gemma4:e4b`, about 10 GB of free memory |
 
 With Gemma 4 the screen and your voice stay on this computer. It makes more mistakes than the other two and answers in writing.
 

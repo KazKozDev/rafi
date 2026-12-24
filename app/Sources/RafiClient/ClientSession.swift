@@ -572,11 +572,11 @@ public final class ClientSession {
     /// Start the always-on live session (voice + screen). Audio then goes to
     /// the live model continuously via `sendAudio`; no `endAudio` needed.
     public func startLive(provider: String? = nil, autoClose: Bool = false,
-                          voice: String? = nil) {
+                          voice: String? = nil, name: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
         send(EventType.liveStart, LiveStart(provider: provider, speak: speakLive,
-                                            autoClose: autoClose ? true : nil, voice: voice))
+                                            autoClose: autoClose ? true : nil, voice: voice, name: name))
     }
 
     public func stopLive() {

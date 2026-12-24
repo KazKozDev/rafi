@@ -12,7 +12,7 @@ from PIL import Image
 from .freshness import same_place
 from .labels import unique_element
 from .progress import EDIT_ERRORS, Progress
-from .stream import pixel_lines
+from .stream import described, pixel_lines, submits
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
@@ -493,11 +493,17 @@ def client_to_session(at, frame):
     return at + (frame.t - client_ts)
 
 
+CLICKS = frozenset({"click", "double", "el_press"})
+
+
 class SessionBrain(Brain):
     executor: WireSink
     progress: Progress | None = None
     locate_label = None
     streamed = False  # the streaming executor (stream.py)
+    _changes_before = None  # the screen's change count when the last acting turn began
+    _early_skip = False  # this turn wrote a click again that had changed nothing
+    _typing = False  # the click only puts the caret where the text goes
 
     async def _find_label(self, frame, label):
         """The centre of the one element or text with this label."""
@@ -563,31 +569,66 @@ class SessionBrain(Brain):
         return await self.progress.finish(self, summary)
 
     def _seen_done(self):
-        """The model that acts also judges, but only from a screen it has seen:
-        a done written together with an action was written before its effect.
-        The client itself confirms an app that opened or quit."""
+        """The model that acts also judges. A done written together with its
+        last action holds when the client confirmed every action (a failed one
+        drops the done) and the screen changed after them; else the model has
+        to look first. The client itself confirms an app that opened or quit."""
         if why := self._app_check():
             self.feedback.append(f"You wrote done, but {why}.")
             return 0.0
-        if self._turn_verbs & MUTATING - {"open", "quit"}:
+        # The loop has already waited for the screen (_settle).
+        proven = not self._refused_turn and self._moved_since_mutation(self._last_posted_client_t)
+        if self._turn_verbs & MUTATING - {"open", "quit"} and not proven:
             self.feedback.append("You wrote done before you saw the effect. Look at the newest screenshot first.")
             return 0.0
         return 1.0
 
+    def _repeats(self, cmd):
+        if super()._repeats(cmd):
+            return True
+        ran = self._turn_actions == self._prev_actions[: len(self._turn_actions)]
+        still = self._changes_before is not None and self.executor.s.ring.changes == self._changes_before
+        if self._typing or not (self.streamed and cmd.verb in CLICKS and ran and still):
+            return False
+        self._early_skip = True
+        return True
+
+    def _after_repeat(self, changes0, result):
+        previous, already = self._prev_actions, len(self.feedback)
+        if self._early_skip:  # the first copy: say so and go on, the next one ends the run
+            self._early_skip, self._repeat_blocked = False, []
+        if self._turn_actions:
+            self._changes_before = changes0
+        stuck = super()._after_repeat(changes0, result)
+        repeated = bool(self._turn_actions) and self._turn_actions == previous
+        if self.streamed and repeated and not stuck and len(self.feedback) == already:
+            # Paging on is fine; clicking or typing what is already done is not.
+            self.feedback.append(
+                "You wrote exactly the same actions as last turn and the screen changed after them. If the newest "
+                "screenshot already shows their result, do not repeat them: go on with the next step or write done."
+            )
+        return stuck
+
     async def _dispatch_on_pixels(self, cmd, timing, frame):
         """The client has no such table: the element's place stands for it.
         Each line passes the safety gate, which sees the element under it."""
+        before = len(self.confirmed)
         for n, line in enumerate(pixel_lines(cmd), 1):
             if self._stopping():
                 return
             sub = parse_line(line, width=frame.width, height=frame.height)
             now = self.clock.now()
             t = ActionTiming(timing.turn, timing.index, f"{line}  [{cmd.verb} {n}]", timing.frame_t, now, now, now, now)
-            await self._dispatch(sub, t, frame)
+            self._typing = cmd.verb == "el_type"
+            try:
+                await self._dispatch(sub, t, frame)
+            finally:
+                self._typing = False
             if t.extra.get("error") or t.extra.get("skipped") or t.extra.get("verdict") not in ("allow", "confirm"):
                 timing.extra["skipped"] = "its click did not go through"
                 return
         timing.extra["verdict"] = "allow"
+        self.confirmed = [*self.confirmed[:before], f"{described(cmd)} (ok)"]
 
     def _asked(self):
         if self.progress and (self._refused_turn or not self.said):
@@ -700,7 +741,7 @@ class SessionBrain(Brain):
             # one comes back through this method (cmd id, gate, client ack).
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
-        if self.streamed and cmd.verb in ELEMENT_VERBS:
+        if self.streamed and (cmd.verb in ELEMENT_VERBS or submits(cmd)):
             if assessment is not None:
                 assessment.cancel()
             return await self._dispatch_on_pixels(cmd, timing, frame)

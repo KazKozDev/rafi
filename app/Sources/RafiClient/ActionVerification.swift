@@ -46,6 +46,16 @@ extension Executor {
         return normalizeAXText(value).contains(normalizeAXText(text))
     }
 
+    /// The caret moved from where the text went in to right behind it: typed,
+    /// also over a selection that held the same text, or with a browser's
+    /// completion after it.
+    static func typedAtCaret(_ text: String, was: NSRange?, now: NSRange?, value: String) -> Bool {
+        let length = text.utf16.count, value = value as NSString
+        guard length > 0, let was, let now, now.location == was.location + length, now.location <= value.length
+        else { return false }
+        return normalizeAXText(value.substring(with: NSRange(location: was.location, length: length))) == normalizeAXText(text)
+    }
+
     func checkedInput(_ command: Command, element: AXNode? = nil, perform: () -> ExecOutcome) -> ExecOutcome {
         if simulated { return perform() }
         switch command {
@@ -75,13 +85,17 @@ extension Executor {
             let node = element ?? app?.focused
             let field = node.map(AXTextField.init)
             let before = field?.isSecure == false ? field?.readValue() : nil
+            let caret = field?.isSecure == false ? field?.readRange() : nil
             let out = perform()
             guard out.ok else { return out }
             if let field, field.isSecure { return Self.unverified(out, "type_unverified") }
             // These paths already read back the exact AX write.
             if out.via == "ax-insert" || out.via == "ax-value" { return out }
             if let field, let before,
-               waitForAXInsert(text, before: before, field: field, requireCountIncrease: true) != nil { return out }
+               waitForAXValue(field, matching: {
+                   Self.didAXInsert(text, before: before, after: $0, requireCountIncrease: true)
+                       || Self.typedAtCaret(text, was: caret, now: field.readRange(), value: $0)
+               }) != nil { return out }
             // The page may have moved the text to a field it opened meanwhile.
             guard element == nil, let now = app?.focused, now.isText,
                   Self.typedElsewhere(text, was: node, now: now, field: AXTextField(now))

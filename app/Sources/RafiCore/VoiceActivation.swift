@@ -15,6 +15,11 @@ public enum WakePhrase {
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// One alphabet for both sides: a name typed "Operator" is heard as "оператор".
+    private static func latin(_ text: String) -> String {
+        normalized(text.applyingTransform(.toLatin, reverse: false) ?? text)
+    }
+
     /// What to listen for: the standard name in every spelling, or the user's own phrase.
     public static func forms(of phrase: String) -> [String] {
         let own = normalized(phrase)
@@ -26,8 +31,8 @@ public enum WakePhrase {
 
     /// How much of `text` comes before the name, 0...1; nil without the name.
     public static func place(in text: String, phrase: String) -> Double? {
-        let words = " " + normalized(text) + " "
-        let starts = forms(of: phrase).compactMap { words.range(of: " " + $0 + " ")?.lowerBound }
+        let words = " " + latin(text) + " "
+        let starts = forms(of: phrase).compactMap { words.range(of: " " + latin($0) + " ")?.lowerBound }
         return starts.min().map { Double(words.distance(from: words.startIndex, to: $0)) / Double(words.count) }
     }
 }

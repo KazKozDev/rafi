@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import RafiClient
 import RafiCore
@@ -65,5 +66,20 @@ import RafiCore
         #expect(!Executor.typedElsewhere("word", was: now, now: now, field: field("word")))
         #expect(!Executor.typedElsewhere("word", was: was, now: now, field: field("other")))
         #expect(!Executor.typedElsewhere("word", was: was, now: now, field: field("word", secure: true)))
+    }
+
+    @Test func textTypedOverASelectionThatHeldItAlreadyCounts() {
+        func typed(_ was: NSRange?, _ now: NSRange?, _ value: String) -> Bool {
+            Executor.typedAtCaret("site.org", was: was, now: now, value: value)
+        }
+        let all = NSRange(location: 0, length: 20), end = NSRange(location: 8, length: 0)
+        #expect(typed(all, end, "site.org"))
+        #expect(typed(all, NSRange(location: 8, length: 5), "site.org/news"), "a completion, selected behind the caret")
+        #expect(typed(NSRange(location: 3, length: 0), NSRange(location: 11, length: 0), "go site.org"))
+        #expect(!typed(all, all, "https://site.org/abc"), "nothing was typed")
+        #expect(!typed(end, end, "site.org"), "the caret did not move")
+        #expect(!typed(all, end, "other.org"))
+        #expect(!typed(all, end, "site"), "a caret behind the end of the text")
+        #expect(!typed(nil, end, "site.org") && !typed(all, nil, "site.org"))
     }
 }

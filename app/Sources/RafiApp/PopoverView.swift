@@ -24,6 +24,8 @@ struct PopoverView: View {
     @State private var held: CGFloat = 0
     @State private var confirming = false
     private var hasCard: Bool { confirming || problem != nil || state.answer != nil }
+    /// The open field has a cross already: there is never a second one.
+    private var hasCross: Bool { state.answer != nil && !state.commandOpen }
     private var wide: Bool { stretched || state.commandOpen || hasCard }
     private static let row = OrbView.height - 2 * OrbMotion.margin
 
@@ -35,6 +37,7 @@ struct PopoverView: View {
                     card.fixedSize(horizontal: false, vertical: true)
                     ScrollView { card }.scrollBounceBehavior(.basedOnSize)
                 }
+                .overlay(alignment: .trailing) { if hasCross { cross } }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { held = $0 }
                 .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.2)), removal: .identity))
             } else if stretched, held > 0 {
@@ -70,7 +73,8 @@ struct PopoverView: View {
         }
         .font(T.prompt)
         .foregroundStyle(P.ink)
-        .padding(.horizontal, OrbView.edge)
+        .padding(.leading, OrbView.edge)
+        .padding(.trailing, OrbView.edge + (hasCross ? ButtonLook.height + 14 : 0))
         .padding(.vertical, 15)
     }
 
@@ -83,17 +87,21 @@ struct PopoverView: View {
     }
 
     private func answer(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            SelectableText(text: text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
-            glyph("xmark", "Close") { state.answer = nil }
-        }
+        SelectableText(text: text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
     }
 
-    private func glyph(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon) }
-            .buttonStyle(GlyphButton()).help(label).accessibilityLabel(label)
+    /// The same as in the text field (`OrbView`): in the middle of the shape,
+    /// with nothing behind it. It stays there while a long answer scrolls.
+    private var cross: some View {
+        Button { state.answer = nil } label: {
+            Image(systemName: "xmark").font(T.body).foregroundStyle(P.ink2)
+                .frame(width: ButtonLook.height, height: ButtonLook.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Close").accessibilityLabel("Close")
+        .padding(.trailing, OrbView.edge)
     }
 }
 

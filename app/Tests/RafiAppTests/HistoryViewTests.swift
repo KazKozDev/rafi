@@ -22,3 +22,10 @@ import Testing
     #expect(HistoryView.detailTask(from: tasks, matching: "\t \n", selection: unrelated.id)?.id == unrelated.id)
     #expect(HistoryView.filter(tasks, matching: "draft  notes").isEmpty)
 }
+
+@MainActor @Test func historyIsClearedOnlyWhenSomethingIsFinished() {
+    func task(_ state: String) -> TaskRecord { TaskRecord(id: state, title: state, state: state, started: Date(), mode: "background") }
+    #expect(!HistoryView.canClear([]))
+    #expect(!HistoryView.canClear([task("active"), task("queued")]))
+    #expect(HistoryView.canClear([task("active"), task("done")]) && HistoryView.canClear([task("stopped")]))
+}

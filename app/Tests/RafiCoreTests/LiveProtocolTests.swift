@@ -55,5 +55,7 @@ import Testing
         #expect(try !wire(LiveStart()).contains("speak"))
         #expect(try wire(LiveStart(provider: "gemini-live", speak: true)).contains(#""speak":true"#))
         #expect(try wire(LiveStart(speak: false)).contains(#""speak":false"#))
+        #expect(try !wire(LiveStart()).contains("name"))
+        #expect(LiveStart(name: String(repeating: "a", count: 60)).name?.count == 40, "the brain refuses a longer one")
     }
 }

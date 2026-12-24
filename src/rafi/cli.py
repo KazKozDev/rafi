@@ -572,8 +572,7 @@ def _model_fixes(
     if app_name and app_account and app_key_saved is False:
         fixes.append(
             f"Rafi.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Rafi > Settings > Intelligence, or pick "
-            "Local there to use Ollama on this Mac with no key."
+            f"every request in the app fails. Paste the key in Rafi > Settings > Intelligence."
         )
 
 

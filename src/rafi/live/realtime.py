@@ -90,13 +90,17 @@ class RealtimeBackend:
         async with self._lock:
             await self._ws.send(json.dumps(payload))
 
-    async def send_text(self, text: str) -> None:
+    async def tell(self, text: str) -> None:
+        """Something to know for later: no reply is asked for."""
         await self._send(
             {
                 "type": "conversation.item.create",
                 "item": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]},
             }
         )
+
+    async def send_text(self, text: str) -> None:
+        await self.tell(text)
         await self._send({"type": "response.create"})
 
     async def send_tool_result(self, call_id: str, name: str, result: dict, frame: Frame | None = None) -> None:

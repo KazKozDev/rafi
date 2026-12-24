@@ -61,6 +61,15 @@ def voice_name(value) -> str | None:
     return value
 
 
+def wake_name(value) -> str:
+    """What the user calls Rafi: one short line for the prompt, or nothing."""
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > 40 or not value.isprintable():
+        raise ValueError("invalid name")
+    return value.strip()
+
+
 class LiveStartError(ValueError):
     """Live mode did not start, and the client already got a live.state saying why."""
 
@@ -681,6 +690,7 @@ class Session:
                         speak=d.get("speak") is True,
                         voice=voice_name(d.get("voice")),
                         auto_close=d.get("autoClose") is True,
+                        name=wake_name(d.get("name")),
                     )
             case "live.stop":
                 await self.live_stop()
@@ -1408,6 +1418,7 @@ class Session:
             speak=options.get("speak") is True,
             voice=voice_name(options.get("voice")),
             auto_close=options.get("autoClose") is True,
+            name=wake_name(options.get("name")),
         )
         if self.live is not None:
             self.live.typed_only = True
@@ -1562,6 +1573,7 @@ class Session:
         speak=False,
         auto_close=False,
         voice=None,
+        name="",
     ):
         from ..live import (
             IdleRules,
@@ -1587,6 +1599,7 @@ class Session:
             "speak": speak,
             "auto_close": auto_close,
             "voice": voice,
+            "name": name,
         }
         self.live_starts += 1  # before any await or refusal: this attempt reports for itself
         cfg = self.cfg
@@ -1641,6 +1654,7 @@ class Session:
                     speak=speak,
                     doubt=self._doubt if planned else None,
                     does=self.streams and planned,
+                    name=name,
                 )
                 agent.auto_close = IdleRules() if auto_close else None
                 await agent.start()

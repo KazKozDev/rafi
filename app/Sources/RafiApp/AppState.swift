@@ -350,7 +350,8 @@ final class AppState: ObservableObject {
     @Published var tasks: [TaskRecord] = [] { didSet { updateListening() } }
     @Published var draft = ""
     /// The orb is stretched into the text field.
-    @Published var commandOpen = false
+    /// The shape holds one thing: opening the field puts the last answer away.
+    @Published var commandOpen = false { didSet { if commandOpen, !oldValue { answer = nil } } }
     @Published var live = false
     /// Qwen Omni speaks by itself, in the voice picked in Settings > Voice.
     var usesQwenLive: Bool { engine.name == "Alibaba DashScope" }
@@ -1248,18 +1249,22 @@ final class AppState: ObservableObject {
     func showAnswer(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !rehearsing else { return }  // the first-run dry run shows its own result
-        answer = t
+        fillCard(t, problem: false)
+    }
+
+    /// An answer takes the place of an empty field; a request being typed stays.
+    private func fillCard(_ text: String, problem: Bool) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { commandOpen = false }
+        answer = text
         answerNote = nil
-        answerIsProblem = false
+        answerIsProblem = problem
     }
 
     /// What went wrong, in full, in the answer card ("What happened").
     func showProblem(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        answer = t
-        answerNote = nil
-        answerIsProblem = true
+        fillCard(t, problem: true)
     }
 
     /// The companion says it in a few words (40 characters at most), the

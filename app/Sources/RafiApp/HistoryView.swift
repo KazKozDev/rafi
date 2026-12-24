@@ -7,6 +7,7 @@ struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
     @ViewState var query = ""
+    @ViewState private var clearing = false
 
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
@@ -48,6 +49,7 @@ struct HistoryView: View {
             }
             .scrollContentBackground(.hidden)
             .background(P.sidebar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { clearButton }
             .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
             .navigationSplitViewColumnWidth(230)
         } detail: {
@@ -63,6 +65,26 @@ struct HistoryView: View {
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
         }
+    }
+
+    /// The task that runs now stays, so alone it leaves nothing to clear.
+    static func canClear(_ tasks: [TaskRecord]) -> Bool { tasks.contains { $0.state != "active" && $0.state != "queued" } }
+
+    /// The same question and the same action as Settings > Privacy.
+    private var clearButton: some View {
+        let what = SettingsPrivacy.Clearing.history
+        return Button("Clear history") { clearing = true }
+            .buttonStyle(SecondaryButton())
+            .disabled(!Self.canClear(state.tasks))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(P.sidebar)
+            .confirmationDialog(what.rawValue, isPresented: $clearing) {
+                Button("Clear", role: .destructive) {
+                    state.clearHistory()
+                    selection = nil
+                }
+            } message: { Text(what.explains) }
     }
 
     func row(_ t: TaskRecord) -> some View {

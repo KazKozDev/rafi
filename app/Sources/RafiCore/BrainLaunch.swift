@@ -45,11 +45,14 @@ public enum BrainLaunch {
         Provider(name: "Gemini", title: "Gemini Live", fullName: "Gemini Live 1", vendor: "gemini",
                  live: "gemini-live:gemini-live-1", about: "Google's model.",
                  keyAccount: "GEMINI_API_KEY", defaultModel: "gemini-3.5-flash-lite", keyHint: "aistudio.google.com/apikey"),
-        Provider(name: "Local", title: "Gemma 4", fullName: "Gemma 4 E4B", vendor: "ollama",
-                 live: "ollama:gemma4", about: "Free and private: runs on this Mac. Slower, and makes more mistakes.",
-                 keyAccount: nil, defaultModel: "gemma4",
-                 keyHint: "Install Ollama, then run ollama pull gemma4:e4b once in Terminal (a 10 GB download)."),
+        // gemma,  // off for now; uncomment to offer it again in the menu, Settings and onboarding
     ]
+
+    /// Gemma on this Mac: known by name, not offered while it is commented out above.
+    static let gemma = Provider(name: "Local", title: "Gemma 4", fullName: "Gemma 4 E4B", vendor: "ollama",
+                                live: "ollama:gemma4", about: "Free and private: runs on this Mac. Slower, and makes more mistakes.",
+                                keyAccount: nil, defaultModel: "gemma4",
+                                keyHint: "Install Ollama, then run ollama pull gemma4:e4b once in Terminal (a 10 GB download).")
 
     /// The fixed script behind onboarding's first look and `--self-test`: no
     /// key, no network, never offered as a model and only ever rehearsed.
@@ -255,7 +258,7 @@ public enum BrainLaunch {
     }
 
     public static func provider(named name: String) -> Provider {
-        (providers + [script]).first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
+        (providers + [gemma, script]).first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
     }
 
     /// "Gemini" -> "gemini:gemini-3.5-flash-lite".

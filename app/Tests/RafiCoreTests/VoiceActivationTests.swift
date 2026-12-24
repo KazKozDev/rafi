@@ -15,6 +15,9 @@ func similarWordsAreNotTheName(_ text: String) {
 @Test func theUsersOwnPhraseReplacesTheName() {
     #expect(WakePhrase.heard(in: "Привет, компьютер. Открой почту", phrase: "привет компьютер"))
     #expect(!WakePhrase.heard(in: "Рафики", phrase: "привет компьютер"))
+    #expect(WakePhrase.heard(in: "Не вижу. Оператор, где?", phrase: "Operator"), "typed in one alphabet, heard in the other")
+    #expect(WakePhrase.heard(in: "Operator, open mail", phrase: "Оператор"))
+    #expect(!WakePhrase.heard(in: "Операторы", phrase: "Operator"), "whole words only")
     #expect(WakePhrase.heard(in: "Rafi", phrase: "  "), "an empty phrase is the standard name")
 }
 
