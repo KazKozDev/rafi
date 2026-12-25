@@ -76,7 +76,7 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                if let logo = AppResources.logo { Image(nsImage: logo).resizable().frame(width: 24, height: 24).clipShape(Circle()).accessibilityHidden(true) }
+                if let logo = AppResources.logo { Image(nsImage: logo).resizable().frame(width: 24, height: 24).accessibilityHidden(true) }
                 Text("Rafi").font(T.headline).foregroundStyle(P.ink)
             }
             .padding(.horizontal, 8).padding(.bottom, 16)
@@ -101,7 +101,7 @@ struct SettingsView: View {
     private var page: some View {
         FootnotedPage {
             VStack(alignment: .leading, spacing: PageLook.sectionGap) {
-                Text(pane.title).font(T.title).foregroundStyle(P.ink).accessibilityAddTraits(.isHeader)
+                PageTitle(pane.title)
                 PageSections { sections }
             }
             .padding(.horizontal, PageLook.margin).padding(.top, Self.top).padding(.bottom, 12)

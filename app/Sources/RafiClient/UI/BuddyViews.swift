@@ -1,27 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Rafi's face, a ring with two eyes: the floating pointer and the menu-bar icon.
+/// Rafi's mark, a steering wheel: the floating pointer and the menu-bar icon.
+/// The orb and the app icon draw the same wheel by hand (`orbShader`).
 public struct RafiMark: View {
     /// The side of the square that `path` is drawn in, and its line.
-    public static let side: CGFloat = 18, line: CGFloat = 1.5
-    var eyes = true, line = Self.line
+    public static let side: CGFloat = 18, line: CGFloat = 1.9
+    var arms = true, line = Self.line
 
-    public static func path(eyes: Bool = true) -> CGPath {
-        let p = CGMutablePath()
-        p.addEllipse(in: CGRect(x: 2, y: 2, width: 14, height: 14))
-        for x in eyes ? [6.6, 9.8] : [] {
-            p.move(to: CGPoint(x: x, y: 6.6))
-            p.addLine(to: CGPoint(x: x, y: 8.6))
-        }
-        return p
+    /// To be filled. Without its arms it is a ring, with room for a symbol.
+    public static func path(arms: Bool = true, line: CGFloat = Self.line) -> CGPath {
+        let ring = CGPath(ellipseIn: CGRect(x: 2, y: 2, width: 14, height: 14), transform: nil)
+            .copy(strokingWithWidth: line, lineCap: .round, lineJoin: .round, miterLimit: 1)
+        guard arms else { return ring }
+        let bend = CGMutablePath()
+        bend.move(to: CGPoint(x: 2.6, y: 11.4))
+        bend.addQuadCurve(to: CGPoint(x: 15.4, y: 11.4), control: CGPoint(x: 9, y: 7.4))
+        let hub = CGPath(ellipseIn: CGRect(x: 6.7, y: 7.2, width: 4.6, height: 4.6), transform: nil)
+        return ring.union(bend.copy(strokingWithWidth: line * 0.85, lineCap: .round, lineJoin: .round, miterLimit: 1)).union(hub)
     }
 
     public var body: some View {
         GeometryReader { g in
             let k = min(g.size.width, g.size.height) / Self.side
-            Path(Self.path(eyes: eyes)).applying(CGAffineTransform(scaleX: k, y: k))
-                .stroke(.white, style: StrokeStyle(lineWidth: line * k, lineCap: .round))
+            Path(Self.path(arms: arms, line: line)).applying(CGAffineTransform(scaleX: k, y: k)).fill(.white)
         }.accessibilityHidden(true)
     }
 }
@@ -54,9 +56,9 @@ public struct BuddyView: View {
                 Circle().stroke(Theme.Palette.landed, lineWidth: 2)
                     .scaleEffect(1 + b * 2).opacity(0.6 - b)
             }
-            // The dark disc keeps the face readable on any window.
+            // The dark disc keeps the mark readable on any window.
             Circle().fill(Color(white: 0.04))
-            RafiMark(eyes: !state.hasSymbol, line: 0.9).frame(width: 32, height: 32)
+            RafiMark(arms: !state.hasSymbol, line: 1.1).frame(width: 32, height: 32)
             switch state {
             case .waiting, .paused: Image(systemName: "pause.fill").foregroundStyle(state.dot)
             case .done: Image(systemName: "checkmark").foregroundStyle(state.dot)

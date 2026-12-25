@@ -40,9 +40,11 @@ struct OrbActions {
     var moved: () -> Void = {}
     var menu: () -> NSMenu? = { nil }
     var level: () -> Double = { 0 }
+    /// Where the pointer is across the screen: the wheel steers after it.
+    var pointer: () -> Double = { NSEvent.mouseLocation.x }
 }
 
-/// The orb that is Rafi on the screen: one click talks or stops, a double
+/// The orb, a steering wheel, that is Rafi on the screen: one click talks or stops, a double
 /// click stretches it into a text field, a drag moves it.
 final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     static let height: CGFloat = 112, openWidth: CGFloat = 700
@@ -68,7 +70,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
         colorspace = CGColorSpace(name: CGColorSpace.sRGB)  // else a wide display makes the paint gaudy
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         layer?.isOpaque = false
-        layerContentsPlacement = .top  // the circle stays put while the window grows
+        layerContentsPlacement = .top  // the wheel stays put while the window grows
         delegate = self
         buildField()
         setAccessibilityElement(true)
@@ -192,6 +194,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime()
+        motion.follow(x: actions.pointer(), now - last)
         motion.advance(min(0.05, now - last), voice: motion.mode == .open ? 0 : actions.level())
         last = now
         let shown = motion.mode == .open ? max(0, min(1, (motion.open.value - 0.72) / 0.26)) : 0

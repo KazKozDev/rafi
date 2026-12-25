@@ -63,6 +63,8 @@ public enum Theme {
     /// command bar.
     public enum Typography {
         public static let title = Font.system(size: 20, weight: .semibold)
+        /// The name of a page of Settings, over a stroke of paint.
+        public static let page = Font.system(size: 15, weight: .medium, design: .serif)
         public static let prompt = Font.system(size: 15)
         public static let headline = Font.system(size: 13, weight: .semibold)
         public static let body = Font.system(size: 13)

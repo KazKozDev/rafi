@@ -470,7 +470,7 @@ enum AppWindows {
     }
 }
 
-/// Menu-bar icon: template outline, with an orange dot during tasks or microphone capture.
+/// Menu-bar icon: a template, with an orange dot during tasks or microphone capture.
 final class RafiPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -481,11 +481,9 @@ enum StatusIcon {
         let size = NSSize(width: RafiMark.side, height: RafiMark.side)
         let img = NSImage(size: size, flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            (running ? NSColor.labelColor : NSColor.black).setStroke()
-            ctx.setLineWidth(RafiMark.line)
-            ctx.setLineCap(.round)
+            (running ? NSColor.labelColor : NSColor.black).setFill()
             ctx.addPath(RafiMark.path())
-            ctx.strokePath()
+            ctx.fillPath()
             if running {
                 NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()

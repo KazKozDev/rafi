@@ -22,7 +22,8 @@ struct OrbBar: NSViewRepresentable {
     private func update(_ v: OrbView) {
         v.actions = OrbActions(press: { state.orbPressed() }, open: { state.commandOpen = true }, close: { state.commandOpen = false },
                                closed: closed, flat: flat, submit: { state.submitDraft() }, type: { state.draft = $0 },
-                               moved: moved, menu: menu, level: { [model = state.overlay.model] in model.micLevel })
+                               moved: moved, menu: menu, level: { [model = state.overlay.model] in model.micLevel },
+                               pointer: { [model = state.overlay.model] in model.visible ? model.pose.tip.x : NSEvent.mouseLocation.x })
         v.show(mode: state.orbMode, hears: state.live, card: card, text: state.draft, hint: state.promptHint, help: state.orbHelp)
     }
 }

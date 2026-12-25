@@ -43,7 +43,7 @@ struct DisclosureView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Data access").font(T.title).accessibilityAddTraits(.isHeader)
+            PageTitle("Data access")
             SharingSummary(state: state)
             HStack(spacing: 12) {
                 Spacer()

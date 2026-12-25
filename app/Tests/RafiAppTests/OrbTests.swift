@@ -152,3 +152,39 @@ private func settled(_ mode: OrbMode, from m: OrbMotion = OrbMotion()) -> OrbMot
     let hit = try #require(v.hitTest(place))
     #expect(hit !== v && hit.isDescendant(of: v.field))
 }
+
+/// Moves the pointer at `speed` points a second for a second while it works.
+private func steered(_ speed: Double) -> OrbMotion {
+    var m = settled(.working)
+    for i in 0..<60 { m.follow(x: 500 + speed * Double(i) / 60, 1 / 60); m.advance(1 / 60) }
+    return m
+}
+
+@Test func theWheelTurnsWhereThePointerGoes() {
+    // Reduce Motion keeps it still.
+    guard !OrbMotion().calm else { return }
+    #expect(steered(900).steer.value > 0.4)
+    #expect(steered(-900).steer.value < -0.4)
+}
+
+@Test func theWheelLetsGoWhenThePointerRests() {
+    var m = steered(900)
+    for _ in 0..<180 { m.follow(x: 5, 1 / 60); m.advance(1 / 60) }
+    m = settled(.open, from: m)
+    #expect(abs(m.pull) < 0.05 && abs(m.steer.value) < 0.02)
+}
+
+@Test func theWheelTurnsOnceAndTheRingIsDrawnWhenItWakesUp() {
+    var m = settled(.idle)
+    guard !m.calm else { return }
+    m.mode = .listening
+    m.advance(1 / 60)
+    #expect(m.uniforms(view: .zero, scale: 1).wake < 0.1)
+    m = settled(.listening, from: m)
+    #expect(m.uniforms(view: .zero, scale: 1).wake == 1)
+    // Between two tasks it goes on listening, it does not wake up again.
+    m = settled(.working, from: m)
+    m.mode = .listening
+    m.advance(1 / 60)
+    #expect(m.uniforms(view: .zero, scale: 1).wake == 1)
+}
