@@ -48,20 +48,6 @@ The first run asks for the key and for three permissions: Screen Recording, Acce
 
 For two minutes after a spoken request you can go on without the wake word. Answers come in writing; to hear them, turn on Settings > Voice > Speak responses aloud.
 
-## Control Mac apps by voice
-
-Some things to start with:
-
-| Say or type | Rafi does |
-|---|---|
-| "open Calculator" | Opens the app |
-| "scroll down" | Scrolls under the pointer |
-| "next tab" | Presses Control-Tab |
-| "zoom in" | Presses Command-Plus |
-| "type hello" | Types it where the cursor is |
-
-Typed, these short commands run at once, without a model. Everything you say, and anything longer, goes to the model: it looks at the screen, acts, and looks again.
-
 ## What it can do without asking
 
 - **It works on its own**, but asks before it sends a message, deletes, pays or enters credentials. With Settings > Behavior > Autonomy on Autonomous, only deleting still asks.
