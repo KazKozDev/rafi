@@ -79,16 +79,14 @@ struct BottomStrip<Content: View>: View {
     }
 }
 
-/// A page that scrolls above its footnotes. `foot` stays just above their line.
-struct FootnotedPage<Content: View, Foot: View>: View {
+/// A page that scrolls above its footnotes.
+struct FootnotedPage<Content: View>: View {
     @ViewBuilder var content: Content
-    @ViewBuilder var foot: Foot
     @State private var notes: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView { content.environment(\.footnotes, notes) }
-            foot.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PageLook.margin)
             BottomStrip(line: !notes.isEmpty) {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { index, note in

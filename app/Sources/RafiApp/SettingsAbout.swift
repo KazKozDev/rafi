@@ -8,22 +8,19 @@ struct SettingsAbout: View {
     @ObservedObject var state: AppState
     @ViewState private var reportNote: String?
 
-    /// The names, the author's line included, share one column.
-    static let nameWidth: CGFloat = 50
-    static let columnGap: CGFloat = 20
-
+    private static let github = URL(string: "https://github.com/KazKozDev")!
     private static let opening = "First we typed. Then we clicked. Now we ride."
     private static let whatItIs = "Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse."
     private static let closing = "This is vibe riding. Hop on."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(Self.opening).font(T.headline).foregroundStyle(P.ink)
-            Text(Self.whatItIs).lineSpacing(4).foregroundStyle(P.ink2)
-            Text(Self.closing).font(T.headline).foregroundStyle(P.ink)
+            Text(Self.opening)
+            Text(Self.whatItIs).lineSpacing(4)
+            Text(Self.closing)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        Grid(alignment: .leading, horizontalSpacing: Self.columnGap, verticalSpacing: 10) {
+        .foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
             line("Version") { Text(Rafi.version).textSelection(.enabled) }
             line("License") { Text("Free for noncommercial use") }
             line("Logs") { TextLink("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([state.brain.logURL]) } }
@@ -34,28 +31,17 @@ struct SettingsAbout: View {
                     if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
                 }
             }
+            line("GitHub") {
+                TextLink("KazKozDev", underlined: false) { NSWorkspace.shared.open(Self.github) }.accessibilityLabel("KazKozDev on GitHub")
+            }
         }
     }
 
     private func line(_ name: String, note: String? = nil, @ViewBuilder value: () -> some View) -> some View {
         GridRow(alignment: .firstTextBaseline) {
-            RowTitle(title: name, note: note).frame(minWidth: Self.nameWidth, alignment: .leading)
+            RowTitle(title: name, note: note)
             value().foregroundStyle(P.ink2)
         }
-    }
-}
-
-/// Who made Rafi, at the bottom of About. Opens the GitHub profile.
-struct AuthorLink: View {
-    private static let github = URL(string: "https://github.com/KazKozDev")!
-
-    var body: some View {
-        HStack(spacing: SettingsAbout.columnGap) {
-            Text("GitHub").foregroundStyle(P.ink).frame(minWidth: SettingsAbout.nameWidth, alignment: .leading)
-            TextLink("KazKozDev", underlined: false) { NSWorkspace.shared.open(Self.github) }
-                .foregroundStyle(P.ink2).accessibilityLabel("KazKozDev on GitHub")
-        }
-        .font(T.body)
     }
 }
 

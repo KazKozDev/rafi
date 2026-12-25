@@ -213,10 +213,11 @@ extension View {
 
 /// The drawn part of every switch.
 struct SwitchKnob: View {
+    static let width: CGFloat = 32
     let isOn: Bool
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill(isOn ? P.accent : P.ink.opacity(0.16)).frame(width: 32, height: 19)
+            Capsule().fill(isOn ? P.accent : P.ink.opacity(0.16)).frame(width: Self.width, height: 19)
             Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
                 .frame(width: 17, height: 17).padding(1)
         }
@@ -227,11 +228,15 @@ struct SwitchKnob: View {
 /// Switch in the accent colour in every window state (the system switch greys out
 /// in inactive windows, which reads as "off").
 struct CanopySwitch: ToggleStyle {
+    /// Only the switch, for a row that has a name and another control already.
+    var alone = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         HStack {
-            configuration.label.foregroundStyle(P.ink)
-            Spacer()
+            if !alone {
+                configuration.label.foregroundStyle(P.ink)
+                Spacer()
+            }
             Button { configuration.isOn.toggle() } label: {
                 SwitchKnob(isOn: configuration.isOn)
             }

@@ -360,19 +360,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         live.toolTip = state.liveActionTitle
         live.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
         m.addItem(live)
-        let models = NSMenu()
-        models.autoenablesItems = false
-        for engine in BrainLaunch.providers {
-            let item = NSMenuItem(title: engine.title, action: #selector(chooseModelFromMenu(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = engine.name
-            item.state = state.provider == engine.name ? .on : .off
-            models.addItem(item)
-        }
-        let modelItem = NSMenuItem(title: "Model: \(state.engine.title)", action: nil, keyEquivalent: "")
-        modelItem.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
-        modelItem.submenu = models
-        m.addItem(modelItem)
         m.addItem(.separator())
         let history = m.addItem(withTitle: "History", action: #selector(openHistoryWindow), keyEquivalent: "")
         history.target = self
@@ -392,10 +379,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func toggleLiveFromMenu() { state.setLive(!state.live) }
-
-    @objc func chooseModelFromMenu(_ sender: NSMenuItem) {
-        if let name = sender.representedObject as? String { state.chooseModel(name) }
-    }
 
     @objc func openHistoryWindow() { show("history") }
     @objc func openSettingsWindow() { show("settings") }

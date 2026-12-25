@@ -106,8 +106,6 @@ struct SettingsView: View {
             }
             .padding(.horizontal, PageLook.margin).padding(.top, Self.top).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-        } foot: {
-            if pane == .about { AuthorLink().padding(.bottom, 10) }
         }
         .id(pane)  // a new page starts at its top
         .scrollBounceBehavior(.basedOnSize)

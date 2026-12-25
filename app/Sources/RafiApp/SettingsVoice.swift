@@ -10,6 +10,7 @@ struct SettingsVoice: View {
     @ViewState private var sample = VoiceSample()
     @ViewState private var sampleFailed = false
 
+    private static let switchGap: CGFloat = 10
     static let timeouts: [(title: String, seconds: TimeInterval)] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300)]
 
     var body: some View {
@@ -25,14 +26,16 @@ struct SettingsVoice: View {
 
     private var wakeWord: some View {
         PageSection {
-            PageToggle("Listen for the name", note: "Wake word detection runs locally on your Mac.", isOn: $state.listensForName)
-            PageRow("Wake word") {
-                TextField("", text: $nameDraft).rowField()
-                    .accessibilityLabel("Wake word").onSubmit(saveName)
+            PageRow("Wake word", note: "Wake word detection runs locally on your Mac.") {
+                HStack(spacing: Self.switchGap) {
+                    TextField("", text: $nameDraft).rowField(width: PageLook.controlWidth - SwitchKnob.width - Self.switchGap)
+                        .accessibilityLabel("Wake word").onSubmit(saveName)
+                        .disabled(!state.listensForName).opacity(state.listensForName ? 1 : PageLook.disabledOpacity)
+                    Toggle("Listen for the wake word", isOn: $state.listensForName).toggleStyle(CanopySwitch(alone: true))
+                }
             }
-            .disabled(!state.listensForName)
             PageToggle("Continuous conversation",
-                       note: "Go on without the name. Your model gets the text, to tell whether it is for Rafi.",
+                       note: "Go on without the wake word. Your model gets the text, to tell if it is for Rafi.",
                        isOn: Binding(get: { state.companion.followUp != nil },
                                      set: { state.companion.followUp = $0 ? FollowUp.standardWindow : nil }))
                 .disabled(!state.listensForName)
