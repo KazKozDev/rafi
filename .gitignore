@@ -19,3 +19,6 @@ dist/
 .pytest_cache/
 *.sqlite
 .serena/
+
+# The archive for another Mac: holds live API keys (transfer/pack.sh)
+/transfer/
