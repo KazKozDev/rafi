@@ -95,10 +95,10 @@ def test_only_one_control_with_that_exact_name_counts():
 
 def test_only_a_name_the_app_gives_is_matched_without_the_model():
     page = [element("Create"), element("Write with Siri", 90)]
-    for said in ("create", "Create button"):
-        assert match_ax(said, page)[0]["title"] == "Create"
-    for said in ("the empty area below Write with Siri", "second Create", "Creat", ""):
-        assert match_ax(said, page) is None
+    for name in ("create", "Create button"):
+        assert match_ax(name, page)[0]["title"] == "Create"
+    for name in ("the empty area below Write with Siri", "second Create", "Creat", ""):
+        assert match_ax(name, page) is None
     assert match_ax("Create", [element("Create"), element("Create", 90)]) is None  # two: the model looks
 
 

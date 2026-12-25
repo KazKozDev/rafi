@@ -194,10 +194,7 @@ mod tests {
         assert_eq!(bind_error(bind.clone(), DEFAULT_APP_ID, &Ok(())), bind);
         let e = bind_error(bind, "ai.rafi.app", &Err("App info not found".into()));
         assert!(e.starts_with("An app id is required; registering"), "{e}");
-        assert!(
-            e.contains("ai.rafi.app.desktop") && e.contains("RAFI_APP_ID"),
-            "{e}"
-        );
+        assert!(e.contains("ai.rafi.app.desktop") && e.contains("RAFI_APP_ID"), "{e}");
     }
     use rafi_client_core::safety::{Decision, InputArbiter};
 

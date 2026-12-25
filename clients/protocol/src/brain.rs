@@ -171,6 +171,8 @@ pub struct ClientState {
     pub frontmost_bundle: Option<String>,
     pub pointer: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu_shortcuts: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<AxFocus>,
     /// While the client holds frames (a password field it cannot hide, or
     /// no Accessibility access): the reason, and since when.
@@ -213,8 +215,6 @@ pub struct LiveStart {
     pub qwen_audio: Option<bool>,
     #[serde(default, rename = "earlyNavigation", skip_serializing_if = "Option::is_none")]
     pub early_navigation: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instructions: Option<String>,
     /// Spoken replies are opt-in: anything but true keeps the voice silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<bool>,
@@ -224,6 +224,9 @@ pub struct LiveStart {
     /// Close Live by itself once the request is done.
     #[serde(default, rename = "autoClose", skip_serializing_if = "Option::is_none")]
     pub auto_close: Option<bool>,
+    /// What the user calls Rafi, so the model tells the name from a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// One row of the accessibility table. Role and names are untrusted app text.

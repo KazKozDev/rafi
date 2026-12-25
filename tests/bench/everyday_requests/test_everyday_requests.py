@@ -116,10 +116,13 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
                 while s.job is None:
                     await asyncio.sleep(0.01)
                 while True:
+                    # Read before the wait: the last task.updated can arrive right
+                    # after a timeout, just as the job ends.
+                    finished = s.job.done()
                     try:
                         raw = await asyncio.wait_for(ws.recv(), 0.05)
                     except TimeoutError:
-                        if s.job.done():
+                        if finished:
                             return
                         continue
                     if isinstance(raw, bytes):

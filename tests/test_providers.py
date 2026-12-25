@@ -187,9 +187,7 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
     monkeypatch.chdir(tmp_path)
     for var in ("RAFI_PROVIDER",):
         monkeypatch.delenv(var, raising=False)
-    (tmp_path / "rafi.toml").write_text(
-        'max_turns = 3\nprovider = "gemini:gemini-3.5-flash-lite"\n', encoding="utf-8"
-    )
+    (tmp_path / "rafi.toml").write_text('max_turns = 3\nprovider = "gemini:gemini-3.5-flash-lite"\n', encoding="utf-8")
     cfg = load_config()
     defaults = Config()
     assert cfg.max_turns == 3  # harmless settings still apply

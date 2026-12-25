@@ -252,11 +252,16 @@ ci-secrets: tools-gitleaks
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
 # and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny.
+# Each ignored id names one advisory and why; any other advisory fails the gate.
+# CVE-2026-137940 (pillow): a crash in ImageMath's divide and modulo, which Rafi
+# never calls. Every release up to 13.0.0, the latest, has it. Plan: move to the
+# first fixed Pillow, then delete the id.
+PILLOW_IGNORES := --ignore-vuln CVE-2026-137940
 ci-deps: tools-python tools-cargo-deny
 	$(TPY)/python scripts/ci/gate.py pins --out .scratch/ci/pins.txt
-	$(TPY)/pip-audit --strict --progress-spinner off --no-deps --disable-pip -r .scratch/ci/pins.txt
+	$(TPY)/pip-audit --strict --progress-spinner off --no-deps --disable-pip $(PILLOW_IGNORES) -r .scratch/ci/pins.txt
 	@if [ -f scripts/brain-lock.txt ]; then \
-		$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r scripts/brain-lock.txt; fi
+		$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip $(PILLOW_IGNORES) -r scripts/brain-lock.txt; fi
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r scripts/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
 

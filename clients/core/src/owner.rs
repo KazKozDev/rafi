@@ -280,8 +280,8 @@ mod tests {
     }
 
     // Computed with the brain's own owner_proof (server/__init__.py).
-    const PY_APP: &str = "ebd784b515834855a36165a75c4caab2b5b93be042d0ef5a6755a9671a2dfb96";
-    const PY_BRAIN: &str = "d1b21455b49acb0e2836ac16117a03d487fcf0878c5d432d42fd1facbca1a336";
+    const PY_APP: &str = "9cb4d9a9e51735cf88dcdc162a664d0d3644b72cbeea121324058a5e4e85efdc";
+    const PY_BRAIN: &str = "0cb3cb21eccc8b07475dbe47ac68ad773ad9f9d3395dc541260203b73f068cdf";
 
     #[test]
     fn random_hex_is_fresh_and_long_enough_for_the_brain() {

@@ -84,7 +84,7 @@ struct BottomStrip<Content: View>: View {
 /// A page that scrolls above its footnotes.
 struct FootnotedPage<Content: View>: View {
     @ViewBuilder var content: Content
-    @State private var notes: [String] = []
+    @ViewState private var notes: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {

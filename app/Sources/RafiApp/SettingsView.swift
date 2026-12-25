@@ -51,7 +51,7 @@ struct SettingsView: View {
 
     @ObservedObject var state: AppState
     @ViewState var pane: Pane = .general
-    @State private var cursorCleared = false
+    @ViewState private var cursorCleared = false
     @ViewState private var permissions = InputReadiness.Permissions(screenRecording: true, accessibility: true, microphone: .allowed)
 
     var body: some View {
@@ -147,7 +147,7 @@ private struct SidebarTab: View {
     let item: SettingsView.Pane
     let selected: Bool
     let action: () -> Void
-    @State private var hovered = false
+    @ViewState private var hovered = false
 
     @ViewBuilder private var icon: some View {
         if let image = item.image {

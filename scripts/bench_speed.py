@@ -127,6 +127,11 @@ class Scenario:
     transcript: str  # the request, sent as text when the speech ends
     script: str  # the scripted planner's replies (one turn per "---")
     expect: str  # how success is checked: "search", "answer", "scroll", "find"
+    # The scripted decider's one answer to "is the task complete?", asked after
+    # every action (early_done_threshold, 0.8) and at the end (done_threshold,
+    # 0.5). A scenario with several actions answers between the two, or the
+    # task would end after its first action.
+    step_done: float = 0.95
 
 
 SCENARIOS = {
@@ -137,6 +142,7 @@ SCENARIOS = {
             "Type Jev into the search field, then press the Search button.",
             'type #1 "Jev"\n---\npress #2\n---\ndone "searched for Jev"\n',
             "search",
+            step_done=0.6,
         ),
         Scenario(
             "answer",
@@ -606,7 +612,7 @@ async def _run_all(args) -> dict:
                     RAFI_FAKE_TTFT_MS=str(args.ttft_ms * jitter()),
                     RAFI_FAKE_CHUNK_MS="10",
                     RAFI_FAKE_DECIDE_MS=str(args.decide_ms),
-                    RAFI_FAKE_ANSWERS=json.dumps({"step_done": 0.95, "risk": 0, "needs_replan": 0.05}),
+                    RAFI_FAKE_ANSWERS=json.dumps({"step_done": sc.step_done, "risk": 0, "needs_replan": 0.05}),
                 )
                 pcm = mix_noise(pcm_clean, rng)
                 before = set(runs_dir.glob("*.jsonl")) if runs_dir.exists() else set()

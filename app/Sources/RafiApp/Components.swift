@@ -67,7 +67,7 @@ struct PrimaryButton: ButtonStyle {
 
 struct SecondaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
+    @ViewState private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(T.body).foregroundStyle(P.ink).fixedSize()  // the text beside it wraps, never a button
             .padding(.horizontal, ButtonLook.padding).frame(minHeight: ButtonLook.height)
@@ -82,7 +82,7 @@ struct SecondaryButton: ButtonStyle {
 struct LinkButton: ButtonStyle {
     var strong = false
     @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
+    @ViewState private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(T.body).foregroundStyle(strong || hovered ? P.ink : P.ink2)
             .frame(minHeight: ButtonLook.height)
@@ -95,7 +95,7 @@ struct LinkButton: ButtonStyle {
 /// An icon alone: add or remove a key, the command bar's icons.
 struct GlyphButton: ButtonStyle {
     var active = false
-    @State private var hovered = false
+    @ViewState private var hovered = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(T.body)
             .foregroundStyle(active ? P.surface : hovered ? P.ink : P.ink2)

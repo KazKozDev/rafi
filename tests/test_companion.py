@@ -8,6 +8,7 @@ import json
 from rafi.providers.fake import FakeProvider
 from rafi.server.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
 
+from brain_host import as_brain_host
 from test_server import ack, client, frame, send, until
 
 
@@ -311,9 +312,11 @@ def test_reactivation_keeps_the_original_origin(monkeypatch):
     asyncio.run(run())
 
 
-def test_insert_limit_matches_the_app():
+def test_insert_limit_matches_the_app(monkeypatch):
     # The app caps Insert at 2000 Unicode scalars (Python code points): exactly
-    # that is accepted, one more is refused.
+    # that is accepted, one more is refused. As a Mac brain: a Windows one
+    # types at most WINDOWS_TYPE_CHARS in one line (server/dispatch.py).
+    as_brain_host(monkeypatch, "macos")
     thumb = "\U0001f44d\U0001f3fd"  # 1 grapheme, 2 code points
     assert len(insert_text(thumb * 1000)) == 2000
 

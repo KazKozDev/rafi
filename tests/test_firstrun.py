@@ -138,9 +138,7 @@ def test_serve_says_where_the_key_came_from(monkeypatch):
 def test_serve_without_key_says_who_should_supply_it(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("RAFI_APP_KEYS", "")  # started by the app, nothing saved
-    assert (
-        "not saved in Rafi.app" in serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]
-    )
+    assert "not saved in Rafi.app" in serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]
     monkeypatch.delenv("RAFI_APP_KEYS")  # started by hand
     monkeypatch.setattr("sys.platform", "darwin")
     note = serve_notes(Config(provider="dashscope:qwen3.8-omni-flash", decider="local"))[-1]

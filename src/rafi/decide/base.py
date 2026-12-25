@@ -97,10 +97,7 @@ def target(options: list[str]) -> Question:
     return Question(
         name="target",
         kind="choice",
-        instructions=(
-            "The user referred to something on screen. "
-            "Which candidate element do they most likely mean?"
-        ),
+        instructions=("The user referred to something on screen. Which candidate element do they most likely mean?"),
         options=options,
     )
 

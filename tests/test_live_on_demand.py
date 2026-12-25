@@ -1086,10 +1086,10 @@ def test_the_user_can_break_in_on_the_voice_when_the_microphone_has_no_echo(monk
         s, agent, _ = await working_agent(monkeypatch)
         agent.speak = True
         try:
-            agent.echo, echo = None, agent.echo
+            agent.echo = None
             await agent._on_event(LiveEvent("audio_out", audio=bytes(20 * 24_000)))
             assert agent._deaf()
-            agent.echo = echo
+            agent.echo = Mock()  # the canceller's library is installed on macOS only
             agent.reply_due = True  # the model is still making the rest of the voice
             assert not agent._deaf()
             await agent._on_event(LiveEvent("activity", active=True))

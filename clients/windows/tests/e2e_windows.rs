@@ -69,8 +69,8 @@ fn lines(child: &mut Child) -> Receiver<String> {
 /// RAFI_PYTHON fails the test, so a CI step without it cannot pass by
 /// skipping.
 fn brain(script: &PathBuf) -> (Proc, String) {
-    let python = std::env::var("RAFI_PYTHON")
-        .expect("RAFI_WINDOWS_E2E=1 needs RAFI_PYTHON: a Python with the brain installed");
+    let python =
+        std::env::var("RAFI_PYTHON").expect("RAFI_WINDOWS_E2E=1 needs RAFI_PYTHON: a Python with the brain installed");
     let root = repo();
     let data = root.join(".scratch").join("fake-brain-windows");
     std::fs::create_dir_all(&data).unwrap();

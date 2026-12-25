@@ -125,7 +125,7 @@ def test_the_user_is_heard_while_the_executor_works(monkeypatch, echo):
         s, agent, _, ended = await helped_agent(monkeypatch)
         try:
             agent.does = agent.at_work = agent.half_duplex = True
-            agent.echo = agent.echo if echo else None
+            agent.echo = Mock() if echo else None  # the canceller's library is installed on macOS only
             assert not agent._deaf()
             agent.playing_until = s.clock.now() + 5  # it speaks: without a canceller it would hear itself
             assert agent._deaf() is not echo

@@ -759,11 +759,7 @@ mod tests {
                 "missing_key",
                 "No key for Alibaba DashScope. Run export DASHSCOPE_API_KEY=<your key>, then start Rafi from that terminal.",
             ),
-            (
-                "rafi-linux/0.2",
-                "dry_run_only",
-                "The demo model only runs in dry run.",
-            ),
+            ("rafi-linux/0.2", "dry_run_only", "The demo model only runs in dry run."),
         ];
         for (client, code, message) in cases {
             let (transport, mut brain) = mem_pair();

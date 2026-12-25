@@ -20,9 +20,9 @@ struct PopoverView: View {
     /// The window is as small as the orb while there is nothing to read, so it
     /// never takes a click meant for what is under it. It gets its full size
     /// before the shape grows, and gives it back after the shape has shrunk.
-    @State private var stretched = false
-    @State private var held: CGFloat = 0
-    @State private var confirming = false
+    @ViewState private var stretched = false
+    @ViewState private var held: CGFloat = 0
+    @ViewState private var confirming = false
     private var hasCard: Bool { confirming || problem != nil || state.answer != nil }
     /// The open field has a cross already: there is never a second one.
     private var hasCross: Bool { state.answer != nil && !state.commandOpen }

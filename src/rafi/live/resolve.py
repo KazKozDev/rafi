@@ -23,6 +23,7 @@ from ..elements import PRESSABLE, ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
+
 def words(text: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[^\W_]+", text.casefold()))
 

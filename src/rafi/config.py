@@ -232,7 +232,8 @@ class Config:
 
     # live mode (docs/live.md)
     live_provider: str = "qwen:qwen3.8-omni-flash-realtime"
-    grounder: str = ""  # "" = the Live engine's own; "none" = the app's element list only; "lfm3:computer-use" = on this computer
+    # "" = the Live engine's own; "none" = the app's element list only; "lfm3:computer-use" = on this computer
+    grounder: str = ""
     # Who acts on a request: "tools" = the Live model calls act, a thinking model
     # helps when it is stuck; "stream" = one model writes lines that run at once;
     # "realtime" = the realtime model itself acts, in one conversation per task.
