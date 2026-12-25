@@ -98,6 +98,7 @@ Pick the model in Settings > Intelligence. Options for the config file are in [d
 - The name is heard only in languages for which macOS has an on-device speech model.
 - Windows and Linux clients are in [clients/](clients/README.md) and are experimental.
 - Free for personal and other noncommercial use; commercial use needs a paid license from [KazKozDev](https://github.com/KazKozDev). The code is source-available, not open source.
+- Rafi grew out of [Rafi](https://github.com/walidboulanouar/rafi); the parts that come from it stay under the MIT License, see [LICENSE](LICENSE).
 
 <details>
 <summary>Development</summary>
