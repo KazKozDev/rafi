@@ -21,3 +21,4 @@
 - [ ] Safety rules hold: `rafi run` is a dry run without `--live`, Esc twice stops everything, secure text fields are never read,
       sends, deletes, purchases, payments and credentials still ask first.
 - [ ] Docs updated for anything a user or contributor will notice.
+- [ ] I wrote this change and agree to "License of contributions" in CONTRIBUTING.md.

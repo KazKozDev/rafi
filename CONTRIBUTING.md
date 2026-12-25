@@ -81,8 +81,18 @@ changes, so every change goes through the same steps:
 ## License of contributions
 
 Rafi is free for noncommercial use and sold for commercial use ([LICENSE](LICENSE)).
-By sending a change you confirm that it is yours to give, and allow KazKozDev
-to distribute it under both the noncommercial and the commercial license.
+You keep the copyright to what you write. By sending a change you:
+
+- confirm that it is yours to give: you wrote it, and nobody else, such as an
+  employer, has a claim to it;
+- give KazKozDev a permanent, worldwide, free and irrevocable license to use,
+  change and distribute it as part of Rafi, and to sublicense it, under the
+  noncommercial license, a commercial one, or any other license Rafi moves
+  to later;
+- give the same permission for any patent of yours that the change needs.
+
+If part of a change comes from somewhere else, name the source and its license
+in the pull request.
 
 ## Rules
 
