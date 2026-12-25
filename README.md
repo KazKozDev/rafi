@@ -18,18 +18,7 @@ macOS 14+ · Needs a DashScope key · Your screen goes to the model you pick · 
 
 You need a [DashScope key](https://modelstudio.console.alibabacloud.com) from Alibaba Cloud, which bills you for use.
 
-**Download:** get `Rafi.dmg` from [Releases](https://github.com/KazKozDev/rafi/releases) (Apple silicon) and drag Rafi to Applications.
-
-The app has no Apple developer signature and is not notarized, so macOS puts it in quarantine and refuses to open it. Take it out once, in Terminal:
-
-```bash
-/usr/bin/xattr -dr com.apple.quarantine /Applications/Rafi.app
-open /Applications/Rafi.app
-```
-
-Do this only for a copy from the Releases page; its checksum is in `SHA256SUMS` there. Without Terminal: try to open the app, then System Settings > Privacy & Security > Open Anyway.
-
-**Or build it.** You need the Command Line Tools with Swift 6 (`xcode-select --install`) and Python 3.11+ or [uv](https://docs.astral.sh/uv/):
+Rafi has no ready-made download: you build it on your own Mac, from code you can read first. Have the Command Line Tools with Swift 6 (`xcode-select --install`) and [uv](https://docs.astral.sh/uv/) or Python 3.12+, then run:
 
 ```bash
 git clone https://github.com/KazKozDev/rafi.git
@@ -37,6 +26,10 @@ cd rafi
 make app
 open app/build/Rafi.app
 ```
+
+**Why no download?** Rafi has no Apple developer signature, and an app that sees your screen and moves your mouse should not ask you to switch off a macOS warning. An app you build yourself opens without one. `make app` signs it with a certificate that stays on your Mac, so macOS keeps its permissions when you rebuild.
+
+Keep the `rafi` folder: the app runs its Python part from there. To update, quit Rafi, then run `git pull && make app` in that folder.
 
 The first run asks for the key and for three permissions: Screen Recording, Accessibility and Microphone. After that Rafi lives in the menu bar: click its icon to bring up the steering wheel, right-click for Settings.
 
@@ -139,7 +132,7 @@ protocol/       the messages between the brain and its clients
 <div align="center">
 
 ![macOS](https://img.shields.io/badge/macOS_14+-333?style=flat-square&logo=apple&logoColor=fff)
-![Python](https://img.shields.io/badge/Python_3.11+-333?style=flat-square&logo=python&logoColor=fff)
+![Python](https://img.shields.io/badge/Python_3.12+-333?style=flat-square&logo=python&logoColor=fff)
 ![Swift](https://img.shields.io/badge/Swift_6-333?style=flat-square&logo=swift&logoColor=fff)
 ![License](https://img.shields.io/badge/PolyForm_Noncommercial-333?style=flat-square)
 

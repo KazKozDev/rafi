@@ -1,9 +1,9 @@
-"""Nothing in the brain calls asyncio.wait_for. On Python 3.11 (supported,
-see requires-python) wait_for drops a cancel that lands in the same loop step
+"""Nothing in the brain calls asyncio.wait_for. On Python 3.11 (no
+longer supported) wait_for drops a cancel that lands in the same loop step
 as the awaited result. A planner turn the brain cancelled (an early done) then
 carries on, and the brain waits forever for it. Code uses asyncio.timeout
 around the await instead. CI runs a newer Python, where wait_for no longer
-drops it, so this check stands in for a 3.11 run."""
+drops it, so this check keeps the rule."""
 
 from __future__ import annotations
 

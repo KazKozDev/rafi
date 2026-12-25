@@ -97,6 +97,9 @@ class Feed:
 
     @property
     def releases_page(self) -> str:
+        """Empty without a feed repository: the app then offers no link."""
+        if not self.repo:
+            return ""
         return f"{self.download_base}/{self.repo}/releases"
 
     def asset_url(self, tag: str, name: str) -> str:
@@ -420,8 +423,8 @@ def check(
         return {
             **base,
             "status": "no_key",
-            "message": "This build has no update key, so it cannot verify updates. Download new versions "
-            "from the releases page.",
+            "message": "This Rafi was built from source and does not update itself. To update, run in the Rafi "
+            "folder: git pull && make app",
         }
     found = _find(feed, current, platform, keys, timeout)
     if isinstance(found, dict):

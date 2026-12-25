@@ -9,7 +9,7 @@ description = "AI voice agent for macOS that controls your desktop"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [{ name = "KazKozDev" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
@@ -107,7 +107,7 @@ addopts = "-q"
 # the repo; files ignored by git are skipped.
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 # Correctness first: syntax and runtime errors, undefined and unused names,
@@ -123,7 +123,7 @@ line-ending = "lf"
 # Type check in report-only mode (make ci-types prints the count, never fails)
 # until the count reaches zero; then make ci-lint runs it as a gate.
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 files = ["src/rafi"]
 ignore_missing_imports = true
 warn_unused_configs = true

@@ -171,6 +171,13 @@ def test_empty_or_missing_key_list_means_no_verified_updates_and_no_request(gh, 
         update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys))
 
 
+def test_a_source_build_says_how_to_update_and_offers_no_broken_link():
+    out = update.check("0.2.0", "macos-arm64", update.Feed(repo=""))
+    assert out["status"] == "no_key"
+    assert "git pull && make app" in out["message"]
+    assert out["releases_url"] == ""
+
+
 def test_shipped_key_file_is_valid():
     assert isinstance(update.load_keys(), list)
 

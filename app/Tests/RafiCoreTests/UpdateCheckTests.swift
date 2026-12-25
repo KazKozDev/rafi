@@ -87,6 +87,8 @@ import Testing
             == .failed("The update is not signed by Rafi's update key, so it was refused.", releases: nil))
         let nokey = Data(#"{"status":"no_key","message":"m","releases_url":"https://github.com/o/rafi/releases"}"#.utf8)
         #expect(UpdateCheck.parse(nokey, current: "0.2.0") == .noKey("m", releasesURL: URL(string: "https://github.com/o/rafi/releases")))
+        let source = Data(#"{"status":"no_key","message":"m","releases_url":""}"#.utf8)
+        #expect(UpdateCheck.parse(source, current: "0.2.0") == .noKey("m", releasesURL: nil))
         let nobuild = Data(#"{"status":"no_build","message":"none"}"#.utf8)
         #expect(UpdateCheck.parse(nobuild, current: "0.2.0") == .noBuild("none"))
     }
