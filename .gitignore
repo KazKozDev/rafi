@@ -1,0 +1,33 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.log
+runs/
+.scratch/
+.tools/
+clients/windows/packaging/out/
+.DS_Store
+*.egg-info/
+build/
+.build/
+app/build/
+app/.build/
+dist/
+.pytest_cache/
+*.sqlite
+.serena/
+
+# The archive for another Mac: holds live API keys (transfer/pack.sh)
+/transfer/
+
+# Working notes and research, kept on this Mac only
+*[Ss]kydive*
+*[Ff]reefall*
+/docs/research/
+/PLAN.md
+/findings.md
+/progress.md
+/task_plan.md

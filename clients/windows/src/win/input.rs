@@ -1,0 +1,255 @@
+//! Input. Background mode: window messages posted to the bound target only
+//! (the window under the point, or the target's focused window), checked
+//! against the target's pid and start time; the pointer never moves.
+//! SendInput is only used to let go of a held key (`Input::release_all`).
+
+use std::time::Duration;
+
+use rafi_client_core::backend::Input;
+use rafi_client_core::plan::{Held, PlannedEvent};
+use rafi_client_core::privacy::TargetBinding;
+use rafi_client_core::protocol::Mode;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
+};
+
+use super::probe;
+use crate::background::{self, Msg};
+use crate::keys::{self, EXTRA_INFO, Record};
+use crate::winlist;
+
+/// Holds what the agent holds down, so `release_all` lets go of it.
+#[derive(Default)]
+pub struct WinInput {
+    held: Held,
+    /// The layout the keys in `held` went down with.
+    held_layout: keys::HeldLayout<HKL>,
+}
+
+fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+    move |e| format!("input: {what}: {e}")
+}
+
+/// The window is the bound instance's (same pid, same start time).
+fn owned_by(h: HWND, target: TargetBinding) -> bool {
+    !h.0.is_null() && probe::pid_of(h) == target.pid && probe::start_time(target.pid) == Some(target.start_time)
+}
+
+/// The target's control that takes keys: the thread's focus window; when
+/// that is null (the app is in the background, so Windows reports no
+/// focus), the caret's window, then the thread's active window, then the
+/// topmost window. Each candidate must belong to the target.
+fn focus_window(target: TargetBinding) -> Result<HWND, String> {
+    let windows = probe::windows();
+    let top = winlist::paint_order(&windows, target)
+        .last()
+        .map(|(h, _)| probe::hwnd(*h))
+        .ok_or("off_target_window")?;
+    // A Store app's input thread is its CoreWindow's, not the frame host's.
+    let top = probe::hwnd(probe::owner_of(top).1);
+    // SAFETY: plain queries on a window of the target.
+    unsafe {
+        let thread = GetWindowThreadProcessId(top, None);
+        let mut gui = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let candidates = if GetGUIThreadInfo(thread, &mut gui).is_ok() {
+            [gui.hwndFocus, gui.hwndCaret, gui.hwndActive].map(|h| h.0 as isize)
+        } else {
+            [0; 3]
+        };
+        let h = probe::hwnd(winlist::first_window(&candidates, top.0 as isize));
+        if !owned_by(h, target) {
+            return Err("off_target_window".into());
+        }
+        Ok(h)
+    }
+}
+
+fn post(h: HWND, msg: u32, wparam: usize, lparam: isize) -> Result<(), String> {
+    // SAFETY: PostMessageW copies the values; the window was checked to be the target's.
+    unsafe { PostMessageW(Some(h), msg, WPARAM(wparam), LPARAM(lparam)) }.map_err(err("post"))
+}
+
+fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static str, String> {
+    let msgs = background::messages(events)?;
+    let mut focus: Option<HWND> = None;
+    for m in msgs {
+        match m {
+            Msg::Mouse { msg, x, y, wparam } => {
+                let screen = POINT {
+                    x: x.floor() as i32,
+                    y: y.floor() as i32,
+                };
+                // SAFETY: plain queries; the result is checked before use.
+                let h = unsafe { WindowFromPoint(screen) };
+                if !owned_by(h, target) {
+                    return Err("off_target_window".into());
+                }
+                let mut client = screen;
+                // SAFETY: valid window and out pointer.
+                unsafe {
+                    let _ = ScreenToClient(h, &mut client);
+                }
+                post(h, msg, wparam, background::point_lparam(client.x, client.y))?;
+            }
+            Msg::Wheel { msg, x, y, delta } => {
+                let screen = POINT {
+                    x: x.floor() as i32,
+                    y: y.floor() as i32,
+                };
+                // SAFETY: as above.
+                let h = unsafe { WindowFromPoint(screen) };
+                if !owned_by(h, target) {
+                    return Err("off_target_window".into());
+                }
+                post(
+                    h,
+                    msg,
+                    ((delta as u16) as usize) << 16,
+                    background::point_lparam(screen.x, screen.y),
+                )?;
+            }
+            Msg::Key { msg, vk } => {
+                let h = match focus {
+                    Some(h) => h,
+                    None => *focus.insert(focus_window(target)?),
+                };
+                // SAFETY: a pure mapping call.
+                let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
+                let extended = keys::EXTENDED_VKS.contains(&vk);
+                post(h, msg, vk as usize, background::key_lparam(msg, scan, extended))?;
+            }
+            Msg::Char { unit } => {
+                let h = match focus {
+                    Some(h) => h,
+                    None => *focus.insert(focus_window(target)?),
+                };
+                post(h, background::WM_CHAR, unit as usize, 1)?;
+            }
+            Msg::Sleep { ms } => std::thread::sleep(Duration::from_millis(ms)),
+        }
+    }
+    Ok("pid-events")
+}
+
+fn input(r: &Record) -> Option<INPUT> {
+    Some(match *r {
+        Record::Mouse { dx, dy, data, flags } => INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx,
+                    dy,
+                    mouseData: data as u32,
+                    dwFlags: MOUSE_EVENT_FLAGS(flags),
+                    time: 0,
+                    dwExtraInfo: EXTRA_INFO,
+                },
+            },
+        },
+        Record::Key { vk, scan, flags } => INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(vk),
+                    wScan: scan,
+                    dwFlags: KEYBD_EVENT_FLAGS(flags),
+                    time: 0,
+                    dwExtraInfo: EXTRA_INFO,
+                },
+            },
+        },
+        Record::Sleep { .. } => return None,
+    })
+}
+
+/// One SendInput call; returns how many records Windows accepted.
+fn send(records: &[Record]) -> usize {
+    let inputs: Vec<INPUT> = records.iter().filter_map(input).collect();
+    if inputs.is_empty() {
+        return records.len();
+    }
+    // SAFETY: a slice of fully initialized INPUT records.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize }
+}
+
+/// The virtual screen and the foreground thread's keyboard layout.
+fn screen_and_layout() -> (keys::VirtualScreen, HKL) {
+    // SAFETY: system metrics and the foreground thread's layout are plain reads.
+    unsafe {
+        let screen = [
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        ];
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        (screen, GetKeyboardLayout(thread))
+    }
+}
+
+fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
+    move |c| {
+        let mut units = [0u16; 2];
+        // SAFETY: VkKeyScanExW is a pure lookup in the layout.
+        (c.encode_utf16(&mut units).len() == 1).then(|| unsafe { VkKeyScanExW(units[0], layout) })
+    }
+}
+
+impl Input for WinInput {
+    fn name(&self) -> &'static str {
+        "win32"
+    }
+
+    fn post(
+        &mut self,
+        events: &[PlannedEvent],
+        mode: Mode,
+        target: Option<TargetBinding>,
+    ) -> Result<&'static str, String> {
+        match mode {
+            Mode::Background => background(events, target.ok_or("no_target_app")?),
+        }
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.held.names()
+    }
+
+    fn release_all(&mut self) -> Result<Vec<String>, String> {
+        self.release_with(keys::release_records)
+    }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        self.release_with(keys::let_go_records)
+    }
+}
+
+type Records = fn(&Held, keys::VirtualScreen, &dyn Fn(char) -> Option<i16>) -> Vec<keys::Record>;
+
+impl WinInput {
+    fn release_with(&mut self, records_for: Records) -> Result<Vec<String>, String> {
+        if self.held.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names = self.held.names();
+        let (screen, front_layout) = screen_and_layout();
+        let layout = self.held_layout.for_release(front_layout);
+        let records = records_for(&self.held, screen, &layout_fn(layout));
+        // Forget them either way: retrying a blocked release would only repeat.
+        self.held.clear();
+        if send(&records) < records.len() {
+            return Err(format!("input: Windows blocked releasing {}", names.join(", ")));
+        }
+        Ok(names)
+    }
+}

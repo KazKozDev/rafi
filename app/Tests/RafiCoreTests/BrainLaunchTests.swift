@@ -1,0 +1,204 @@
+import Foundation
+import Testing
+@testable import RafiCore
+
+@Suite struct BrainLaunchTests {
+    static let fake = "sk-or-v1-" + String(repeating: "x", count: 16)  // synthetic, built at runtime
+    @Test func twoEnginesEachWithOneModelForLiveAndCommands() {
+        let engines = BrainLaunch.providers
+        #expect(engines.map(\.title) == ["Qwen Omni", "Gemini Live"])
+        #expect(engines.map(\.fullName) == ["Qwen 3.8 Omni Flash", "Gemini Live 1"])
+        #expect(engines.map(\.live) == ["qwen:qwen3.8-omni-flash-realtime", "gemini-live:gemini-live-1"])
+        #expect(engines.map { BrainLaunch.spec(provider: $0.name) }
+            == ["dashscope:qwen3.8-omni-flash", "gemini:gemini-3.5-flash-lite"])
+        #expect(BrainLaunch.keyAccounts == ["DASHSCOPE_API_KEY", "GEMINI_API_KEY"])
+        // What is heard and what is done go to the same company.
+        for e in engines {
+            #expect(Disclosure.recipient(spec: e.live) == Disclosure.recipients(provider: e.name).first)
+            #expect(!e.about.isEmpty && !e.keyHint.isEmpty)
+        }
+        #expect(BrainLaunch.spec(provider: "Demo") == "fake:demo")
+        #expect(BrainLaunch.provider(named: "Demo").keyAccount == nil)
+        #expect(BrainLaunch.provider(named: "OpenAI").name == ModelChoice.defaultProvider, "a provider that is gone")
+    }
+
+    @Test func brainGetsTheSelectedProvidersKeyNotEveryKey() {
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Alibaba DashScope") == ["DASHSCOPE_API_KEY"])
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Gemini") == ["GEMINI_API_KEY"])
+        #expect(BrainLaunch.brainKeyAccounts(provider: "Local").isEmpty && BrainLaunch.brainKeyAccounts(provider: "Demo").isEmpty)
+        // A report scrubs keys of removed providers that are still saved.
+        #expect(BrainLaunch.everyKeyAccount(stored: ["OPENAI_API_KEY", "GEMINI_API_KEY"])
+            == ["DASHSCOPE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"])
+    }
+
+    @Test func childEnvironmentCarriesKeychainKeysAndStripsInheritedOnes() {
+        // Only keys saved in the app reach its brain.
+        let base = ["PATH": "/usr/bin", "OPENAI_API_KEY": "inherited", "openai_api_key": "lower",
+                    "ANTHROPIC_API_KEY": "inherited-a", "TYPESAFE_API_KEY": "inherited-t",
+                    "RAFI_DEXTER_KEY": "own-server", "RAFI_PROVIDER": "ollama:m"]
+        let env = BrainLaunch.childEnvironment(base: base,
+                                               keys: ["DASHSCOPE_API_KEY": Self.fake, "OPENAI_API_KEY": ""])
+        #expect(env["DASHSCOPE_API_KEY"] == Self.fake)  // saved in the Keychain: still reaches the brain
+        #expect(env["OPENAI_API_KEY"] == nil)  // inherited, and an empty Keychain value adds nothing
+        #expect(env["openai_api_key"] == nil && env["ANTHROPIC_API_KEY"] == nil && env["TYPESAFE_API_KEY"] == nil)
+        // Not a model key: the user's own pointer server and other settings stay.
+        #expect(env["RAFI_DEXTER_KEY"] == "own-server" && env["RAFI_PROVIDER"] == "ollama:m")
+        #expect(env["RAFI_APP_KEYS"] == "DASHSCOPE_API_KEY")
+        #expect(env["RAFI_EXIT_WITH_APP"] == "1" && env["PYTHONUNBUFFERED"] == "1" && env["PATH"] == "/usr/bin")
+        #expect(BrainLaunch.childEnvironment(base: [:], keys: [:])["RAFI_APP_KEYS"] == "")
+        // Every Keychain account is a key name that is stripped when inherited.
+        #expect(BrainLaunch.keyAccounts.allSatisfy { BrainLaunch.isInheritedAPIKeyEnv($0) })
+    }
+
+    @Test func ownerTokenIsFreshAndOnlyInTheChildEnvironment() {
+        let a = BrainLaunch.newOwnerToken(), b = BrainLaunch.newOwnerToken()
+        #expect(a.count == 64 && b.count == 64 && a != b)
+        #expect(a.allSatisfy { $0.isHexDigit })
+        let env = BrainLaunch.childEnvironment(base: ["PATH": "/usr/bin"], keys: [:], ownerToken: a)
+        #expect(env[BrainLaunch.ownerTokenEnv] == a)
+        // A token inherited from the app's own environment never reaches a brain.
+        let stale = BrainLaunch.childEnvironment(base: [BrainLaunch.ownerTokenEnv: b], keys: [:])
+        #expect(stale[BrainLaunch.ownerTokenEnv] == nil)
+        #expect(BrainLaunch.childEnvironment(base: [BrainLaunch.ownerTokenEnv: b], keys: [:], ownerToken: a)[BrainLaunch.ownerTokenEnv] == a)
+    }
+
+    @Test func keyFingerprintChangesWithTheKey() {
+        let a = BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "one"])
+        #expect(a == BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "one", "OPENAI_API_KEY": ""]))
+        #expect(a != BrainLaunch.fingerprint(["DASHSCOPE_API_KEY": "two"]))
+        #expect(a != BrainLaunch.fingerprint([:]))
+    }
+
+    @Test func externalBrainNoteSaysKeysStayInTheApp() {
+        let n = BrainLaunch.externalBrainNote(brainURL: "ws://127.0.0.1:8765/v1/session", provider: "Alibaba DashScope", keySaved: true)
+        #expect(n.contains("already running") && n.contains("started outside the app") && n.contains("DASHSCOPE_API_KEY"))
+        #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "Alibaba DashScope", keySaved: false).contains("outside the app"))
+        #expect(!BrainLaunch.externalBrainNote(brainURL: "u", provider: "Demo", keySaved: true).contains("key"))
+    }
+
+    @Test func redactScrubsKeysAndTokenShapes() {
+        let key = "plain-synthetic-value-42"
+        let t = BrainLaunch.redact("bad \(key) Bearer abcdef123456 sk-or-v1-abcdef123 ?key=AIzaXYZ&alt=sse", secrets: [key, "short"])
+        #expect(!t.contains(key) && !t.contains("abcdef123456") && !t.contains("sk-or") && !t.contains("AIzaXYZ"))
+        #expect(t.contains("Bearer [redacted]") && t.contains("alt=sse") && t.hasPrefix("bad "))
+    }
+
+    @Test func aLongerSecretIsReplacedBeforeAShorterOneItStartsWith() {
+        let short = "prefix-value-1234", long = "prefix-value-1234-and-more-5678"
+        #expect(BrainLaunch.redact("a \(long) b", secrets: [short, long]) == "a [redacted] b")
+    }
+
+    @Test func urlCredentialsAreScrubbedAndTheHostStays() {
+        let proxy = "socks5://" + "bob" + ":" + "p@ss/w0rd" + "@10.0.0.2:1080"  // built at run time for scanners
+        #expect(BrainLaunch.redact("via \(proxy) down", secrets: [])
+            == "via socks5://[redacted]@10.0.0.2:1080 down")
+        #expect(BrainLaunch.redact("see https://example.com/path@v2 ok", secrets: [])
+            == "see https://[redacted]@v2 ok", "the last @ of the token: the same rule as the brain")
+        #expect(BrainLaunch.redact("plain https://example.com/a", secrets: []) == "plain https://example.com/a")
+    }
+
+    @Test func oneModeAlwaysBackground() {
+        #expect(BrainLaunch.provider(named: "Demo").scripted)
+        #expect(BrainLaunch.providers.filter(\.scripted).isEmpty)
+        #expect(InputMode.allCases == [.background])
+    }
+
+    @Test func onlyLocalURLsAreStarted() {
+        let a = BrainLaunch.localEndpoint("ws://127.0.0.1:8765/v1/session")
+        #expect(a?.host == "127.0.0.1" && a?.port == 8765)
+        let b = BrainLaunch.localEndpoint("ws://localhost:9000/v1/session")
+        #expect(b?.host == "127.0.0.1" && b?.port == 9000)
+        #expect(BrainLaunch.localEndpoint("ws://localhost/v1/session")!.port == 8765)
+        #expect(BrainLaunch.localEndpoint("wss://brain.example.com/v1/session") == nil)
+        #expect(BrainLaunch.localEndpoint("not a url") == nil)
+    }
+
+    let app = "/src/rafi/app/build/Rafi.app"
+
+    func command(_ install: BrainLaunch.Install?, files: Set<String>) throws -> BrainLaunch.Command {
+        try BrainLaunch.command(install: install, bundlePath: app, uvCandidates: ["/u/.local/bin/uv", "/opt/homebrew/bin/uv"],
+                                host: "127.0.0.1", port: 8765, providerSpec: "fake:demo", exists: { files.contains($0) })
+    }
+
+    @Test func prefersRecordedVenvThenVenvNextToTheApp() throws {
+        #expect(BrainLaunch.rootNextTo(bundlePath: app) == "/src/rafi")
+        let recorded = try command(.init(python: "/x/.venv/bin/python", root: "/x"), files: ["/x/.venv/bin/python", "/x/pyproject.toml"])
+        #expect(recorded.executable == "/x/.venv/bin/python")
+        #expect(recorded.arguments == ["-m", "rafi.cli", "serve", "--host", "127.0.0.1", "--port", "8765", "--app-provider", "fake:demo"])
+        let near = try command(nil, files: ["/src/rafi/pyproject.toml", "/src/rafi/.venv/bin/python"])
+        #expect(near.executable == "/src/rafi/.venv/bin/python")
+    }
+
+    @Test func prefersTheBrainBundledInTheApp() throws {
+        let bundled = BrainLaunch.bundledPython(bundlePath: app)
+        #expect(bundled == "/src/rafi/app/build/Rafi.app/Contents/Resources/brain/python/bin/python3")
+        // Even with a recorded venv and a repo next to the app, the DMG build uses its own brain.
+        let cmd = try command(.init(python: "/x/.venv/bin/python", root: "/x"),
+                              files: [bundled, "/x/.venv/bin/python", "/x/pyproject.toml", "/src/rafi/pyproject.toml"])
+        #expect(cmd.executable == bundled && cmd.bundled)
+        #expect(cmd.arguments == ["-I", "-B", "-u", "-m", "rafi.cli", "serve", "--host", "127.0.0.1",
+                                  "--port", "8765", "--app-provider", "fake:demo"])
+        // Without it, the source-build order is unchanged and not marked bundled.
+        let venv = try command(.init(python: "/x/.venv/bin/python", root: "/x"), files: ["/x/.venv/bin/python", "/x/pyproject.toml"])
+        #expect(venv.executable == "/x/.venv/bin/python" && !venv.bundled && venv.arguments.first == "-m")
+    }
+
+    @Test func aDamagedBundledBrainAsksForAFreshDownload() {
+        let tail = "ModuleNotFoundError: No module named 'websockets'"
+        #expect(BrainLaunch.explain(logTail: tail, port: 8765, bundled: true).contains("Download Rafi again"))
+        #expect(BrainLaunch.explain(logTail: "dyld: Library not loaded: @executable_path/../lib/libpython3.13.dylib",
+                                    port: 8765, bundled: true).contains("Download Rafi again"))
+        #expect(BrainLaunch.explain(logTail: tail, port: 8765).contains("make app"))  // source builds keep their fix
+        #expect(BrainLaunch.explain(logTail: "error: port 8765 is already in use.", port: 8765, bundled: true).hasPrefix("Port 8765"))
+    }
+
+    @Test func theBundledBrainGetsTheVoiceArgumentsToo() throws {
+        let bundled = BrainLaunch.bundledPython(bundlePath: app)
+        let cmd = try BrainLaunch.command(
+            install: nil, bundlePath: app, uvCandidates: [], host: "127.0.0.1", port: 8765, providerSpec: "fake:demo",
+            extraArguments: BrainLaunch.Voice(language: "es").serveArguments, exists: { $0 == bundled })
+        #expect(cmd.bundled && Array(cmd.arguments.prefix(3)) == ["-I", "-B", "-u"])
+        #expect(Array(cmd.arguments.suffix(2)) == ["--stt-language", "es"])
+    }
+
+    @Test func voiceSettingsBecomeServeArguments() throws {
+        #expect(BrainLaunch.Voice().serveArguments == [])
+        #expect(BrainLaunch.Voice(language: "ja").serveArguments == ["--stt-language", "ja"])
+        // A stored value that is not a known code never reaches the command line.
+        #expect(BrainLaunch.Voice(language: "--provider").serveArguments == [])
+        #expect(BrainLaunch.Voice(language: "xx").serveArguments == [])
+        let codes = BrainLaunch.Voice.languages.map(\.code)
+        for c in ["es", "fr", "de", "pt", "ar", "hi", "zh", "ja", "ko", "ru"] { #expect(codes.contains(c)) }
+        let cmd = try BrainLaunch.command(
+            install: .init(python: "/x/.venv/bin/python", root: "/x"), bundlePath: app, uvCandidates: [],
+            host: "127.0.0.1", port: 8765, providerSpec: "fake:demo",
+            extraArguments: BrainLaunch.Voice(language: "fr").serveArguments,
+            exists: { ["/x/.venv/bin/python", "/x/pyproject.toml"].contains($0) })
+        #expect(Array(cmd.arguments.suffix(2)) == ["--stt-language", "fr"])
+    }
+
+
+    @Test func passesTheVoiceLanguage() throws {
+        let c = try BrainLaunch.command(install: .init(python: "/x/py", root: "/x"), bundlePath: app, uvCandidates: [],
+                                        host: "127.0.0.1", port: 1, providerSpec: "fake:demo",
+                                        extraArguments: BrainLaunch.Voice(language: "fr").serveArguments,
+                                        exists: { $0 == "/x/py" })
+        #expect(Array(c.arguments.suffix(4)) == ["--app-provider", "fake:demo", "--stt-language", "fr"])
+    }
+
+    @Test func fallsBackToUvThenExplains() throws {
+        let uv = try command(nil, files: ["/src/rafi/pyproject.toml", "/opt/homebrew/bin/uv"])
+        #expect(uv.executable == "/opt/homebrew/bin/uv")
+        #expect(Array(uv.arguments.prefix(5)) == ["run", "--quiet", "--project", "/src/rafi", "python"])
+        #expect(throws: BrainLaunch.LaunchError.notInstalled) { try command(nil, files: ["/opt/homebrew/bin/uv"]) }
+        #expect(throws: BrainLaunch.LaunchError.notInstalled) { try command(.init(python: "/gone/python"), files: []) }
+    }
+
+    @Test func explainsCommonFailuresInPlainWords() {
+        #expect(BrainLaunch.explain(logTail: "ModuleNotFoundError: No module named 'websockets'", port: 8765).contains("make app"))
+        #expect(BrainLaunch.explain(logTail: "error: port 8765 is already in use.", port: 8765).hasPrefix("Port 8765 is taken"))
+        #expect(BrainLaunch.explain(logTail: "PermissionError: ~/.rafi must be private (0700)", port: 1).contains("chmod 700"))
+        #expect(BrainLaunch.explain(logTail: "boom\nValueError: bad provider\n\n", port: 1) == "The brain stopped: ValueError: bad provider")
+        #expect(BrainLaunch.explain(logTail: "", port: 1).contains("brain.log"))
+    }
+}

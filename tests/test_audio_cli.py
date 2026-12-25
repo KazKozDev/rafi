@@ -1,0 +1,110 @@
+import array
+import asyncio
+import json
+import math
+
+from rafi.audio import EnergyVAD, read_wav, write_wav
+from rafi.audio.sources import resample, wav_chunks
+from rafi.cli import build_parser, main
+
+RATE = 16000
+
+
+def tone(seconds, amp=8000, freq=220):
+    n = int(RATE * seconds)
+    return array.array("h", (int(amp * math.sin(2 * math.pi * freq * i / RATE)) for i in range(n))).tobytes()
+
+
+def silence(seconds):
+    return b"\x00\x00" * int(RATE * seconds)
+
+
+def test_vad_finds_one_utterance():
+    vad = EnergyVAD(rate=RATE)
+    pcm = silence(0.5) + tone(1.0) + silence(1.0)
+    events = []
+    step = RATE * 30 // 1000 * 2
+    for i in range(0, len(pcm), step):
+        events += vad.feed(pcm[i : i + step])
+    kinds = [e.kind for e in events if e.kind != "speech"]
+    assert kinds == ["start", "end"]
+    end = [e for e in events if e.kind == "end"][0]
+    assert 0.9 < len(end.pcm) / 2 / RATE < 2.0
+
+
+def test_vad_wav_hangover_uses_actual_samples(tmp_path):
+    rate = 22050
+    chunk = rate * 30 // 1000  # 661 samples, slightly less than 30 ms
+    path = tmp_path / "speech.wav"
+    write_wav(path, b"\x00\x20" * (4 * chunk) + bytes(2 * 17 * chunk), rate)
+    vad = EnergyVAD(rate=rate)
+
+    async def boundaries():
+        events = []
+        async for pcm, _ in wav_chunks(path, realtime=False):
+            events.extend((e.kind, e.t) for e in vad.feed(pcm) if e.kind != "speech")
+        return events
+
+    # Three chunks fall short of 90 ms, but 17 silent chunks exceed 500 ms.
+    assert asyncio.run(boundaries()) == [("start", 4 * chunk / rate), ("end", 21 * chunk / rate)]
+
+
+def test_vad_counts_partial_milliseconds_at_thresholds():
+    rate = 44100
+    vad = EnergyVAD(rate=rate)
+    voiced = b"\x00\x20"
+    assert not vad.feed(voiced * 3968)  # One sample short of 90 ms.
+    (start,) = vad.feed(voiced)
+    assert (start.kind, start.t) == ("start", 0.09)
+    (speech,) = vad.feed(bytes(2 * 22049))  # One sample short of 500 ms.
+    assert speech.kind == "speech"
+    assert [(e.kind, e.t) for e in vad.feed(bytes(2))] == [("speech", 0.59), ("end", 0.59)]
+
+
+def test_vad_flush_timestamp_includes_idle_samples():
+    vad = EnergyVAD(rate=RATE)
+    for _ in range(1000):
+        vad.feed(bytes(2 * 17))
+    vad.feed(tone(0.09))
+    (end,) = vad.flush()
+    assert end.t == (17000 + 1440) / RATE
+
+
+def test_wav_roundtrip_and_resample(tmp_path):
+    path = tmp_path / "a.wav"
+    write_wav(path, tone(0.2), RATE)
+    pcm, rate = read_wav(path)
+    assert rate == RATE and len(pcm) == len(tone(0.2))
+    assert abs(len(resample(pcm, RATE, 24000)) / 2 - 0.2 * 24000) <= 2
+
+
+def test_cli_parser_and_replay(tmp_path, capsys):
+    args = build_parser().parse_args(["run", "--text", "x", "--provider", "fake:s"])
+    assert args.live is False and args.text == "x"
+    run = tmp_path / "r.jsonl"
+    lines = [
+        {"t": 0, "type": "session", "provider": "fake:s", "decider": "local", "live": False},
+        {"t": 0.1, "type": "turn", "turn": 1, "frame_seq": 1},
+        {"t": 0.5, "type": "turn_done", "turn": 1, "text": "click 1 1\n"},
+        {
+            "t": 0.6,
+            "type": "timing",
+            "turn": 1,
+            "index": 1,
+            "command": "click 1 1",
+            "frame_t": 0.0,
+            "request_t": 0.1,
+            "headers_t": 0.2,
+            "line_start_t": 0.3,
+            "line_done_t": 0.35,
+            "dispatched_t": 0.4,
+            "app_response_t": None,
+            "feedback_t": None,
+            "extra": {},
+        },
+        {"t": 0.7, "type": "run_done", "status": "done", "summary": "ok"},
+    ]
+    run.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+    assert main(["replay", str(run)]) == 0
+    out = capsys.readouterr().out
+    assert "click 1 1" in out and "done: ok" in out and "400" in out

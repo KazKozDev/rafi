@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rafi
+Comment=Open-source computer-use agent: full screen by default, Private mode for one app
+Exec=rafi
+Icon=rafi
+Terminal=true
+Categories=Utility;
