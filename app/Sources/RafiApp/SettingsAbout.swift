@@ -8,6 +8,7 @@ struct SettingsAbout: View {
     @ObservedObject var state: AppState
     @ViewState private var reportNote: String?
 
+    private static let disclaimer = "Beta, provided as is: use it at your own risk. As far as the law allows, the developer is not liable for lost, changed or deleted files or any other damage."
     private static let github = URL(string: "https://github.com/KazKozDev")!
     private static let opening = "First we typed. Then we clicked. Now we ride."
     private static let whatItIs = "Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse."
@@ -21,7 +22,7 @@ struct SettingsAbout: View {
         }
         .foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
-            line("Version") { Text(Rafi.version).textSelection(.enabled) }
+            line("Version", note: Self.disclaimer) { Text("\(Rafi.version) beta").textSelection(.enabled) }
             line("License") { Text("Free for noncommercial use") }
             line("Logs") { TextLink("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([state.brain.logURL]) } }
             line("Report", note: "Versions, permissions and the latest logs, without your keys.") {
