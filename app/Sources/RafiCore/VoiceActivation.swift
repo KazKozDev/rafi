@@ -6,7 +6,7 @@ import Foundation
 public enum WakePhrase {
     public static let standard = "Rafi"
     /// How speech recognition writes the standard name.
-    static let standardForms = ["rafi", "raffiki", "rafeeki", "rafiky", "рафики", "раффики", "рафикі"]
+    static let standardForms = ["rafi", "raffi", "rafee", "rafy", "рафи", "раффи", "рафі"]
 
     /// Lower case, no punctuation or accents, single spaces.
     public static func normalized(_ text: String) -> String {
@@ -26,7 +26,7 @@ public enum WakePhrase {
         return own.isEmpty || standardForms.contains(own) ? standardForms.map(normalized) : [own]
     }
 
-    /// Whole words only: "графики" never opens Live for "рафики".
+    /// Whole words only: "графики" never opens Live for "рафи".
     public static func heard(in text: String, phrase: String) -> Bool { place(in: text, phrase: phrase) != nil }
 
     /// How much of `text` comes before the name, 0...1; nil without the name.

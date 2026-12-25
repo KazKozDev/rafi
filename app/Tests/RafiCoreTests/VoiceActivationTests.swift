@@ -2,19 +2,19 @@ import Foundation
 import Testing
 @testable import RafiCore
 
-@Test(arguments: ["Рафики, открой Телеграм", "ну что, рафики", "Hey Rafi!", "RAFI open Safari", "Раффики"])
+@Test(arguments: ["Рафи, открой Телеграм", "ну что, рафи", "Hey Rafi!", "RAFI open Safari", "Раффи"])
 func theNameIsHeardInAnySpelling(_ text: String) {
     #expect(WakePhrase.heard(in: text, phrase: WakePhrase.standard))
 }
 
-@Test(arguments: ["покажи графики", "трафики", "рафикия", "", "open Safari"])
+@Test(arguments: ["покажи графи", "трафи", "рафия", "", "open Safari"])
 func similarWordsAreNotTheName(_ text: String) {
     #expect(!WakePhrase.heard(in: text, phrase: WakePhrase.standard))
 }
 
 @Test func theUsersOwnPhraseReplacesTheName() {
     #expect(WakePhrase.heard(in: "Привет, компьютер. Открой почту", phrase: "привет компьютер"))
-    #expect(!WakePhrase.heard(in: "Рафики", phrase: "привет компьютер"))
+    #expect(!WakePhrase.heard(in: "Рафи", phrase: "привет компьютер"))
     #expect(WakePhrase.heard(in: "Не вижу. Оператор, где?", phrase: "Operator"), "typed in one alphabet, heard in the other")
     #expect(WakePhrase.heard(in: "Operator, open mail", phrase: "Оператор"))
     #expect(!WakePhrase.heard(in: "Операторы", phrase: "Operator"), "whole words only")

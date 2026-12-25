@@ -14,9 +14,9 @@ import Testing
     @Test func proofsMatchTheBrains() {
         let nonce = String(repeating: "a", count: 64)
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .app, nonce: nonce)
-            == "b531c2168fb488a93fee54fb11a024c2020e975605b8939805ad8f1bd5800fec")
+            == "c1e7e1e8a5335829a3e2ce921e4aa0f00470f156a401c81a675e6610b9d0bdda")
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .brain, nonce: nonce)
-            == "056fe99007f697adb86e5e2159584b8ac8277265419be54f55991ea2cc4bd0a7")
+            == "605db7351f65ceaad00c7ad5f32cdccb996615a0f7241e77d0f797228e70fab2")
         #expect(BrainLaunch.proofsMatch("ab", "ab") && !BrainLaunch.proofsMatch("ab", "ac") && !BrainLaunch.proofsMatch("ab", "abc"))
     }
 

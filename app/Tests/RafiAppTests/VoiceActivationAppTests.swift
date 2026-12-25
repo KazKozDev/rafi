@@ -93,8 +93,8 @@ private final class FakeRecognizer: UtteranceRecognizing {
     let sent = rig.recordSent()
     rig.mic.say(200, loud: false)
     rig.mic.say(20, tag: 1)
-    rig.recognizer.result("Рафики")
-    rig.recognizer.result("Рафики открой")  // a late result opens nothing twice
+    rig.recognizer.result("Рафи")
+    rig.recognizer.result("Рафи открой")  // a late result opens nothing twice
     await settle()
     #expect(rig.state.live && !rig.state.standby)
     rig.mic.say(10, tag: 2)
@@ -188,12 +188,12 @@ private enum PCMFirst {
     var shown = 0
     rig.state.showOrb = { shown += 1 }
     rig.mic.say(20)
-    rig.recognizer.result("графики")
+    rig.recognizer.result("графи")
     await settle()
     #expect(shown == 0, "it is not the name")
     rig.mic.say(30, loud: false)
     rig.mic.say(20)
-    rig.recognizer.result("Рафики")
+    rig.recognizer.result("Рафи")
     await settle()
     #expect(rig.state.live && shown == 1)
 }
@@ -206,7 +206,7 @@ private enum PCMFirst {
         let before = rig.recognizer.heard
         rig.mic.say(30, loud: false)
         rig.mic.say(20)
-        rig.recognizer.result("Рафики")
+        rig.recognizer.result("Рафи")
         await settle()
         defer { if rig.state.live { rig.state.setLive(false) } }
         return rig.state.live && rig.recognizer.heard > before
@@ -233,7 +233,7 @@ private enum PCMFirst {
     rig.mic.say(20)
     rig.state.isSpeaking = { true }
     rig.state.updateListening()
-    rig.recognizer.result("Рафики")
+    rig.recognizer.result("Рафи")
     await settle()
     #expect(!rig.state.live)
 }
@@ -244,7 +244,7 @@ private enum PCMFirst {
     var asked = 0
     rig.state.showDisclosure = { asked += 1 }
     rig.mic.say(20)
-    rig.recognizer.result("Рафики")
+    rig.recognizer.result("Рафи")
     await settle()
     #expect(asked == 1 && !rig.state.live && rig.state.wantsLive)
     #expect(sent().isEmpty)
@@ -263,7 +263,7 @@ private enum PCMFirst {
     let sent = rig.recordSent()
     rig.mic.say(150, tag: 1)  // six seconds, the name first
     rig.mic.say(25, loud: false)
-    rig.recognizer.result("Рафики, открой телеграм и напиши маме что я еду", final: true)
+    rig.recognizer.result("Рафи, открой телеграм и напиши маме что я еду", final: true)
     await settle()
     rig.on()
     #expect(sent().filter { PCMFirst.sample($0) == 1 }.count == 150)
@@ -274,12 +274,12 @@ private enum PCMFirst {
     let sent = rig.recordSent()
     rig.mic.say(150, tag: 1)
     rig.mic.say(100, tag: 2)
-    rig.recognizer.result("это личный разговор совсем не для него а теперь рафики открой почту", final: true)
+    rig.recognizer.result("это личный разговор совсем не для него а теперь рафи открой почту и закрой окно", final: true)
     await settle()
     rig.on()
     #expect(rig.state.live)
     #expect(sent().filter { PCMFirst.sample($0) == 1 }.count < 50)
-    #expect(sent().filter { PCMFirst.sample($0) == 2 }.count == 100)
+        #expect(sent().filter { PCMFirst.sample($0) == 2 }.count == 100)
 }
 
 @MainActor @Test func spokenWordsAreNotShownButTheAnswerIs() {

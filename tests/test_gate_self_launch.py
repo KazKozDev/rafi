@@ -31,7 +31,7 @@ DENY = [
     "RAFI run --LIVE --YES-LIVE --text hi",
     "uvx rafi run --live --yes-live --text hi",
     "~/.local/bin/rafi run --live --yes-live --text hi",
-    "ra''fiki run --live --yes-live --text hi",
+    "ra''fi run --live --yes-live --text hi",
     "cd ~; rafi run --live --yes-live --text hi",
     "true && rafi run --live --no-confirm --text hi",
     "rafi-client connect --mode drive --confirmations off",
