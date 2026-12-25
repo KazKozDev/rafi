@@ -1,6 +1,8 @@
-# Rafi — AI voice agent for macOS that controls your desktop
+# Rafi — AI voice agent that controls your macOS desktop
 
 **First we typed. Then we clicked. Now we ride.**
+
+![Promo: spoken requests open notes, write "buy lemons" and scroll a page; the agent asks before it sends, and touching the mouse gives you back control](docs/images/promo.gif)
 
 Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse.
 
