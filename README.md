@@ -53,7 +53,7 @@ For two minutes after a spoken request you can go on without the wake word. Answ
 
 - **While the ring is on**, the whole screen and your voice go to the model you picked. A typed request sends the screen and the text. Hold the pointer over the menu bar icon to see what is sent and to whom.
 - **Your last requests and stated preferences** go to the model too, to help with the next one. Settings > Privacy > Remember recent tasks turns this off.
-- **While it waits for the wake word**, sound stays on this Mac, in Apple's on-device recognition.
+- **While it waits for the wake word**, sound stays on your Mac, in Apple's on-device recognition.
 - **In the two minutes after a spoken request**, the text of what is said nearby goes to the model's company, to tell whether it is meant for Rafi. Settings > Voice > Continuous conversation turns this off.
 - **Password fields** are blacked out before a frame is sent. In Chrome and other Chromium browsers this is best effort.
 - **Your key** is kept as plain text in `~/.rafi/keys.json`, readable only by your account. There is no telemetry.
@@ -74,7 +74,7 @@ A Swift app captures the screen, listens and moves the pointer. A Python process
 |---|---|---|---|
 | Qwen Omni (default) | Alibaba Cloud | DashScope key | Tested |
 | Gemini Live | Google | Gemini key | Not tested yet |
-| Gemma 4 | This Mac, through [Ollama](https://ollama.com) | `ollama pull gemma4:e4b`, about 10 GB of free memory | Not offered in the app for now; slower, makes more mistakes, answers in writing |
+| Gemma 4 | Your Mac, through [Ollama](https://ollama.com) | `ollama pull gemma4:e4b`, about 10 GB of free memory | Not offered in the app for now; slower, makes more mistakes, answers in writing |
 
 Pick the model in Settings > Intelligence. Options for the config file are in [docs/configuration.md](docs/configuration.md).
 
