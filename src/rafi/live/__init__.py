@@ -1,5 +1,5 @@
 """Live mode: one always-on realtime session (voice + screen) that acts
-through Rafi line commands. See the Live mode section of the README."""
+through Rafi line commands. See docs/live.md."""
 
 from __future__ import annotations
 

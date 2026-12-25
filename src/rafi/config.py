@@ -230,7 +230,7 @@ class Config:
     # = detect. Named in the planner prompt (Live voice).
     stt_language: str = ""
 
-    # live mode (README: Live mode)
+    # live mode (docs/live.md)
     live_provider: str = "qwen:qwen3.8-omni-flash-realtime"
     grounder: str = ""  # "" = the Live engine's own; "none" = the app's element list only; "lfm3:computer-use" = on this computer
     # Who acts on a request: "tools" = the Live model calls act, a thinking model
