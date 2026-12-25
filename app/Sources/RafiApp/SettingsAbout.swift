@@ -12,10 +12,17 @@ struct SettingsAbout: View {
     static let nameWidth: CGFloat = 50
     static let columnGap: CGFloat = 20
 
-    private static let whatItIs = "A voice agent for your Mac. Say what you need: Rafi hears you, looks at the screen and does it with the mouse and keyboard. Say stop at any moment."
+    private static let opening = "First we typed. Then we clicked. Now we ride."
+    private static let whatItIs = "Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse."
+    private static let closing = "This is vibe riding. Hop on."
 
     var body: some View {
-        Text(Self.whatItIs).lineSpacing(4).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(Self.opening).font(T.headline).foregroundStyle(P.ink)
+            Text(Self.whatItIs).lineSpacing(4).foregroundStyle(P.ink2)
+            Text(Self.closing).font(T.headline).foregroundStyle(P.ink)
+        }
+        .fixedSize(horizontal: false, vertical: true)
         Grid(alignment: .leading, horizontalSpacing: Self.columnGap, verticalSpacing: 10) {
             line("Version") { Text(Rafi.version).textSelection(.enabled) }
             line("License") { Text("Free for noncommercial use") }

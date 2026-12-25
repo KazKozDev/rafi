@@ -35,7 +35,7 @@ enum Shots {
             w = AppWindows.make("settings", state: state)
             w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: .intelligence))
         case _ where SettingsView.Pane(rawValue: String(name.dropFirst("settings-".count))) != nil:
-            if name == "settings-voice" { state.voiceOn = true }
+            if name == "settings-voice" { (state.voiceOn, state.micTestSound) = (true, Data()) }  // as after a microphone test
             if name == "settings-intelligence" {
                 state.brainNote = "Port 8765 is used by another program (not a Rafi brain), so Rafi's brain listens on 8766 this time."
                 state.brainIsRunning = { true }

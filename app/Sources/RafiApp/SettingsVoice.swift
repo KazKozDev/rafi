@@ -70,15 +70,14 @@ struct SettingsVoice: View {
                 }
             }
             PageRow("Microphone level", status: micProblem) {
-                HStack(spacing: 10) {
-                    if let level = state.micTestLevel {
-                        LevelBar(level: level)
-                    } else if let sound = state.micTestSound {
+                HStack(spacing: PageLook.besideGap) {
+                    if let level = state.micTestLevel { LevelBar(level: level) }
+                    Button(state.micTestLevel == nil ? "Test" : "Stop") { state.micTestLevel == nil ? startTest() : state.stopMicTest() }
+                        .accessibilityLabel(state.micTestLevel == nil ? "Test microphone" : "Stop microphone test")
+                    if state.micTestLevel == nil, let sound = state.micTestSound {
                         Button { micProblem = sample.play(sound) ? nil : "The recording cannot be played." } label: { Image(systemName: "play.fill") }
                             .buttonStyle(GlyphButton()).help("Play the recording").accessibilityLabel("Play the microphone test")
                     }
-                    Button(state.micTestLevel == nil ? "Test" : "Stop") { state.micTestLevel == nil ? startTest() : state.stopMicTest() }
-                        .accessibilityLabel(state.micTestLevel == nil ? "Test microphone" : "Stop microphone test")
                 }
             }
         }
