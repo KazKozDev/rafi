@@ -133,7 +133,7 @@ struct PageSection<Rows: View>: View {
         VStack(alignment: .leading, spacing: 0) { rows }
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .top) {
-                Rectangle().fill(P.hairline).frame(height: 1).offset(y: -PageLook.sectionGap / 2)
+                PaintLine().offset(y: -PageLook.sectionGap / 2)
             }
     }
 }

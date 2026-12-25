@@ -1,7 +1,7 @@
 /// Compiled when the app starts, so a build needs no Metal toolchain.
 /// One shape for every state: a steering wheel whose rim stretches into the
 /// frame of a text field, and down into a card. It is matte watercolour:
-/// honey, sunflower, tangerine and coral run into each other. `make_icon.swift` draws the app icon and the logo with it.
+/// honey, sunflower, tangerine and coral run into each other. `make_icon.swift` draws the app icon with it.
 let orbShader = """
 #include <metal_stdlib>
 using namespace metal;
@@ -71,7 +71,7 @@ fragment float4 fmain(V in [[stage_in]], constant U& u [[buffer(0)]]) {
     float3 col = paint(mix(turn * 1.15, q * float2(.22, .34), u.open), u.phase, u.energy);
     // It wakes up: a wave of light paint runs from the hub over the rim.
     float crest = (length(q) - 1.35 * u.wake) / .20;
-    col = mix(col, float3(1., .95, .72), .85 * exp(-crest * crest) * (1. - u.wake) * smoothstep(0., .08, u.wake));
+    col = mix(col, float3(1., .95, .72), .85 * shut * exp(-crest * crest) * (1. - u.wake) * smoothstep(0., .08, u.wake));
     float grain = noise(float3(in.pos.xy * .55, 1.)) - .5 + .6 * (noise(float3(in.pos.xy * .17, 5.)) - .5);
 
     float w = wheel(p, turn, u) * u.side, solid = saturate(.5 - w * u.scale);
@@ -86,16 +86,17 @@ fragment float4 fmain(V in [[stage_in]], constant U& u [[buffer(0)]]) {
     float4 c = float4(field * hole, hole);
     c = float4(c.rgb * (1. - shadow), shadow + c.a * (1. - shadow));
     c = float4(saturate(ink) * solid + c.rgb * (1. - solid), solid + c.a * (1. - solid));
-    // The microphone is open: a ring around the shape, wider with the voice. A
+    // The microphone is open: a ring around the shape, wheel or field, wider with the voice. A
     // brush draws it once round from the top; closed, it breathes softly.
-    float round_ = fract(atan2(p.x, -p.y) / 6.28318 + 1.), drawn = u.wake * 1.12;
+    float2 way = normalize(p / u.half_ + .001);
+    float round_ = fract(atan2(way.x, -way.y) / 6.28318 + 1.), drawn = u.wake * 1.12;
     float tip = 1. - smoothstep(drawn - .12, drawn, round_);
-    float brush = (noise(float3(normalize(p + .001) * 1.7, u.phase * 1.4)) - .5) * (.6 + 1.8 * u.level) * (1. - u.open);
-    float breath = sin(u.phase * 6.5) * smoothstep(.96, 1., u.wake) * (1. - u.open);
+    float brush = (noise(float3(way * 1.7, u.phase * 1.4)) - .5) * (.6 + 1.8 * u.level);
+    float breath = sin(u.phase * 6.5) * smoothstep(.96, 1., u.wake);
     float ring = saturate(1.15 + 1.2 * u.level + .30 * breath + brush + tip * (1. - tip) - abs(d - 6. - .8 * breath - 2. * u.level)) * tip * (.92 + .08 * breath);
     // Each loud word sends a thin ring further out.
-    float far = fract(u.phase * 1.3), echo = saturate(1. - abs(d - 9. - 9. * far)) * (1. - far) * saturate(u.level * 1.5) * (1. - u.open);
-    float3 glow = mix(float3(.96, .56, .14), float3(.99, .76, .20), noise(float3(normalize(p + .001) * 1.4, u.phase * .7)));
+    float far = fract(u.phase * 1.3), echo = saturate(1. - abs(d - 9. - 9. * far)) * (1. - far) * saturate(u.level * 1.5);
+    float3 glow = mix(float3(.96, .56, .14), float3(.99, .76, .20), noise(float3(way * 1.4, u.phase * .7)));
     return mix(c, float4(glow, 1.), u.ear * edge * max(ring, echo * .8));
 }
 """

@@ -188,3 +188,16 @@ private func steered(_ speed: Double) -> OrbMotion {
     m.advance(1 / 60)
     #expect(m.uniforms(view: .zero, scale: 1).wake == 1)
 }
+
+@Test func theRingIsDrawnRoundTheFieldAndFollowsTheVoiceThere() {
+    var m = settled(.open)
+    guard !m.calm else { return }
+    let still = m.uniforms(view: .zero, scale: 1).half
+    m.hears = true
+    m.advance(1 / 60)
+    #expect(m.uniforms(view: .zero, scale: 1).wake < 0.1)
+    for _ in 0..<180 { m.advance(1 / 60, voice: 0.8) }
+    let u = m.uniforms(view: .zero, scale: 1)
+    #expect(u.wake == 1 && u.ear > 0.98 && u.level > 0.7)
+    #expect(abs(u.half.x - still.x) < 1 && abs(u.half.y - still.y) < 1, "the field under the text stays still")
+}

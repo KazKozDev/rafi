@@ -29,7 +29,8 @@ struct SettingsPrivacy: View {
 
     private var access: some View {
         PageSection {
-            permission("Screen Recording", permissions.screenRecordingWorks, pane: "Privacy_ScreenCapture")
+            permission("Screen Recording", permissions.screenRecordingWorks, pane: "Privacy_ScreenCapture",
+                       note: "macOS keeps these three: a click opens System Settings.")
             permission(ControlPermission.name(), permissions.accessibility, pane: "Privacy_Accessibility")
             permission("Microphone", permissions.microphone == .allowed, pane: "Privacy_Microphone") {
                 Task {
@@ -41,32 +42,36 @@ struct SettingsPrivacy: View {
         }
     }
 
-    private func permission(_ name: String, _ granted: Bool, pane: String, grant: (() -> Void)? = nil) -> some View {
-        PageRow(name) {
-            if granted {
-                HStack(spacing: 6) {
-                    Label("Granted", systemImage: "checkmark.circle.fill").foregroundStyle(P.landed)
-                    Menu { Button("Open System Settings") { PermissionsModel.open(pane) } } label: { Image(systemName: "ellipsis") }
-                        .menuStyle(.button).buttonStyle(GlyphButton()).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel("Manage \(name)")
-                }
-            } else {
-                Button("Grant Access") { grant?() ?? PermissionsModel.open(pane) }.accessibilityLabel("Grant \(name) access")
-            }
-        }
+    /// The switch shows what macOS allows. A click only leads to where it is
+    /// changed: the switch turns when that is done.
+    private func permission(_ name: String, _ granted: Bool, pane: String, note: String? = nil, grant: (() -> Void)? = nil) -> some View {
+        PageToggle(name, note: note, isOn: Binding(get: { granted }, set: { on in
+            if on, let grant { grant() } else { PermissionsModel.open(pane) }
+        }))
     }
 
     private var data: some View {
         PageSection {
             PageToggle("Remember recent tasks", note: "Your last \(MemoryStore.maxTasks) requests and stated preferences help with the next one.",
                        isOn: $state.companion.memoryEnabled)
-            PageRow("Memory") { Button("Clear") { clearing = .memory }.accessibilityLabel("Clear memory").disabled(state.memory.contents.isEmpty) }
-            PageRow("Task history") { Button("Clear") { clearing = .history }.accessibilityLabel("Clear task history").disabled(state.tasks.isEmpty) }
+            stored(.memory, note: "Here and below: where the data goes.", clears: .memory, empty: state.memory.contents.isEmpty)
+            stored(.history, clears: .history, empty: state.tasks.isEmpty)
         }
         .confirmationDialog(clearing?.rawValue ?? "", isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } }),
                             presenting: clearing) { what in
             Button("Clear", role: .destructive) { clear(what) }
         } message: { Text($0.explains) }
+    }
+
+    private func stored(_ kind: DataKind, note: String? = nil, clears: Clearing, empty: Bool) -> some View {
+        PageRow(kind.rawValue, note: note) {
+            HStack(spacing: PageLook.besideGap) {
+                Text(goes(kind)).rowValue(width: PageLook.besideButtonWidth).help(goes(kind))
+                Button { clearing = clears } label: { Image(systemName: "trash") }
+                    .buttonStyle(GlyphButton()).disabled(empty).opacity(empty ? PageLook.disabledOpacity : 1)
+                    .help("Clear").accessibilityLabel("Clear \(kind.rawValue.lowercased())")
+            }
+        }
     }
 
     private func clear(_ what: Clearing) {
@@ -78,19 +83,29 @@ struct SettingsPrivacy: View {
 
     private var processing: some View {
         PageSection {
-            ForEach(Self.routes(recipients: state.recipients(), voice: state.notesRecipient, memoryOn: state.companion.memoryEnabled), id: \.what) { route in
-                PageRow(route.what, note: route.what == Self.firstRoute ? "This row and the ones below: where the data goes." : nil) { Text(route.goes).foregroundStyle(P.ink2).multilineTextAlignment(.trailing) }
+            ForEach([DataKind.wakeWord, .screen, .voice], id: \.self) { kind in
+                PageRow(kind.rawValue) { Text(goes(kind)).rowValue().help(goes(kind)) }
             }
         }
     }
 
-    private static let firstRoute = "Wake word"
+    enum DataKind: String, CaseIterable {
+        case memory = "Memory", history = "Task history", wakeWord = "Wake word", screen = "Screen and app text", voice = "Voice after the wake word"
+    }
 
-    /// Live counts even while it is off: a typed request opens it too.
-    static func routes(recipients: [String], voice: String?, memoryOn: Bool) -> [(what: String, goes: String)] {
+    private func goes(_ kind: DataKind) -> String {
+        Self.goes(kind, recipients: state.recipients(), voice: state.notesRecipient, memoryOn: state.companion.memoryEnabled)
+    }
+
+    /// Who gets it. Live counts even while it is off: a typed request opens it too.
+    static func goes(_ kind: DataKind, recipients: [String], voice: String?, memoryOn: Bool) -> String {
         let here = "This Mac only"
-        let away = recipients.isEmpty ? here : recipients.joined(separator: "\n")
-        return [(firstRoute, here), ("Screen and app text", away), ("Voice after the wake word", voice ?? here),
-                ("Remembered tasks", memoryOn ? away : "Not used"), ("Task history", here)]
+        let away = recipients.isEmpty ? here : recipients.joined(separator: ", ")
+        switch kind {
+        case .wakeWord, .history: return here
+        case .screen: return away
+        case .voice: return voice ?? here
+        case .memory: return memoryOn ? away : "Not used"
+        }
     }
 }

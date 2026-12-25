@@ -42,6 +42,8 @@ struct SettingsView: View {
     /// The desktop shows through the rest, a little.
     private static let sidebarTint = 0.85
     private static let titleBar: CGFloat = 28
+    /// The drawing in About, and its distance from the bottom.
+    private static let wheel: CGFloat = 330, wheelBottom: CGFloat = 92
     /// Under the title bar, which is empty.
     private static let top: CGFloat = 12
     /// Room for the title bar and the Dock on a small screen.
@@ -55,7 +57,7 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
+            PaintLine(axis: .vertical)
             page
         }
         .background(P.surface)
@@ -76,10 +78,11 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                if let logo = AppResources.logo { Image(nsImage: logo).resizable().frame(width: 24, height: 24).accessibilityHidden(true) }
-                Text("Rafi").font(T.headline).foregroundStyle(P.ink)
+                PaintedMark().frame(width: 22, height: 22)
+                Text("Rafi").font(T.page).foregroundStyle(P.ink)
             }
-            .padding(.horizontal, 8).padding(.bottom, 16)
+            .frame(height: 18)  // as tall as the page title beside it
+            .padding(.horizontal, 8).padding(.bottom, 20)
             ForEach(Pane.allCases) { item in SidebarTab(item: item, selected: item == pane) { pane = item } }
             Spacer()
             BottomStrip {
@@ -108,6 +111,13 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(pane)  // a new page starts at its top
+        .background(alignment: .bottomTrailing) {
+            if pane == .about {
+                // It rolls out of the page, above the footnotes.
+                WheelDrawing().frame(width: Self.wheel, height: Self.wheel).offset(x: Self.wheel * 0.24, y: -Self.wheelBottom)
+            }
+        }
+        .clipped()
         .scrollBounceBehavior(.basedOnSize)
         .buttonStyle(SecondaryButton())
         .toggleStyle(CanopySwitch())
@@ -138,6 +148,8 @@ private struct SidebarTab: View {
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
+    /// How much honey lies under the chosen page: its name stays easy to read.
+    private static let wash = 0.28
 
     @ViewBuilder private var icon: some View {
         if let image = item.image {
@@ -150,14 +162,17 @@ private struct SidebarTab: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                icon.frame(width: 22, height: 22).foregroundStyle(selected ? .white : P.ink2).accessibilityHidden(true)
+                icon.frame(width: 22, height: 22).foregroundStyle(selected ? P.ink : P.ink2).accessibilityHidden(true)
                 Text(item.title).lineLimit(1)
             }
             .font(T.body)
-            .foregroundStyle(selected ? .white : P.ink)
+            .foregroundStyle(P.ink)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            .background(selected ? P.accent : hovered ? P.fill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: Theme.Radius.field)
+                if selected { shape.fill(P.accent.opacity(Self.wash)) } else if hovered { shape.fill(P.fill) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -2,7 +2,7 @@ import RafiClient
 import SwiftUI
 
 /// What the rows of a page explain, in their order. A page that collects them
-/// shows them at its bottom and only a number at the row.
+/// shows them at its bottom and only a mark at the row: *, †, ‡.
 private struct FootnotesKey: PreferenceKey {
     static let defaultValue: [String] = []
     static func reduce(value: inout [String], nextValue: () -> [String]) {
@@ -22,7 +22,7 @@ extension EnvironmentValues {
     }
 }
 
-/// A row's name, the number of its note, and what just happened to it.
+/// A row's name, the mark of its note, and what just happened to it.
 struct RowTitle: View {
     let title: String
     /// What the row means: a footnote where the page has them.
@@ -32,13 +32,13 @@ struct RowTitle: View {
     @Environment(\.footnotes) private var footnotes
 
     private var explains: String? { note.flatMap { $0.isEmpty ? nil : $0 } }
-    private var number: Int? { explains.flatMap { footnotes?.firstIndex(of: $0) }.map { $0 + 1 } }
+    private var mark: String? { explains.flatMap { footnotes?.firstIndex(of: $0) }.map(FootnoteLook.sign) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(title).font(T.body).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                if let number { Text("\(number)").font(FootnoteLook.mark).baselineOffset(FootnoteLook.rise).foregroundStyle(P.ink2).accessibilityHidden(true) }
+                if let mark { Text(mark).font(FootnoteLook.mark).foregroundStyle(P.ink2).accessibilityHidden(true) }
             }
             if footnotes == nil, let explains { caption(explains) }
             if let status { caption(status) }
@@ -54,8 +54,12 @@ struct RowTitle: View {
 }
 
 private enum FootnoteLook {
-    static let mark = Font.system(size: 9, weight: .medium)
-    static let rise: CGFloat = 4
+    static let mark = Font.system(size: 12, weight: .medium)
+    /// All marks take the same room before their notes.
+    static let width: CGFloat = 8
+    /// The order printers use.
+    private static let signs = ["*", "†", "‡", "§", "¶"]
+    static func sign(_ index: Int) -> String { index < signs.count ? signs[index] : "\(index + 1)" }
 }
 
 /// The strip along the bottom of Settings, one height on both sides, so the
@@ -70,7 +74,7 @@ struct BottomStrip<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(line ? P.hairline : .clear).frame(height: 1).padding(.bottom, Self.lineGap)
+            PaintLine().opacity(line ? 1 : 0).padding(.bottom, Self.lineGap)
             content
             Spacer(minLength: Self.lineGap)
         }
@@ -90,8 +94,8 @@ struct FootnotedPage<Content: View>: View {
             BottomStrip(line: !notes.isEmpty) {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { index, note in
-                        HStack(alignment: .top, spacing: 4) {
-                            Text("\(index + 1)").font(FootnoteLook.mark).frame(minWidth: 8, alignment: .leading)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(FootnoteLook.sign(index)).font(FootnoteLook.mark).frame(minWidth: FootnoteLook.width, alignment: .leading)
                             Text(note).font(T.quiet).fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(P.ink2).accessibilityElement(children: .combine)

@@ -14,10 +14,10 @@ extension View {
     }
 
     /// A value that is only shown: the same box, in the quieter ink.
-    func rowValue() -> some View {
+    func rowValue(width: CGFloat = PageLook.controlWidth) -> some View {
         lineLimit(1).foregroundStyle(P.ink2).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, ButtonLook.padding).rowControl()
+            .padding(.horizontal, ButtonLook.padding).rowControl(width: width)
     }
 
     /// A text field in a row.

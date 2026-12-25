@@ -195,7 +195,7 @@ final class OrbView: MTKView, MTKViewDelegate, NSTextFieldDelegate {
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime()
         motion.follow(x: actions.pointer(), now - last)
-        motion.advance(min(0.05, now - last), voice: motion.mode == .open ? 0 : actions.level())
+        motion.advance(min(0.05, now - last), voice: motion.mode == .open && !motion.hears ? 0 : actions.level())
         last = now
         let shown = motion.mode == .open ? max(0, min(1, (motion.open.value - 0.72) / 0.26)) : 0
         for v in [field, cross, send] as [NSView] {

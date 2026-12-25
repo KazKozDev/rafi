@@ -134,7 +134,7 @@ struct SettingsVoice: View {
                 }
                 .disabled(!state.voiceOn)
                 PageRow("Volume") {
-                    Slider(value: $state.companion.voiceVolume, in: 0...1).labelsHidden().frame(width: PageLook.controlWidth)
+                    Slider(value: $state.companion.voiceVolume, in: 0...1).tint(P.accent).labelsHidden().frame(width: PageLook.controlWidth)
                         .accessibilityLabel("Volume")
                 }
                 .disabled(!state.voiceOn)

@@ -43,7 +43,10 @@ struct OrbMotion {
         if oldValue != .working, !calm { waking = 0 }  // between two tasks it only bounces
     } }
     /// What the user says now reaches Rafi, whatever else it is doing.
-    var hears = false { didSet { ear.target = hears ? 1 : 0 } }
+    var hears = false { didSet {
+        ear.target = hears ? 1 : 0
+        if hears, !oldValue, expanded, !calm { waking = 0 }  // the ring is drawn round the field too
+    } }
     var pressed = false { didSet { press.target = pressed ? 1 : 0 } }
     /// How much taller than the field the card is; nil when there is no card.
     var card: Double? { didSet { if card != oldValue { retarget() } } }
@@ -93,7 +96,7 @@ struct OrbMotion {
         }
         time += dt
         waking = min(Self.wakeTime, waking + dt)
-        level += (min(1, max(0, voice)) * (1 - min(1, max(0, open.value))) - level) * min(1, dt * 14)
+        level += (min(1, max(0, voice)) - level) * min(1, dt * 14)
         phase += dt * (calm ? 0.05 : 0.26 + 0.34 * energy.value + 0.5 * level)
         steer.target = calm ? 0 : bend
     }

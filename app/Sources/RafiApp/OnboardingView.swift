@@ -196,8 +196,8 @@ struct OnboardingView: View {
     /// the sidebar's fill; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 8) {
-            if let logo = AppResources.logo { Image(nsImage: logo).resizable().frame(width: 20, height: 20).accessibilityHidden(true) }
-            Text("Rafi").font(T.headline).foregroundStyle(OB.ink)
+            PaintedMark().frame(width: 20, height: 20)
+            Text("Rafi").font(T.page).foregroundStyle(OB.ink)
                 .accessibilityHidden(true)
             Spacer()
             HStack(spacing: 2) {

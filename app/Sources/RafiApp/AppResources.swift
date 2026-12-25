@@ -3,8 +3,6 @@ import AVFoundation
 
 /// Files scripts/bundle.sh puts into the app; nil when it runs without a bundle.
 enum AppResources {
-    static let logo = Bundle.main.url(forResource: "Orb", withExtension: "png").flatMap(NSImage.init(contentsOf:))
-
     /// The drawn icon of a Settings page, by its file name in Resources/Icons.
     static func icon(_ name: String) -> NSImage? {
         Bundle.main.url(forResource: name, withExtension: "svg", subdirectory: "Icons").flatMap(NSImage.init(contentsOf:))

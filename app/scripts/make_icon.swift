@@ -1,8 +1,8 @@
-// Draws the app icon and the logo with the orb's own shader, so all are one wheel.
+// Draws the app icon with the orb's own shader, so both are one wheel.
 // Usage, from app/:
 //   swiftc -o /tmp/make_icon scripts/make_icon.swift Sources/RafiApp/Orb/OrbShader.swift \
 //     Sources/RafiApp/Orb/OrbMotion.swift -parse-as-library && /tmp/make_icon Resources
-// It writes AppIcon.icns and Orb.png there.
+// It writes AppIcon.icns there.
 import AppKit
 import Metal
 
@@ -109,8 +109,5 @@ import Metal
         try p.run()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else { fatalError("iconutil failed with status \(p.terminationStatus)") }
-        // The logo beside the name: the bare wheel with its shadow.
-        let bare = try picture("fmain", 512, moment: moment)
-        try write(bare.cropping(to: CGRect(x: 96, y: 96, width: 320, height: 320))!, out.appendingPathComponent("Orb.png"))
     }
 }

@@ -6,17 +6,13 @@ struct PageTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
-    /// The colours of `paint` in `orbShader`, from coral to honey.
-    private static let washes = LinearGradient(colors: [(0.92, 0.43, 0.29), (0.95, 0.56, 0.19), (0.99, 0.79, 0.25), (0.95, 0.68, 0.16)]
-        .map { Color(.sRGB, red: $0.0, green: $0.1, blue: $0.2) }, startPoint: .leading, endPoint: .trailing)
-
     var body: some View {
         Text(text)
             .font(Theme.Typography.page).foregroundStyle(Theme.Palette.ink)
             .padding(.bottom, 7)
             .overlay(alignment: .bottomLeading) {
                 BrushStroke(seed: Double(text.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 17))
-                    .fill(Self.washes).frame(height: 5).padding(.trailing, -8)
+                    .fill(Paint.across).frame(height: 5).padding(.trailing, -8)
                     .accessibilityHidden(true)
             }
             .accessibilityAddTraits(.isHeader)

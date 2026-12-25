@@ -38,12 +38,14 @@ private func status(_ connection: ConnectionStatus = .connected, keyMissing: Boo
 }
 
 @Test func dataRoutesNameTheCompanyEvenWhileLiveIsOff() {
-    let cloud = Dictionary(uniqueKeysWithValues: SettingsPrivacy.routes(recipients: ["Alibaba Cloud"], voice: "Alibaba Cloud", memoryOn: true).map { ($0.what, $0.goes) })
-    #expect(cloud["Wake word"] == "This Mac only" && cloud["Task history"] == "This Mac only")
-    #expect(cloud["Screen and app text"] == "Alibaba Cloud" && cloud["Remembered tasks"] == "Alibaba Cloud")
-    let off = SettingsPrivacy.routes(recipients: [], voice: nil, memoryOn: false)
-    #expect(off.contains { $0.what == "Remembered tasks" && $0.goes == "Not used" })
-    #expect(!off.contains { $0.goes.isEmpty })
+    func cloud(_ kind: SettingsPrivacy.DataKind) -> String {
+        SettingsPrivacy.goes(kind, recipients: ["Alibaba Cloud"], voice: "Alibaba Cloud", memoryOn: true)
+    }
+    #expect(cloud(.wakeWord) == "This Mac only" && cloud(.history) == "This Mac only")
+    #expect(cloud(.screen) == "Alibaba Cloud" && cloud(.memory) == "Alibaba Cloud" && cloud(.voice) == "Alibaba Cloud")
+    func off(_ kind: SettingsPrivacy.DataKind) -> String { SettingsPrivacy.goes(kind, recipients: [], voice: nil, memoryOn: false) }
+    #expect(off(.memory) == "Not used")
+    #expect(SettingsPrivacy.DataKind.allCases.allSatisfy { !off($0).isEmpty })
 }
 
 @MainActor @Test func clearingHistoryKeepsTheRunningTaskAndTheMemory() {
