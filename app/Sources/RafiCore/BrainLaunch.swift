@@ -39,11 +39,11 @@ public enum BrainLaunch {
     /// Qwen comes first: it is the default.
     public static let providers: [Provider] = [
         Provider(name: "Alibaba DashScope", title: "Qwen Omni", fullName: "Qwen 3.8 Omni Flash", vendor: "dashscope",
-                 live: "qwen:qwen3.8-omni-flash-realtime", about: "Recommended.",
+                 live: "qwen:qwen3.8-omni-flash-realtime", about: "Recommended. The only model tested so far.",
                  keyAccount: "DASHSCOPE_API_KEY", defaultModel: "qwen3.8-omni-flash",
                  keyHint: "modelstudio.console.alibabacloud.com"),
         Provider(name: "Gemini", title: "Gemini Live", fullName: "Gemini Live 1", vendor: "gemini",
-                 live: "gemini-live:gemini-live-1", about: "Google's model.",
+                 live: "gemini-live:gemini-live-1", about: "Google's model. Not tested yet.",
                  keyAccount: "GEMINI_API_KEY", defaultModel: "gemini-3.5-flash-lite", keyHint: "aistudio.google.com/apikey"),
         // gemma,  // off for now; uncomment to offer it again in the menu, Settings and onboarding
     ]

@@ -33,7 +33,7 @@ struct SettingsAbout: View {
                 }
             }
             line("GitHub") {
-                TextLink("KazKozDev", underlined: false) { NSWorkspace.shared.open(Self.github) }.accessibilityLabel("KazKozDev on GitHub")
+                TextLink("KazKozDev") { NSWorkspace.shared.open(Self.github) }.accessibilityLabel("KazKozDev on GitHub")
             }
         }
     }
@@ -46,19 +46,17 @@ struct SettingsAbout: View {
     }
 }
 
-/// Words that can be pressed, with the hand cursor of a link.
+/// Underlined words that can be pressed, with the hand cursor of a link.
 private struct TextLink: View {
     let title: String
-    let underlined: Bool
     let action: () -> Void
-    init(_ title: String, underlined: Bool = true, action: @escaping () -> Void) {
+    init(_ title: String, action: @escaping () -> Void) {
         self.title = title
-        self.underlined = underlined
         self.action = action
     }
 
     var body: some View {
-        Button(action: action) { Text(title).underline(underlined).contentShape(Rectangle()) }
+        Button(action: action) { Text(title).underline().contentShape(Rectangle()) }
             .buttonStyle(.plain)
             .onContinuousHover { phase in
                 if case .active = phase { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
