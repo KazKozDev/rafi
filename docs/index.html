@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rafi — AI voice agent for macOS</title>
+<meta name="description" content="Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you.">
+<meta name="theme-color" content="#fbf9f2">
+<link rel="canonical" href="https://kazkozdev.github.io/rafi/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Rafi — This is vibe riding.">
+<meta property="og:description" content="AI voice agent for macOS that controls your desktop.">
+<meta property="og:url" content="https://kazkozdev.github.io/rafi/">
+<meta property="og:image" content="https://kazkozdev.github.io/rafi/images/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/wheel.png">
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbf9f2; --sand: #f5ede3; --ink: #201e1b; --soft: #67615a; --line: #e6dccd;
+  --sun: #f9c533; --ember: #ee7a3c;
+  --serif: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.6 var(--sans); }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--ember); }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--ember); outline-offset: 3px; }
+h1, h2, h3, .say { font-family: var(--serif); line-height: 1.15; text-wrap: balance; margin: 0; }
+h2 { font-size: clamp(30px, 4.4vw, 44px); }
+h3 { font-size: 22px; }
+p { margin: 0; max-width: 62ch; }
+
+.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: center; padding-block: 56px 72px; }
+h1 { font-size: clamp(64px, 9vw, 104px); display: inline-block; letter-spacing: .01em; font-variant-ligatures: none; }
+h1::after { content: ""; display: block; height: 8px; margin-top: 6px; background: linear-gradient(90deg, var(--ember), var(--sun)); clip-path: polygon(0 0, 100% 40%, 100% 75%, 0 100%); }
+.lines { font: 500 clamp(26px, 3.4vw, 38px)/1.35 var(--serif); margin: 24px 0 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin: 28px 0 16px; }
+.button { background: var(--ink); color: var(--paper); padding: 13px 26px; border-radius: 999px; text-decoration: none; font-weight: 600; }
+.button:hover { background: #3a3630; }
+.note { font-size: 15px; color: var(--soft); }
+.wheel { width: 100%; max-width: 520px; height: auto; aspect-ratio: 1; justify-self: center; border-radius: 50%; display: block; }
+
+section { padding-block: 72px; border-top: 1px solid var(--line); }
+.requests { list-style: none; padding: 0; margin: 36px 0 0; }
+.requests li { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; align-items: baseline; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.requests li:last-child { border: 0; }
+.say { font-size: clamp(22px, 2.8vw, 30px); }
+.rules { display: grid; gap: 24px; margin: 28px 0 0; }
+.promo { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 16px; margin-bottom: 72px; }
+.three { grid-template-columns: repeat(3, 1fr); gap: 32px 48px; }
+.rules dt { font: 600 22px/1.3 var(--serif); }
+.rules dd { margin: 4px 0 0; }
+.data { background: var(--sand); border: 0; }
+.data .rules { grid-template-columns: 1fr 1fr; gap: 32px 48px; margin-bottom: 32px; }
+pre { background: var(--ink); color: var(--paper); font: 15px/1.7 var(--mono); padding: 22px 24px; border-radius: 14px; overflow-x: auto; margin: 24px 0; }
+footer { border-top: 1px solid var(--line); padding-block: 32px 56px; font-size: 15px; color: var(--soft); }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 12px; }
+
+@media (max-width: 760px) {
+  .hero, .three, .data .rules, .requests li { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-block: 32px 48px; }
+  .wheel { max-width: 280px; order: -1; }
+  .promo { margin-bottom: 52px; }
+  section { padding-block: 52px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Rafi</h1>
+      <p class="lines">First we typed.<br>Then we clicked.<br>Now we ride.</p>
+      <p>Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you.</p>
+      <div class="actions">
+        <a class="button" href="#install">Hop on</a>
+        <a href="https://github.com/KazKozDev/rafi">See it on GitHub</a>
+      </div>
+      <p class="note">macOS 14+ on Apple silicon. Beta. Free for noncommercial use.</p>
+    </div>
+    <img class="wheel" id="wheel" src="images/wheel.png" width="600" height="600" alt="Rafi’s painted yellow and orange steering wheel">
+  </div>
+
+  <div class="wrap">
+    <img class="promo" src="images/promo.gif" width="1920" height="1080" alt="Promo: spoken requests open notes, write “buy lemons” and scroll a page; the agent asks before it sends, and touching the mouse gives you back control">
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>Say it the way you’d say it</h2>
+      <ul class="requests">
+        <li><span class="say">“Rafi, open Calculator.”</span><p>Start with the name, or click the wheel and just talk.</p></li>
+        <li><span class="say">“Scroll down.”</span><p>For two minutes after a request you can go on without the name.</p></li>
+        <li><span class="say">“What does this page say?”</span><p>Answers come in writing. Turn on speech if you want to hear them.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>You can always take the wheel</h2>
+      <dl class="rules three">
+          <div><dt>Touch the mouse</dt><dd>Rafi stops when you use the mouse or keyboard. Pressing Esc twice works too.</dd></div>
+          <div><dt>It asks first</dt><dd>Before it sends a message, deletes, pays or enters credentials. In Autonomous mode only deleting still asks.</dd></div>
+          <div><dt>Watch the ring</dt><dd>A ring around the wheel means you are heard. No ring, and it waits for its name.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="data">
+    <div class="wrap">
+      <h2>What leaves your Mac</h2>
+      <dl class="rules">
+        <div><dt>While the ring is on</dt><dd>Your whole screen and your voice go to the model you picked. By default that is Qwen Omni on Alibaba Cloud.</dd></div>
+        <div><dt>While it waits for its name</dt><dd>Sound stays on your Mac, in Apple’s on-device recognition.</dd></div>
+        <div><dt>For two minutes after a request</dt><dd>The text of what is said nearby goes to the model’s company, to tell whether it is meant for Rafi. You can turn this off.</dd></div>
+        <div><dt>Passwords and telemetry</dt><dd>Password fields are blacked out before a frame is sent; in Chromium browsers this is best effort. There is no telemetry.</dd></div>
+      </dl>
+      <p><a href="https://github.com/KazKozDev/rafi/blob/main/SECURITY.md">Read the full account</a></p>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Hop on</h2>
+      <p style="margin-top:16px">You build Rafi on your own Mac, from code you can read first. You need the Command Line Tools with Swift 6, uv or Python 3.12+, and a <a href="https://modelstudio.console.alibabacloud.com">DashScope key</a> from Alibaba Cloud, which bills you for use.</p>
+      <pre tabindex="0"><code>git clone https://github.com/KazKozDev/rafi.git
+cd rafi
+make app
+open app/build/Rafi.app</code></pre>
+      <p>The first run asks for the key and for three permissions: Screen Recording, Accessibility and Microphone. After that Rafi lives in the menu bar.</p>
+      <p class="note" style="margin-top:16px">Rafi is in beta. Watch it while it works, and keep it away from anything you cannot undo.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <nav aria-label="Links">
+      <a href="https://github.com/KazKozDev/rafi">GitHub</a>
+      <a href="https://github.com/KazKozDev/rafi/issues">Issues</a>
+      <a href="https://github.com/KazKozDev/rafi/blob/main/docs/configuration.md">Configuration</a>
+      <a href="https://github.com/KazKozDev/rafi/blob/main/LICENSE">License</a>
+    </nav>
+    <p>Source-available under PolyForm Noncommercial. Commercial use needs a paid license from <a href="https://github.com/KazKozDev">KazKozDev</a>.</p>
+  </div>
+</footer>
+<script>
+// The wheel turns after the pointer, as it does in the app.
+const wheel = document.getElementById("wheel");
+const MAX_TURN_DEG = 40;
+if (matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) {
+  wheel.style.transition = "transform .5s cubic-bezier(.2,.8,.3,1)";
+  addEventListener("pointermove", (e) => {
+    const turn = (e.clientX / innerWidth - 0.5) * 2 * MAX_TURN_DEG;
+    wheel.style.transform = `rotate(${turn}deg)`;
+  });
+}
+</script>
+</body>
+</html>
