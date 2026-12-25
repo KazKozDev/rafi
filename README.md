@@ -1,8 +1,10 @@
 # Rafi — AI voice agent for macOS that controls your desktop
 
-Say what you want done, and Rafi does it on your Mac with the real mouse and keyboard.
+**First we typed. Then we clicked. Now we ride.**
 
-It works in the apps you already have open. You watch every move, and take the wheel back by touching the mouse.
+Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse.
+
+This is vibe riding. Hop on.
 
 ![Rafi's painted steering wheel wakes with a ring while it listens, then turns after the pointer while it works](docs/images/wheel.gif)
 
@@ -34,20 +36,23 @@ make app
 open app/build/Rafi.app
 ```
 
-The first run asks for the key and for three permissions: Screen Recording, Accessibility and Microphone. Then the steering wheel appears.
+The first run asks for the key and for three permissions: Screen Recording, Accessibility and Microphone. After that Rafi lives in the menu bar: click its icon to bring up the steering wheel, right-click for Settings.
 
 ## Talk to the wheel
 
-- **Ring around the wheel:** Rafi is listening, and your voice and screen are going to the model. Just say what you want: "open Calculator".
+- **Ring around the wheel:** you are heard, and your voice and screen are going to the model. Just say what you want: "open Calculator".
 - **No ring:** click the wheel once and the ring appears. Or start with the wake word: "Rafi, open Calculator".
+- **The wheel is turning:** Rafi is at work and does not listen until it is done.
 - **Stop:** click the wheel again, or press Esc twice.
 - **Type instead:** double-click the wheel.
 
+For two minutes after a spoken request you can go on without the wake word. Answers come in writing; to hear them, turn on Settings > Voice > Speak responses aloud.
+
 ## Control Mac apps by voice
 
-Short commands run at once, with no model deciding:
+Some things to start with:
 
-| You say | Rafi does |
+| Say or type | Rafi does |
 |---|---|
 | "open Calculator" | Opens the app |
 | "scroll down" | Scrolls under the pointer |
@@ -55,18 +60,19 @@ Short commands run at once, with no model deciding:
 | "zoom in" | Presses Command-Plus |
 | "type hello" | Types it where the cursor is |
 
-Anything longer goes to the model, which looks at the screen, acts, and looks again. For two minutes after a spoken request you can go on without the name.
+Typed, these short commands run at once, without a model. Everything you say, and anything longer, goes to the model: it looks at the screen, acts, and looks again.
 
 ## What it can do without asking
 
-- **It works on its own**, but asks before it sends a message, deletes, pays or enters credentials. Settings > Behavior > Autonomy can turn those questions off.
+- **It works on its own**, but asks before it sends a message, deletes, pays or enters credentials. With Settings > Behavior > Autonomy on Autonomous, only deleting still asks.
 - **It stops** when you touch the mouse or keyboard (Stop on touch, on by default) or press Esc twice.
-- **Quitting an app can lose unsaved work.** If the app has not closed after 1.5 seconds, Rafi forces it to.
+- **Quitting an app can lose unsaved work.** Rafi asks before it quits one, unless it is on Autonomous. If the app has not closed after 1.5 seconds, Rafi forces it to.
 
 ## What leaves your Mac
 
-- **While a request is open**, the whole screen and your voice go to the model you picked. The menu bar shows what is sent and to whom.
-- **While it waits for its name**, sound stays on this Mac, in Apple's on-device recognition.
+- **While the ring is on**, the whole screen and your voice go to the model you picked. A typed request sends the screen and the text. Hold the pointer over the menu bar icon to see what is sent and to whom.
+- **Your last requests and stated preferences** go to the model too, to help with the next one. Settings > Privacy > Remember recent tasks turns this off.
+- **While it waits for the wake word**, sound stays on this Mac, in Apple's on-device recognition.
 - **In the two minutes after a spoken request**, the text of what is said nearby goes to the model's company, to tell whether it is meant for Rafi. Settings > Voice > Continuous conversation turns this off.
 - **Password fields** are blacked out before a frame is sent. In Chrome and other Chromium browsers this is best effort.
 - **Your key** is kept as plain text in `~/.rafi/keys.json`, readable only by your account. There is no telemetry.
@@ -95,7 +101,7 @@ Pick the model in Settings > Intelligence. Options for the config file are in [d
 
 - Beta: watch it while it works, and keep it away from anything you cannot undo.
 - Built and run on Apple silicon. Intel Macs are untested.
-- The name is heard only in languages for which macOS has an on-device speech model.
+- The wake word is heard only in languages for which macOS has an on-device speech model.
 - Windows and Linux clients are in [clients/](clients/README.md) and are experimental.
 - Free for personal and other noncommercial use; commercial use needs a paid license from [KazKozDev](https://github.com/KazKozDev). The code is source-available, not open source.
 
