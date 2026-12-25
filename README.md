@@ -74,7 +74,6 @@ A Swift app captures the screen, listens and moves the pointer. A Python process
 |---|---|---|---|
 | Qwen Omni (default) | Alibaba Cloud | DashScope key | Tested |
 | Gemini Live | Google | Gemini key | Not tested yet |
-| Gemma 4 | Your Mac, through [Ollama](https://ollama.com) | `ollama pull gemma4:e4b`, about 10 GB of free memory | Not offered in the app for now; slower, makes more mistakes, answers in writing |
 
 Pick the model in Settings > Intelligence. Options for the config file are in [docs/configuration.md](docs/configuration.md).
 
