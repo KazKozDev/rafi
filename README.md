@@ -137,6 +137,8 @@ protocol/       the messages between the brain and its clients
 ![Swift](https://img.shields.io/badge/Swift_6-333?style=flat-square&logo=swift&logoColor=fff)
 ![License](https://img.shields.io/badge/PolyForm_Noncommercial-333?style=flat-square)
 
-[Issues](https://github.com/KazKozDev/rafi/issues) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) · [LICENSE](LICENSE) · [CHANGELOG](CHANGELOG.md) · [Live](docs/live.md) · [Configuration](docs/configuration.md) · [LinkedIn](https://www.linkedin.com/in/kazkozdev/)
+[Issues](https://github.com/KazKozDev/rafi/issues) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) · [LICENSE](LICENSE) · [CHANGELOG](CHANGELOG.md) · [Live](docs/live.md) · [Configuration](docs/configuration.md)
+
+Made by KazKozDev · [**Connect on LinkedIn**](https://www.linkedin.com/in/kazkozdev/)
 
 </div>
