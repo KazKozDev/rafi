@@ -10,7 +10,7 @@ struct SettingsShortcuts: View {
             recorder("Open Rafi", \.open, status: state.openShortcutNote)
             recorder("Start or stop voice", \.voice)
             recorder("Hide assistant", \.hide)
-            PageRow("Stop everything") { Text("Esc Esc").foregroundStyle(P.ink2) }
+            PageRow("Stop everything") { Text("Esc Esc").rowValue() }
         }
         if let note = state.shortcutNote { Text(note).font(T.caption).foregroundStyle(P.hold) }
     }

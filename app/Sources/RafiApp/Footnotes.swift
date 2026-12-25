@@ -68,13 +68,11 @@ struct BottomStrip<Content: View>: View {
     /// Three lines of notes fit.
     private static var height: CGFloat { 78 }
     private static var lineGap: CGFloat { 10 }
-    /// Off when there is nothing to set apart.
-    var line = true
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaintLine().opacity(line ? 1 : 0).padding(.bottom, Self.lineGap)
+            PaintLine().padding(.bottom, Self.lineGap)
             content
             Spacer(minLength: Self.lineGap)
         }
@@ -91,7 +89,7 @@ struct FootnotedPage<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView { content.environment(\.footnotes, notes) }
-            BottomStrip(line: !notes.isEmpty) {
+            BottomStrip {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { index, note in
                         HStack(alignment: .firstTextBaseline, spacing: 4) {

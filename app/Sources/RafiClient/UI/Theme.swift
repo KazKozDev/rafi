@@ -24,6 +24,8 @@ public enum Theme {
         public static let landed = dynamic(0x1FA971, 0x30D158)
         /// Honey, as the wheel: switches that are on, the field with the cursor.
         public static let accent = dynamic(0xF2AE22, 0xEBA71F)
+        /// A little of it under what is chosen: the words stay easy to read.
+        public static let accentSoft = dynamic(0xF2AE22, 0xEBA71F, la: 0.28, da: 0.28)
         public static let ink = dynamic(0x15171C, 0xF5F5F7)
         public static let ink2 = dynamic(0x5A606C, 0xA1A1A6)
         public static let ink3 = dynamic(0x8C919C, 0xA3A3AB)

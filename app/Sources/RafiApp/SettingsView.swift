@@ -148,8 +148,6 @@ private struct SidebarTab: View {
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
-    /// How much honey lies under the chosen page: its name stays easy to read.
-    private static let wash = 0.28
 
     @ViewBuilder private var icon: some View {
         if let image = item.image {
@@ -171,7 +169,7 @@ private struct SidebarTab: View {
             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
             .background {
                 let shape = RoundedRectangle(cornerRadius: Theme.Radius.field)
-                if selected { shape.fill(P.accent.opacity(Self.wash)) } else if hovered { shape.fill(P.fill) }
+                if selected { shape.fill(P.accentSoft) } else if hovered { shape.fill(P.fill) }
             }
             .contentShape(Rectangle())
         }

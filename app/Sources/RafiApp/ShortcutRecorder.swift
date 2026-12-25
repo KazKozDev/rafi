@@ -13,27 +13,26 @@ struct ShortcutRecorder: View {
     var others: [Shortcut?]
     var onSet: (Shortcut?) -> Void
 
-    /// Fits "Record shortcut"; keys are shorter.
-    private static let width: CGFloat = 126
-
     @ViewState private var recording = false
     @ViewState private var monitor: Any?
     @ViewState private var problem: ShortcutRules.Conflict?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 6) {
-                if current != nil, !recording {
-                    Button { problem = nil; onSet(nil) } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(GlyphButton()).help("Remove").accessibilityLabel("Remove \(name) shortcut")
-                }
+            HStack(spacing: PageLook.besideGap) {
+                let removable = current != nil && !recording
                 Button { recording ? stop() : start() } label: {
                     Text(recording ? "Press keys…" : current?.display ?? "Record shortcut")
                         .font(T.body).foregroundStyle(current == nil || recording ? P.ink2 : P.ink)
-                        .rowControl(width: Self.width, focused: recording)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, ButtonLook.padding)
+                        .rowControl(width: removable ? PageLook.besideButtonWidth : PageLook.controlWidth, focused: recording)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(recording ? "Press keys for \(name)" : "\(name), \(current?.display ?? "no shortcut")")
+                if removable {
+                    Button { problem = nil; onSet(nil) } label: { Image(systemName: "trash") }
+                        .buttonStyle(GlyphButton()).help("Remove").accessibilityLabel("Remove \(name) shortcut")
+                }
             }
             if let p = problem ?? current.flatMap({ ShortcutRules.conflict($0, others: others.compactMap { $0 }) }) {
                 Text(p.message).font(T.caption).foregroundStyle(p.blocking ? P.cutaway : P.hold)

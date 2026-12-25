@@ -78,7 +78,6 @@ struct RowSegments<Value: Hashable>: View {
     let name: String
     @Binding var selection: Value
     let options: [(title: String, value: Value)]
-    @Environment(\.colorScheme) private var scheme
     init(_ name: String, selection: Binding<Value>, options: [(title: String, value: Value)]) {
         self.name = name
         _selection = selection
@@ -94,7 +93,7 @@ struct RowSegments<Value: Hashable>: View {
                 Button { selection = option.value } label: {
                     Text(option.title).font(T.body).foregroundStyle(chosen ? P.ink : P.ink2).lineLimit(1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(chosen ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.button - Self.inset))
+                        .background(chosen ? P.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.button - Self.inset))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -105,6 +104,4 @@ struct RowSegments<Value: Hashable>: View {
             Picker(name, selection: $selection) { ForEach(options, id: \.value) { Text($0.title).tag($0.value) } }.pickerStyle(.segmented)
         }
     }
-
-    private var chosenFill: Color { scheme == .dark ? .white.opacity(0.16) : .white }
 }
