@@ -12,7 +12,6 @@ This is vibe riding. Hop on.
 
 macOS 14+ · Needs a DashScope key · Your screen goes to the model you pick · Beta
 
----
 
 ## Quick start
 
