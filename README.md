@@ -67,13 +67,6 @@ voice or text → model + screen → safety gate → mouse and keyboard → new 
 
 A Swift app captures the screen, listens and moves the pointer. A Python process on the same Mac, the brain, talks to the model and checks every action against the safety gate before it runs. More in [docs/live.md](docs/live.md).
 
-## Configuration
-
-| Model | Runs on | Needs | State |
-|---|---|---|---|
-| Qwen Omni (default) | Alibaba Cloud | DashScope key | Tested |
-| Gemini Live | Google | Gemini key | Not tested yet |
-
 Pick the model in Settings > Intelligence. Options for the config file are in [docs/configuration.md](docs/configuration.md).
 
 ## Limitations
