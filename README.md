@@ -5,12 +5,12 @@
 Real-time multimodal AI agent: computer use, voice, human-in-the-loop safety. Built in Python, Swift and Rust.
 
 ![Promo: spoken requests open notes, write "buy lemons" and scroll a page; the agent asks before it sends, and touching the mouse gives you back control](docs/images/promo.gif)
-macOS 14+ · Needs a DashScope key · Your screen goes to the model you pick · Beta
 
 Your voice is the new interface. Tell Rafi what you want and watch your Mac go. It sees the screen and does the clicking and typing for you. Want the wheel back? Just touch the mouse.
 
 This is vibe riding. Hop on.
 
+macOS 14+ · Needs a DashScope key · Your screen goes to the model you pick · Beta
 ---
 
 ## Quick start
