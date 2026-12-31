@@ -204,7 +204,7 @@ def _call_with_timeout(fn, timeout_s: float) -> None:
     def run() -> None:
         try:
             fn()
-        except BaseException as exc:  # noqa: BLE001 - handed back to the caller
+        except (Exception, asyncio.CancelledError, KeyboardInterrupt, SystemExit) as exc:
             failure.append(exc)
         finally:
             done.set()

@@ -164,9 +164,13 @@ class FakeGitHub:
                         self.send_header("Content-Length", "0")
                         self.end_headers()
                         return
-                    f = outer.root / tag / name
-                    if "/" not in name and ".." not in tag and f.is_file():
-                        return self._send(f.read_bytes(), "application/octet-stream")
+                    # Only serve entries found on disk. Never join URL components to the root.
+                    for directory in outer.root.iterdir():
+                        if directory.name != tag or directory.is_symlink() or not directory.is_dir():
+                            continue
+                        for asset in directory.iterdir():
+                            if asset.name == name and not asset.is_symlink() and asset.is_file():
+                                return self._send(asset.read_bytes(), "application/octet-stream")
                 self._send(b"not found", "text/plain", 404)
 
             def _send(self, body: bytes, ctype: str, code: int = 200):

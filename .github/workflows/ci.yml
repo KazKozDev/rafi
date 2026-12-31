@@ -80,7 +80,9 @@ jobs:
       - name: Tests (Windows)
         if: runner.os == 'Windows'
         run: |
-          python -m pip install --disable-pip-version-check -e ".[dev]"
+          python -m pip install --disable-pip-version-check --require-hashes -r scripts/ci/requirements-dev.txt
+          python -m pip install --no-index --no-build-isolation --no-deps -e ".[dev]"
+          python -m pip check
           python -m pytest -p no:cacheprovider
 
   rust:
@@ -114,7 +116,9 @@ jobs:
       - name: Clippy and client tests (Windows)
         if: runner.os == 'Windows'
         run: |
-          python -m pip install --disable-pip-version-check -e ".[dev]"
+          python -m pip install --disable-pip-version-check --require-hashes -r scripts/ci/requirements-dev.txt
+          python -m pip install --no-index --no-build-isolation --no-deps -e ".[dev]"
+          python -m pip check
           RAFI_PYTHON="$(python -c 'import sys; print(sys.executable)')"
           export RAFI_PYTHON
           # The end to end step below needs it too.
@@ -160,7 +164,9 @@ jobs:
             python3-gi gir1.2-gtk-3.0 libpipewire-0.3-dev clang
       - name: Install the brain for the client run
         run: |
-          python -m pip install --disable-pip-version-check -e ".[dev]"
+          python -m pip install --disable-pip-version-check --require-hashes -r scripts/ci/requirements-dev.txt
+          python -m pip install --no-index --no-build-isolation --no-deps -e ".[dev]"
+          python -m pip check
           echo "RAFI_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
       - name: Rust toolchain (pinned)
         run: |

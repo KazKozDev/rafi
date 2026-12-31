@@ -66,9 +66,11 @@ if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c 'import sys; sys.exit(
 fi
 echo "    $("$VENV/bin/python" --version) at $VENV"
 if [ -n "$UV" ]; then
-  "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT"
+  "$UV" pip install --quiet --python "$VENV/bin/python" --require-hashes -r scripts/brain-lock.txt
+  "$UV" pip install --quiet --python "$VENV/bin/python" --offline --no-build-isolation --no-deps -e "$ROOT"
 else
-  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$ROOT"
+  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes -r scripts/brain-lock.txt
+  "$VENV/bin/python" -m pip install --quiet --no-index --no-build-isolation --no-deps -e "$ROOT"
 fi
 "$VENV/bin/python" -m rafi.cli --version >/dev/null || fail "the brain did not import; see the pip output above"
 echo "    brain installed (pinned dependencies)"

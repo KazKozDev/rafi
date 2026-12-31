@@ -55,10 +55,18 @@ def test_a_task_store_that_is_not_a_database_is_named(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
-def test_a_folder_other_users_can_read_is_reported_as_shared(tmp_path):
+def test_a_folder_other_users_can_read_is_reported_as_shared(tmp_path, monkeypatch):
     shared = tmp_path / "data"
-    shared.mkdir(mode=0o755)
-    os.chmod(shared, 0o755)
+    shared.mkdir(mode=0o700)
+    original_stat = type(shared).stat
+
+    def simulate_shared_mode(path, *args, **kwargs):
+        info = original_stat(path, *args, **kwargs)
+        if path == shared:
+            return os.stat_result((info.st_mode | 0o055, *info[1:]))
+        return info
+
+    monkeypatch.setattr(type(shared), "stat", simulate_shared_mode)
     text = joined(datadir.report(shared))
     assert "shared" in text and "other users can read it" in text
 

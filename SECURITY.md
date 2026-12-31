@@ -4,7 +4,7 @@ Rafi can see your screen and, in `--live` mode, control your mouse and keyboard.
 
 ## Reporting a vulnerability
 
-Please report privately to the maintainers (on GitHub: Security > Report a vulnerability). Do not open a public issue for vulnerabilities. We aim to reply within 7 days.
+Please report privately to the maintainers using [GitHub private vulnerability reporting](https://github.com/KazKozDev/rafi/security/advisories/new). Do not open a public issue for vulnerabilities. We aim to reply within 7 days.
 
 ## What the project guarantees
 

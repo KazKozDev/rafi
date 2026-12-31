@@ -6,6 +6,7 @@ same test-only path the end-to-end script uses."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -44,6 +45,27 @@ def feed_dir(tmp_path):
 def gh(feed_dir):
     with FakeGitHub(feed_dir) as fake:
         yield fake
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks require special privileges")
+def test_fake_feed_rejects_symlinked_assets_and_tags(gh, feed_dir, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / "secret"
+    secret.write_bytes(b"private")
+    release_dir = feed_dir / "v1"
+    release_dir.mkdir()
+    (release_dir / "secret").symlink_to(secret)
+    (feed_dir / "v2").symlink_to(outside, target_is_directory=True)
+    for tag in ("v1", "v2"):
+        conn = http.client.HTTPConnection("127.0.0.1", gh.port, timeout=5)
+        try:
+            conn.request("GET", f"/{update.FEED_REPO}/releases/download/{tag}/secret")
+            response = conn.getresponse()
+            assert response.status == 404
+            assert response.read() == b"not found"
+        finally:
+            conn.close()
 
 
 def feed(gh, keys) -> Feed:

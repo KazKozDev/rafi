@@ -538,10 +538,8 @@ class GeminiLiveSession:
                 )
                 for task in pending:
                     task.cancel()
-                    try:
-                        await task
-                    except BaseException:
-                        pass
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
                 if not done:
                     raise ProviderError("Gemini Live receive timed out")
                 if cancel_task in done and self._cancel_event.is_set():
@@ -766,14 +764,13 @@ class GeminiLiveProvider:
             async for delta in session.receive_turn(timing=self.timing):
                 yield delta
         finally:
-            if frame_task is not None:
-                frame_task.cancel()
-                try:
-                    await frame_task
-                except BaseException:
-                    pass
-            self._active_session = None
-            await session.close()
+            try:
+                if frame_task is not None:
+                    frame_task.cancel()
+                    await asyncio.gather(frame_task, return_exceptions=True)
+            finally:
+                self._active_session = None
+                await session.close()
 
 
 def create(model: str, config: Any) -> GeminiLiveProvider:

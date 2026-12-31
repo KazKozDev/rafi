@@ -1027,15 +1027,15 @@ class Brain:
         try:
             async with asyncio.timeout(LET_GO_TIMEOUT_S):
                 await self._let_go_before_exit(why)
-        except BaseException:
+        except (asyncio.CancelledError, Exception):
             pass  # best effort; held input is released after this either way
         if self._moving_back:
             self._moving_back = False
             try:
                 async with asyncio.timeout(1):
                     await self._release_after_stalled_move()
-            except BaseException:
-                pass
+            except (asyncio.CancelledError, Exception):
+                pass  # The caller still releases held input locally.
 
     async def _release_after_stalled_move(self) -> None:
         """Send `release mouse` without waiting for it to run. Commands run

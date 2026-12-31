@@ -991,7 +991,8 @@ def test_a_model_that_stops_on_a_failure_hands_over_once_and_reports_once(monkey
             await until(lambda: s.start.await_count == 1)
             options = s.start.await_args.kwargs
             assert s.start.await_args.args == ("open editor and make a new file",)
-            assert options["key"] == s.typed_task is not None  # the same task goes on
+            assert s.typed_task is not None
+            assert options["key"] == s.typed_task  # the same task goes on
             assert options["provider"] == HELPER and "open_not_found" in options["hints"][0]
             await reply(agent, "Still working on it.")
             assert said(s) == [] and agent.reply_due is False and agent.tasks  # Live waits for the helper
